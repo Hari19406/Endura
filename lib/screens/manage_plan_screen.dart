@@ -243,15 +243,29 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
     );
 
     if (confirmed == true) {
+      // Cloud first: if the profile can't be cleared (offline), abort before
+      // touching anything local — otherwise Home's profile hydration rebuilds
+      // the removed plan from the stale cloud profile.
+      final cloudCleared = await ProfileService.instance.clearPlanFields();
+      if (!cloudCleared) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                "Couldn't remove your plan. Check your connection and try again.",
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
       await EngineMemoryService().resetCurrentPlan();
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('goal_race');
       await prefs.remove('plan_start_date');
       await prefs.remove('plan_weeks');
       await prefs.remove('race_date');
-      // Without this, Home's profile hydration (goal_race now missing) pulls
-      // goal/race_date back from the cloud profile and rebuilds the plan.
-      await ProfileService.instance.clearPlanFields();
 
       if (mounted) {
         widget.onPlanChanged?.call();

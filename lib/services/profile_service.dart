@@ -325,8 +325,11 @@ class ProfileService {
   /// Nulls the plan-scoped profile columns when the athlete removes their plan.
   /// [saveProfile] upserts only non-null fields, so nothing else ever clears
   /// these — and Home's profile hydration rebuilds a race plan from them.
+  ///
+  /// Returns false only when the clear failed (e.g. offline); signed-out users
+  /// have no cloud profile, so there is nothing to clear and that is a success.
   Future<bool> clearPlanFields() async {
-    if (_userId == null) return false;
+    if (_userId == null) return true;
     try {
       await _client
           .from('profiles')
