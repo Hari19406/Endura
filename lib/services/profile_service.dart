@@ -322,6 +322,29 @@ class ProfileService {
 
   // ── Patch a single field — e.g. useMetric toggle from settings ────────────
 
+  /// Nulls the plan-scoped profile columns when the athlete removes their plan.
+  /// [saveProfile] upserts only non-null fields, so nothing else ever clears
+  /// these — and Home's profile hydration rebuilds a race plan from them.
+  Future<bool> clearPlanFields() async {
+    if (_userId == null) return false;
+    try {
+      await _client
+          .from('profiles')
+          .update({
+            'goal': null,
+            'race_date': null,
+            'plan_start_date': null,
+            'plan_weeks': null,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', _userId!);
+      return true;
+    } catch (e) {
+      debugPrint('[ProfileService] clearPlanFields error: $e');
+      return false;
+    }
+  }
+
   Future<bool> updateField(String field, dynamic value) async {
     if (_userId == null) return false;
     try {

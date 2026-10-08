@@ -7,6 +7,7 @@ import '../engines/planner/race_plan_builder.dart';
 import '../engines/plan/plan_materialization_coordinator.dart';
 import '../models/race_plan.dart';
 import '../models/training_phase.dart';
+import '../services/profile_service.dart';
 import '../services/training_days_service.dart';
 import '../widgets/ambient_scaffold.dart';
 
@@ -248,6 +249,9 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
       await prefs.remove('plan_start_date');
       await prefs.remove('plan_weeks');
       await prefs.remove('race_date');
+      // Without this, Home's profile hydration (goal_race now missing) pulls
+      // goal/race_date back from the cloud profile and rebuilds the plan.
+      await ProfileService.instance.clearPlanFields();
 
       if (mounted) {
         widget.onPlanChanged?.call();
