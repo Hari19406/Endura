@@ -936,10 +936,17 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
     final c = context.colors;
     final intentColor = dayColorForIntent(context, widget.coachMessage.workoutIntent);
 
+    final insets = MediaQuery.paddingOf(context);
+
+    // Body extends behind the transparent AppBar and manages its own insets,
+    // so the ambient glow runs edge-to-edge from the very top of the screen.
     return AmbientScaffold(
+      safeArea: false,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: c.textPrimary),
@@ -956,8 +963,8 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
           ),
           SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 20).copyWith(
-              top: 4,
-              bottom: 32,
+              top: insets.top + kToolbarHeight + 4,
+              bottom: 32 + insets.bottom,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
