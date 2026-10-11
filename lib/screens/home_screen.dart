@@ -1137,13 +1137,14 @@ class _HomeScreenState extends State<HomeScreen>
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (routeContext) => OnboardingScreen(
-          onComplete: () {
-            Navigator.of(routeContext).pop();
-            loadData();
-          },
+          onComplete: () => Navigator.of(routeContext).pop(),
         ),
       ),
     );
+    // Runs for every exit (finish or system back): if the build-plan step
+    // already saved a plan, Home shows it now; if not, it stays on the empty
+    // state.
+    if (mounted) await loadData();
   }
 
   /// User tapped "I need a break — remind me in 2 weeks".
