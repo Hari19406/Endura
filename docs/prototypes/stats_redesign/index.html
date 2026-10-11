@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Endura Stats Redesign</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* ─────────────────────────────────────────────────────────────────────────
+   Endura "Night Ultra" tokens — copied 1:1 from lib/theme/app_colors.dart.
+   No new colours are introduced; every value below exists in AppColors.
+   ───────────────────────────────────────────────────────────────────────── */
+[data-theme="dark"] {
+  --background: #0A0B0F; --surface: #12131A; --surface-alt: #181A24;
+  --text-primary: #F4F4F5; --text-secondary: #B4B4B8; --text-tertiary: #8A8A8F; --text-faint: #5A5A5F;
+  --border: #202230; --divider: #2C2C2E;
+  --accent: #F4F4F5; --on-accent: #0B0B0C;
+  --success: #66BB6A; --danger: #EF5350;
+  --chart-accent: #00E5CC; --chart-accent-rgb: 0 229 204;
+  --hr-accent: #FF3366;
+  --chart-grid: rgb(255 255 255 / .06);
+  --hero-start-rgb: 224 36 124; --hero-end-rgb: 123 44 191;   /* heroGradient */
+  --glow1: .28; --glow2: .22; --glow3: .20; --glow4: .24; --glow-stop: 70%;
+  --skeleton: #1C1E28;
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --background: #FAFAFA; --surface: #FFFFFF; --surface-alt: #FFFFFF;
+  --text-primary: #0A0A0A; --text-secondary: #666666; --text-tertiary: #999999; --text-faint: #BDBDBD;
+  --border: #E8E8E8; --divider: #EEEEEE;
+  --accent: #0A0A0A; --on-accent: #FFFFFF;
+  --success: #388E3C; --danger: #D32F2F;
+  --chart-accent: #00E5CC; --chart-accent-rgb: 0 229 204;
+  --hr-accent: #D6255F;
+  --chart-grid: rgb(0 0 0 / .06);
+  --hero-start-rgb: 139 30 159; --hero-end-rgb: 89 26 156;
+  --glow1: .42; --glow2: .35; --glow3: .32; --glow4: .38; --glow-stop: 75%;
+  --skeleton: #EFEFF1;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #050507; }
+body {
+  font-family: Roboto, "SF Pro Text", -apple-system, system-ui, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: #E8E8EA;
+  min-height: 100vh;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid rgb(var(--chart-accent-rgb, 0 229 204)); outline-offset: 2px; border-radius: 6px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ── Gallery chrome (outside the phone; not part of the design) ─────────── */
+.page { max-width: 1320px; margin: 0 auto; padding: 32px 24px 64px; }
+.page-head { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: flex-end; justify-content: space-between; margin-bottom: 28px; }
+.page-head h1 { font-size: 22px; font-weight: 800; letter-spacing: -.4px; color: #F4F4F5; }
+.page-head p { font-size: 13px; color: #8A8A8F; margin-top: 4px; max-width: 520px; line-height: 1.45; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+.ctl { display: flex; flex-direction: column; gap: 6px; }
+.ctl span { font-size: 10px; font-weight: 600; letter-spacing: 1.2px; color: #8A8A8F; text-transform: uppercase; }
+.seg { display: inline-flex; padding: 3px; border: 1px solid #202230; border-radius: 10px; background: #12131A; }
+.seg button { padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 500; color: #8A8A8F; }
+.seg button[aria-pressed="true"] { background: #181A24; color: #F4F4F5; font-weight: 700; box-shadow: 0 0 10px -1px rgb(244 244 245 / .18); }
+.stage { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 40px; align-items: start; }
+.notes { color: #B4B4B8; font-size: 13px; line-height: 1.55; max-width: 560px; }
+.notes h2, .variants h2 { font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: #8A8A8F; margin: 0 0 12px; }
+.notes ol { padding-left: 18px; display: grid; gap: 10px; }
+.notes b { color: #F4F4F5; font-weight: 600; }
+.variants { margin-top: 56px; }
+.variant-grid { display: flex; flex-wrap: wrap; gap: 28px; }
+.variant figcaption { font-size: 12px; color: #8A8A8F; margin-top: 10px; text-align: center; }
+.variant .phone { --frame-h: 700px; }
+
+/* ── Phone frame ─────────────────────────────────────────────────────────── */
+.phone {
+  --frame-h: 812px;
+  position: relative; width: var(--w, 375px); height: var(--frame-h);
+  border-radius: 36px; overflow: hidden; flex: none;
+  background: var(--background); color: var(--text-primary);
+  box-shadow: 0 0 0 10px #1A1B22, 0 0 0 11px #2A2B33, 0 30px 80px rgb(0 0 0 / .55);
+  margin: 11px;
+}
+.glow { position: absolute; inset: 0 0 auto 0; height: 812px; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 65%, transparent); mask-image: linear-gradient(to bottom, #000 65%, transparent);
+  background:
+    radial-gradient(circle 487px at -5% 5%,    rgb(var(--hero-end-rgb)   / var(--glow1)), transparent var(--glow-stop)),
+    radial-gradient(circle 450px at 110% 37.5%, rgb(var(--hero-start-rgb) / var(--glow2)), transparent var(--glow-stop)),
+    radial-gradient(circle 450px at -10% 70%,   rgb(var(--hero-end-rgb)   / var(--glow3)), transparent var(--glow-stop)),
+    radial-gradient(circle 487px at 105% 97.5%, rgb(var(--hero-start-rgb) / var(--glow4)), transparent var(--glow-stop));
+}
+.scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+.statusbar { height: 34px; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 26px 2px; font-size: 13px; font-weight: 600; }
+.appbar { height: 56px; display: flex; align-items: center; padding: 0 8px 0 16px; }
+.appbar h2 { flex: 1; font-size: 22px; font-weight: 800; letter-spacing: -.5px; }
+.icon-btn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 22px; color: var(--text-secondary); }
+.icon-btn svg { width: 22px; height: 22px; }
+
+.profile { display: flex; align-items: center; gap: 14px; padding: 4px 16px 12px; }
+.avatar { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 18px;
+  background: linear-gradient(135deg, rgb(var(--hero-start-rgb)), rgb(var(--hero-end-rgb))); color: #fff; flex: none; }
+.profile .who { min-width: 0; }
+.profile .name { font-size: 17px; font-weight: 700; letter-spacing: -.2px; }
+.profile .meta { font-size: 12px; color: var(--text-tertiary); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profile .meta b { color: var(--text-primary); font-weight: 600; }
+
+.tabs { position: sticky; top: 0; z-index: 5; padding: 8px 16px; }
+.tabs-inner { display: flex; height: 36px; padding: 3px; border: 1px solid var(--border); border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 60%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.tabs-inner button { flex: 1; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--text-tertiary); }
+.tabs-inner button.on { background: var(--surface); color: var(--text-primary); font-weight: 700; box-shadow: 0 0 10px -1px color-mix(in srgb, var(--accent) 28%, transparent); }
+
+.stats { padding: 8px 16px 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+/* ── Cards: 10px radius, 1px hairline, 20px padding, no shadows ─────────── */
+.card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 1.2px; color: var(--text-tertiary); text-transform: uppercase; white-space: nowrap; }
+.link { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; color: var(--text-secondary); padding: 8px 0 8px 8px; margin: -8px 0; white-space: nowrap; }
+.link svg { width: 16px; height: 16px; }
+.caption { font-size: 12px; color: var(--text-tertiary); line-height: 1.4; }
+.unit { font-size: .5em; font-weight: 500; color: var(--text-tertiary); letter-spacing: 0; margin-left: 4px; }
+
+/* ① THIS WEEK — the hero */
+.week .nav { display: flex; align-items: center; margin-right: -12px; }
+.week .nav .icon-btn { width: 40px; height: 40px; color: var(--text-tertiary); }
+.week .nav .icon-btn:disabled { color: var(--text-faint); cursor: default; }
+.week .range { font-size: 13px; font-weight: 500; color: var(--text-secondary); min-width: 92px; text-align: center; }
+.week .back-now { font-size: 11px; font-weight: 600; color: var(--text-primary); border: 1px solid var(--border); border-radius: 999px; padding: 3px 9px; margin-top: 10px; display: inline-block; }
+.hero-dist { font-size: 60px; font-weight: 800; letter-spacing: -2.4px; line-height: 1; margin-top: 14px; display: flex; align-items: baseline; }
+.hero-dist .unit { font-size: 20px; letter-spacing: -.2px; margin-left: 6px; font-weight: 600; }
+.delta { margin-top: 8px; font-size: 13px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
+.delta .tri { font-size: 10px; color: var(--chart-accent); }
+.delta .tri.down { color: var(--text-tertiary); }
+.week-sub { display: grid; grid-template-columns: 1fr 1fr; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--divider); }
+.kv .v { font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
+.kv .k { font-size: 11px; font-weight: 500; letter-spacing: .5px; color: var(--text-tertiary); margin-top: 3px; text-transform: uppercase; }
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 18px; align-items: end; }
+.day { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; }
+.day .track { height: 40px; width: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.day .bar { width: 100%; max-width: 22px; border-radius: 3px; background: rgb(var(--chart-accent-rgb) / .45); }
+.day .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--divider); margin-bottom: 1px; }
+.day .lbl { font-size: 11px; font-weight: 500; color: var(--text-tertiary); }
+.day.today .lbl { color: var(--text-primary); font-weight: 700; }
+.day.today .bar { background: var(--chart-accent); }
+.day.sel .bar { background: var(--chart-accent); }
+.day.sel .lbl { color: var(--text-primary); }
+.day-caption { margin-top: 10px; min-height: 17px; }
+
+/* ② TRENDS */
+.rangeseg { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 8px; flex: none; }
+.rangeseg button { min-width: 36px; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--text-tertiary); }
+.rangeseg button.on { background: rgb(var(--chart-accent-rgb) / .08); box-shadow: inset 0 0 0 1px var(--chart-accent); color: var(--text-primary); font-weight: 700; }
+.metric-btn { display: inline-flex; align-items: center; gap: 4px; margin-top: 14px; height: 32px; padding: 0 10px 0 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.metric-btn svg { width: 16px; height: 16px; color: var(--text-tertiary); }
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 10px -20px 0; padding: 0 20px; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--text-tertiary); white-space: nowrap; }
+.chip.on { background: rgb(var(--chart-accent-rgb) / .08); border-color: var(--chart-accent); color: var(--text-primary); font-weight: 700; }
+.headline { font-size: 32px; font-weight: 700; letter-spacing: -.8px; margin-top: 14px; line-height: 1.05; }
+.headline .unit { font-size: 15px; }
+.sub { margin-top: 4px; font-size: 12px; color: var(--text-secondary); }
+.chart { margin-top: 14px; width: 100%; height: 156px; position: relative; }
+.chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.chart-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; min-height: 17px; }
+.legend { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-tertiary); }
+.legend i { width: 8px; height: 8px; border-radius: 50%; background: var(--chart-accent); display: inline-block; }
+.empty-note { padding: 22px 0 6px; text-align: center; font-size: 13px; color: var(--text-tertiary); line-height: 1.45; }
+
+/* ③ RECORDS */
+.rec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.rec { text-align: left; padding: 14px; border-radius: 8px; border: 1px solid var(--divider); background: var(--background); min-width: 0; }
+.rec .d { font-size: 11px; font-weight: 600; letter-spacing: .6px; color: var(--text-tertiary); text-transform: uppercase; }
+.rec .t { font-size: 22px; font-weight: 700; letter-spacing: -.5px; margin-top: 8px; white-space: nowrap; }
+.rec .p { font-size: 12px; color: var(--text-secondary); margin-top: 2px; white-space: nowrap; }
+.rec .w { font-size: 11px; color: var(--text-faint); margin-top: 6px; }
+.rec.none .t { color: var(--text-faint); }
+.rec-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.rec.compact { padding: 12px 14px; }
+.rec.compact .t { font-size: 17px; margin-top: 6px; }
+.shorter { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--divider); }
+.shorter .eyebrow { grid-column: 1 / -1; font-size: 10px; margin-bottom: 2px; }
+.mini { min-width: 0; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 44px; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--border); font-size: 11px; color: var(--text-tertiary); white-space: nowrap; }
+.mini b { color: var(--text-primary); font-weight: 600; font-size: 13px; }
+
+/* ④ CURRENT PERFORMANCE — measured (solid) vs predicted (dashed) */
+.perf-table { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 10px; row-gap: 2px; align-items: center; }
+.perf-table .th { font-size: 10px; font-weight: 600; letter-spacing: .8px; text-transform: uppercase; color: var(--text-tertiary); padding-bottom: 6px; display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.perf-table .th:first-child { justify-content: flex-start; }
+.sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.sw.pred { border: 1.5px dashed var(--text-secondary); }
+.sw.meas { background: var(--text-secondary); }
+.perf-table .dist { font-size: 13px; color: var(--text-secondary); padding: 6px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pred-v { justify-self: end; font-size: 16px; font-weight: 800; padding: 4px 8px; border: 1.5px dashed var(--border); border-radius: 6px; white-space: nowrap; }
+.pred-v .approx { color: var(--text-tertiary); font-weight: 500; margin-right: 2px; }
+.meas-v { justify-self: end; font-size: 13px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; min-width: 58px; text-align: right; }
+.meas-v.none { color: var(--text-faint); }
+
+/* ⑤ WEATHER */
+.wx-toggle { display: block; width: 100%; text-align: left; margin: -20px; padding: 20px; width: calc(100% + 40px); border-radius: 10px; }
+.wx-toggle .chev { width: 20px; height: 20px; color: var(--text-tertiary); transition: transform .2s; }
+.wx-open .wx-toggle .chev { transform: rotate(180deg); }
+.wx-summary { margin-top: 10px; font-size: 14px; line-height: 1.45; color: var(--text-primary); }
+.wx-summary b { font-weight: 700; }
+.wx-meta { margin-top: 6px; }
+.wx-body { display: none; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--divider); }
+.wx-open .wx-body { display: block; }
+.cond { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.cond span { padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; color: var(--text-secondary); }
+.about { margin-top: 14px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-tertiary); }
+.about svg { width: 16px; height: 16px; }
+.about-text { display: none; margin-top: 8px; font-size: 11px; color: var(--text-tertiary); line-height: 1.45; }
+.about-open .about-text { display: block; }
+
+/* ⑥ MILESTONES (AchievementTile, unchanged) */
+.tiles { display: grid; gap: 8px; margin-top: 14px; }
+.tile { padding: 16px; border-radius: 8px; background: var(--background); border: 1px solid var(--divider); }
+.tile .row { display: flex; align-items: center; gap: 8px; }
+.tile .title { flex: 1; font-size: 14px; font-weight: 600; }
+.tier { padding: 3px 8px; border-radius: 4px; font-size: 10px; font-weight: 600; letter-spacing: .3px; }
+.tier.gold { background: #FAC775; color: #412402; } .tier.silver { background: #D3D1C7; color: #444441; } .tier.bronze { background: #F0997B; color: #4A1B0C; }
+.tile .desc { font-size: 12px; color: var(--text-secondary); line-height: 1.3; margin-top: 5px; }
+.tile .date { font-size: 11px; color: var(--text-faint); font-weight: 500; margin-top: 5px; }
+
+/* ⑦ FEEDBACK — a link, not a card */
+.feedback { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 8px auto 0; height: 44px; padding: 0 12px; font-size: 13px; font-weight: 500; color: var(--text-tertiary); }
+.feedback svg { width: 16px; height: 16px; }
+
+/* Loading skeletons */
+.sk { background: var(--skeleton); border-radius: 6px; position: relative; overflow: hidden; }
+.sk::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text-primary) 6%, transparent), transparent);
+  animation: shimmer 1.4s infinite; }
+@keyframes shimmer { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .sk::after { animation: none; } .wx-toggle .chev { transition: none; } }
+
+/* Metric bottom sheet + toast (inside the phone) */
+.sheet-wrap { position: absolute; inset: 0; z-index: 20; display: none; }
+.sheet-wrap.open { display: block; }
+.scrim { position: absolute; inset: 0; background: rgb(0 0 0 / .6); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); border-radius: 16px 16px 0 0; padding: 8px 0 24px; }
+.grab { width: 36px; height: 4px; border-radius: 2px; background: var(--divider); margin: 0 auto 12px; }
+.sheet h3 { font-size: 15px; font-weight: 700; padding: 0 20px 8px; }
+.sheet .grp { font-size: 10px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--text-tertiary); padding: 12px 20px 4px; }
+.sheet .opt { display: flex; align-items: center; width: 100%; height: 46px; padding: 0 20px; font-size: 15px; text-align: left; }
+.sheet .opt span { flex: 1; }
+.sheet .opt.on { font-weight: 700; }
+.sheet .opt svg { width: 18px; height: 18px; color: var(--chart-accent); }
+.toast { position: absolute; left: 50%; bottom: 28px; transform: translate(-50%, 20px); opacity: 0; transition: .2s; z-index: 30;
+  background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-primary); font-size: 12px; padding: 9px 14px; border-radius: 999px; white-space: nowrap; pointer-events: none; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Narrow (320dp) adjustments: wrap, never shrink type below 11px */
+.phone.narrow .hero-dist { font-size: 52px; letter-spacing: -2px; }
+.phone.narrow .rec { padding: 12px; }
+.phone.narrow .rec .t { font-size: 19px; }
+.phone.narrow .rec.compact .t { font-size: 15px; }
+.phone.narrow .pred-v { font-size: 14px; padding: 3px 5px; }
+.phone.narrow .meas-v { font-size: 12px; min-width: 0; }
+.phone.narrow .perf-table { column-gap: 6px; }
+.phone.narrow .perf-table .th { font-size: 9px; letter-spacing: .5px; }
+.phone.narrow .mini { padding: 6px; }
+.phone.narrow .card-head.wrap { flex-wrap: wrap; }
+
+/* Solo mode (used for the screenshots): one phone, full content height */
+body.solo { background: var(--solo-bg, #050507); }
+body.solo .page { padding: 0; max-width: none; }
+body.solo .page-head, body.solo .notes, body.solo .variants { display: none; }
+body.solo .stage { display: block; }
+body.solo .phone { --frame-h: auto; border-radius: 0; box-shadow: none; margin: 0; overflow: visible; }
+body.solo .scroll { position: relative; overflow: visible; }
+
+/* The prototype page itself on a real phone: drop the bezel */
+@media (max-width: 760px) {
+  .stage { grid-template-columns: 1fr; }
+  .page { padding: 20px 0 48px; }
+  .page-head, .notes, .variants h2 { padding: 0 16px; }
+  .stage > .phone { width: 100%; max-width: var(--w, 375px); margin: 0 auto; border-radius: 0; box-shadow: none; }
+  .variant-grid { padding: 0 16px; justify-content: center; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>You → Stats · redesign prototype</h1>
+      <p>Static fixture data, Night Ultra tokens from <code>app_colors.dart</code>. Tap the week bars, range, metric, record tiles and the Weather card. Nothing here talks to a backend.</p>
+    </div>
+    <div class="controls">
+      <div class="ctl"><span>Theme</span><div class="seg" data-ctl="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
+      <div class="ctl"><span>Width</span><div class="seg" data-ctl="w"><button data-v="375">375dp</button><button data-v="320">320dp</button></div></div>
+      <div class="ctl"><span>State</span><div class="seg" data-ctl="state"><button data-v="full">Data</button><button data-v="loading">Loading</button><button data-v="empty">Empty</button></div></div>
+    </div>
+  </header>
+
+  <section class="stage">
+    <div class="phone" id="main"></div>
+    <aside class="notes">
+      <h2>Design decisions</h2>
+      <ol>
+        <li><b>One hero number.</b> Weekly distance is the only 60px figure on the tab; card headlines are 32px, record tiles 22px, everything else 13–17px. Size now tracks how often a runner checks each stat.</li>
+        <li><b>The week shows rhythm as well as totals.</b> A 7-day bar strip under the hero (today solid, other days 45%) — tap a day for its distance. The change vs last week replaces the empty divider.</li>
+        <li><b>Trends controls are one row, not three.</b> Range is a compact segmented control in the header; the 7 metrics move into a single “Distance ▾” selector with a grouped sheet. Best Effort distance chips appear only when that metric is chosen.</li>
+        <li><b>Charts are readable without touching them.</b> The current bucket is solid, past buckets 45%, a dashed average line, and right-edge axis labels (peak and 0, or fastest and slowest). Tap any bar or point to read it in the footer.</li>
+        <li><b>Records replaces Personal Records and the Best Efforts preview.</b> 5K / 10K / Half / Marathon as a 2×2 grid, best avg pace and longest run beneath, then 400m · 1K · 1 mi · 3K as chips. Every metric from both cards is kept, each shown once.</li>
+        <li><b>Measured and predicted look different.</b> Measured = solid (records, “Your best”). Predicted = dashed outline plus “≈”. Dashed means estimate everywhere, including the Trends average line.</li>
+        <li><b>Weather starts collapsed to one sentence.</b> The heat-impact line is the summary; the chart, conditions and caveats open on tap. The two disclaimers become one “About this data” disclosure.</li>
+        <li><b>Feedback & support is a quiet text link</b> at the end of the tab rather than a full card.</li>
+        <li><b>Consistent cards:</b> 10px radius, 20px padding, 1px <code>border</code>, no shadows; section gap 12px, screen gutter 16px; links use <code>textSecondary</code>; selected states use <code>chartAccent</code> + 8% tint.</li>
+        <li><b>No new colours.</b> Every value is an existing AppColors token (dark and light); the medal colours are the existing AchievementTile hues.</li>
+        <li><b>320dp:</b> type never scales below 11px, chips scroll or wrap, and the hero steps down to 52px. Every tap target is 40px or larger.</li>
+      </ol>
+    </aside>
+  </section>
+
+  <section class="variants">
+    <h2>Variants</h2>
+    <div class="variant-grid" id="variants"></div>
+  </section>
+</div>
+
+<script>
+/* ─────────────────────────── Fixture data ─────────────────────────── */
+const TODAY = new Date(2026, 9, 11); // Sun 11 Oct 2026
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DOW = ['M','T','W','T','F','S','S'];
+const DOW_LONG = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+function weekStart(d) { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); x.setHours(0,0,0,0); return x; }
+function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+
+// The last 8 weeks, day by day (km). Newest last. The current week is a full Mon–Sun.
+const WEEKS = (() => {
+  const plan = [
+    [5.0,0,7.2,4.8,0,0,10.1], [6.1,0,8.0,5.0,0,0,12.0], [5.0,0,6.0,0,5.2,0,9.8], [6.0,0,8.4,5.5,0,0,13.0],
+    [6.2,0,8.8,5.0,0,0,13.5], [5.2,0,7.0,5.0,0,0,11.0], [6.0,0,7.5,5.0,0,0,9.8], [6.2,0,8.0,5.1,0,0,14.1],
+  ];
+  const ws = weekStart(TODAY);
+  return plan.map((days, i) => {
+    const start = addDays(ws, (i - 7) * 7);
+    const dist = days.reduce((a, b) => a + b, 0);
+    return { start, days, dist, runs: days.filter(Boolean).length, secs: Math.round(dist * 327) };
+  });
+})();
+
+// Trend buckets per range. Weekly for 8W/6M, monthly for 1Y/All (matches trend_analytics.dart).
+function makeBuckets(range) {
+  const r = rng({ '8W': 7, '6M': 26, '1Y': 12, All: 3 }[range]);
+  const out = [];
+  if (range === '8W' || range === '6M') {
+    const n = range === '8W' ? 8 : 26;
+    for (let i = 0; i < n; i++) {
+      const start = addDays(weekStart(TODAY), (i - n + 1) * 7);
+      const fromWeeks = WEEKS[WEEKS.length - n + i];
+      const dist = fromWeeks ? fromWeeks.dist : (i % 9 === 4 ? 0 : 16 + r() * 14 + i * 0.3);
+      out.push(bucket(start, dist, r, false));
+    }
+  } else {
+    const n = range === '1Y' ? 12 : 21; // All: since Feb 2025
+    for (let i = 0; i < n; i++) {
+      const start = new Date(TODAY.getFullYear(), TODAY.getMonth() - (n - 1 - i), 1);
+      const dist = i === n - 1 ? 64.8 : (start.getMonth() === 6 && start.getFullYear() === 2025 ? 0 : 70 + r() * 55 + i * 1.5);
+      out.push(bucket(start, dist, r, true));
+    }
+  }
+  return out;
+}
+function bucket(start, dist, r, monthly) {
+  const runs = dist === 0 ? 0 : Math.max(1, Math.round(dist / (monthly ? 7.6 : 7.4)));
+  const pace = dist === 0 ? null : 342 - (start - new Date(2025, 0, 1)) / 864e5 * 0.06 + (r() - 0.5) * 9;
+  const hasHr = dist > 0 && r() > 0.12;
+  return {
+    start, monthly, runs,
+    distance: dist,
+    time: dist === 0 ? 0 : dist * (pace || 330),
+    elevation: dist === 0 ? 0 : Math.round(dist * (6 + r() * 6)),
+    pace,
+    hr: hasHr ? 146 + (r() - 0.5) * 10 : null,
+  };
+}
+const BUCKETS = Object.fromEntries(['8W','6M','1Y','All'].map(k => [k, makeBuckets(k)]));
+const PREV = { '8W': { distance: 199.6, time: 199.6 * 333, runs: 25, elevation: 1510, pace: 333, hr: 149 },
+               '6M': { distance: 610.2, time: 610.2 * 336, runs: 81, elevation: 4720, pace: 336, hr: 150 },
+               '1Y': { distance: 902.4, time: 902.4 * 345, runs: 121, elevation: 7020, pace: 345, hr: 151 } };
+
+// Best Effort progression points (seconds); isPr = was a PR when set.
+const EFFORTS = {
+  '5K': [['2025-03-02',1569],['2025-04-20',1532],['2025-06-08',1548],['2025-08-10',1490],['2025-10-05',1475],['2025-12-14',1501],['2026-02-22',1440],['2026-04-19',1452],['2026-06-07',1418],['2026-07-26',1430],['2026-09-14',1361],['2026-10-04',1389]],
+  '10K': [['2025-04-27',3254],['2025-07-13',3189],['2025-10-19',3121],['2026-01-25',3079],['2026-05-03',2999],['2026-08-16',2948],['2026-09-27',2878]],
+  'Half Marathon': [['2025-11-16',6820],['2026-03-15',6611],['2026-09-21',6372]],
+  'Marathon': [],
+  '1K': [['2025-05-01',262],['2025-09-01',248],['2026-03-01',240],['2026-08-30',232],['2026-10-02',236]],
+  '1 mi': [['2025-06-01',428],['2026-01-11',409],['2026-08-30',384]],
+  '400m': [['2025-07-01',92],['2026-04-01',85],['2026-08-30',81]],
+  '3K': [['2025-08-01',838],['2026-02-01',801],['2026-09-14',760]],
+};
+const EFFORT_ORDER = ['400m','1K','1 mi','3K','5K','10K','Half Marathon','Marathon'];
+function effortSeries(key) {
+  let best = Infinity;
+  return EFFORTS[key].map(([d, s]) => { const isPr = s < best; if (isPr) best = s; return { date: new Date(d), s, isPr }; });
+}
+
+const RECORDS = {
+  main: [
+    { d: '5K', s: 1361, km: 5, date: '14 Sep' },
+    { d: '10K', s: 2878, km: 10, date: '27 Sep' },
+    { d: 'Half', s: 6372, km: 21.0975, date: '21 Sep' },
+    { d: 'Marathon', s: null },
+  ],
+  bestPace: { v: 258, date: '2 Oct' },        // sec/km, whole-run average
+  longest: { v: 24.1, date: '21 Sep' },
+  shorter: [['400m', 81], ['1K', 232], ['1 mi', 384], ['3K', 760]],
+};
+const PREDICTIONS = [
+  { d: '5K', pred: 1328, best: 1361 },
+  { d: '10K', pred: 2768, best: 2878 },
+  { d: 'Half Marathon', pred: 6141, best: 6372 },
+  { d: 'Marathon', pred: 12852, best: null },
+];
+const WEATHER = {
+  runs: 38,
+  temp: [['<15°', 0, null, 0, null], ['15–20°', 4, 334, 3, 144], ['20–25°', 12, 327, 10, 147], ['25–30°', 16, 341, 14, 153], ['30°+', 6, 352, 5, 158]],
+  humidity: [['<40%', 2, 325], ['40–60%', 9, 326], ['60–80%', 17, 336], ['80%+', 10, 347]],
+  conditions: [['Clear', 21, 333], ['Cloudy', 11, 330], ['Rain', 4, 344], ['Drizzle', 2, null]],
+  heat: { hot: '25–30°', base: '20–25°', delta: 14, hotRuns: 16, baseRuns: 12 },
+};
+const MILESTONES = [
+  { t: 'Half Marathon Finisher', tier: 'silver', desc: 'Completed a run of 21.1 km or longer.', date: 'Earned 21 Sep 2026' },
+  { t: '100 km Month', tier: 'gold', desc: 'Ran 100 km within one calendar month.', date: 'Earned 30 Sep 2026' },
+  { t: 'Early Riser', tier: 'bronze', desc: 'Finished 10 runs before 7 am.', date: 'Earned 12 days ago' },
+];
+
+/* ─────────────────────────── Formatting ─────────────────────────── */
+const MI = 1.609344;
+const fmtDist = (km, mi) => (mi ? km / MI : km).toFixed(1);
+const unit = mi => mi ? 'mi' : 'km';
+function clock(s) { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return h ? `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}` : `${m}:${String(x).padStart(2,'0')}`; }
+function hm(s) { const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60); return h ? (m ? `${h}h ${String(m).padStart(2,'0')}m` : `${h}h`) : `${m}m`; }
+const paceStr = (secPerKm, mi) => clock(mi ? secPerKm * MI : secPerKm);
+const dm = d => `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+function weekRange(start) { const end = addDays(start, 6);
+  return start.getMonth() === end.getMonth() ? `${start.getDate()} – ${dm(end)}` : `${dm(start)} – ${dm(end)}`; }
+
+const ICON = {
+  chevL: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+  chevR: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
+  chevD: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
+};
+
+const METRICS = [
+  { k: 'distance', label: 'Distance', group: 'Volume' }, { k: 'time', label: 'Time', group: 'Volume' },
+  { k: 'runs', label: 'Runs', group: 'Volume' }, { k: 'elevation', label: 'Elevation', group: 'Volume' },
+  { k: 'pace', label: 'Pace', group: 'Performance' }, { k: 'hr', label: 'Avg HR', group: 'Performance' },
+  { k: 'effort', label: 'Best Effort', group: 'Performance' },
+];
+
+/* ─────────────────────────── Screen renderer ─────────────────────────── */
+class StatsScreen {
+  constructor(el, opts) {
+    this.el = el;
+    this.o = Object.assign({ theme: 'dark', w: 375, state: 'full', weatherOpen: false, useMiles: false }, opts);
+    this.week = WEEKS.length - 1; this.day = null;
+    this.range = '8W'; this.metric = 'distance'; this.effort = '5K'; this.sel = null;
+    this.about = false;
+    this.render();
+    new ResizeObserver(() => this.drawChart()).observe(el);
+  }
+  set(o) { Object.assign(this.o, o); this.render(); }
+
+  render() {
+    const { theme, w, state } = this.o;
+    const el = this.el;
+    el.dataset.theme = theme;
+    el.style.setProperty('--w', w + 'px');
+    el.classList.toggle('narrow', w <= 320);
+    const keepScroll = el.querySelector('.scroll')?.scrollTop || 0;
+    el.innerHTML = `
+      <div class="glow"></div>
+      <div class="scroll">
+        <div class="statusbar"><span>9:41</span><span>● ● ▮</span></div>
+        <div class="appbar"><h2>You</h2>
+          <button class="icon-btn" aria-label="Find runners">${ICON.search}</button>
+          <button class="icon-btn" aria-label="Settings">${ICON.gear}</button></div>
+        <div class="profile"><div class="avatar">MR</div><div class="who">
+          <div class="name">Maya Rao</div>
+          <div class="meta"><b>${state === 'empty' ? 0 : 142}</b> activities · <b>${state === 'empty' ? 0 : 38}</b> followers · <b>${state === 'empty' ? 0 : 41}</b> following</div></div></div>
+        <div class="tabs"><div class="tabs-inner" role="tablist"><button class="on" role="tab" aria-selected="true">Stats</button><button role="tab">History</button><button role="tab">Gear</button></div></div>
+        <div class="stats">${state === 'loading' ? this.loading() : state === 'empty' ? this.empty() : this.full()}</div>
+      </div>
+      <div class="sheet-wrap"><div class="scrim" data-act="close-sheet"></div><div class="sheet" role="dialog" aria-label="Choose trend metric">
+        <div class="grab"></div><h3>Show trend for</h3>
+        ${['Volume','Performance'].map(g => `<div class="grp">${g}</div>` + METRICS.filter(m => m.group === g).map(m =>
+          `<button class="opt ${m.k === this.metric ? 'on' : ''}" data-act="metric" data-v="${m.k}"><span>${m.label}</span>${m.k === this.metric ? ICON.check : ''}</button>`).join('')).join('')}
+      </div></div>
+      <div class="toast"></div>`;
+    el.querySelector('.scroll').scrollTop = keepScroll;
+    el.onclick = e => this.onClick(e);
+    this.drawChart();
+  }
+
+  /* ── States ── */
+  full() {
+    return this.weekCard() + this.trendsCard() + this.recordsCard() + this.perfCard() + this.weatherCard() + this.milestonesCard() + this.feedback();
+  }
+  empty() {
+    return this.weekCard(true) + `
+      <section class="card"><div class="card-head"><span class="eyebrow">Trends</span></div>
+        <p class="empty-note" style="text-align:left;padding:10px 0 0">Your trends will appear here once you have logged a run.</p></section>
+      <section class="card"><div class="card-head"><span class="eyebrow">Records & predictions</span></div>
+        <p class="caption" style="margin-top:10px;font-size:13px">Your 5K, 10K, half and marathon records, race predictions and milestones appear after your first GPS run.</p></section>
+      <section class="card"><div class="card-head"><span class="eyebrow">Weather</span></div>
+        <p class="caption" style="margin-top:10px;font-size:13px">Keep running with weather enabled to build your weather history.</p></section>` + this.feedback();
+  }
+  loading() {
+    const sk = (w, h, mt = 0) => `<div class="sk" style="width:${w};height:${h}px;margin-top:${mt}px"></div>`;
+    return `
+      <section class="card" aria-busy="true">${sk('34%', 11)}${sk('58%', 56, 16)}${sk('40%', 13, 10)}
+        <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:22px;align-items:end">${[22,4,30,20,4,4,38].map(h => sk('100%', h)).join('')}</div></section>
+      <section class="card">${sk('24%', 11)}${sk('30%', 30, 18)}${sk('46%', 30, 14)}${sk('100%', 140, 16)}</section>
+      <section class="card">${sk('26%', 11)}<div class="rec-grid">${sk('100%', 92)}${sk('100%', 92)}${sk('100%', 92)}${sk('100%', 92)}</div></section>
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Current performance</span></div>
+        <p class="caption" style="margin-top:4px">Calculating from your recent Best Efforts…</p>
+        ${[0,1,2,3].map(() => `<div style="display:flex;justify-content:space-between;margin-top:14px">${sk('28%', 14)}${sk('30%', 22)}</div>`).join('')}</section>`;
+  }
+
+  /* ── ① This week ── */
+  weekCard(isEmpty = false) {
+    const wk = isEmpty ? { start: weekStart(TODAY), days: [0,0,0,0,0,0,0], dist: 0, runs: 0, secs: 0 } : WEEKS[this.week];
+    const prev = isEmpty ? null : WEEKS[this.week - 1];
+    const mi = this.o.useMiles;
+    const isCurrent = isEmpty || this.week === WEEKS.length - 1;
+    const max = Math.max(...wk.days, 1);
+    const todayIdx = (TODAY.getDay() + 6) % 7;
+    let delta = '';
+    if (prev && prev.dist > 0) {
+      const pct = Math.round((wk.dist - prev.dist) / prev.dist * 100);
+      delta = `<div class="delta"><span class="tri ${pct < 0 ? 'down' : ''}">${pct < 0 ? '▼' : '▲'}</span><span class="num">${Math.abs(pct)}% vs previous week (${fmtDist(prev.dist, mi)} ${unit(mi)})</span></div>`;
+    } else if (isEmpty) {
+      delta = `<div class="delta">No runs this week yet.</div>`;
+    }
+    const longest = wk.days.reduce((b, v, i) => v > wk.days[b] ? i : b, 0);
+    const caption = this.day != null && !isEmpty
+      ? (wk.days[this.day] ? `${DOW_LONG[this.day]} ${dm(addDays(wk.start, this.day))} · <b style="color:var(--text-primary)">${fmtDist(wk.days[this.day], mi)} ${unit(mi)}</b>` : `${DOW_LONG[this.day]} ${dm(addDays(wk.start, this.day))} · Rest`)
+      : (wk.dist ? `Longest: ${DOW_LONG[longest]} · ${fmtDist(wk.days[longest], mi)} ${unit(mi)}` : '');
+    return `
+    <section class="card week" aria-label="This week">
+      <div class="card-head"><span class="eyebrow">${isCurrent ? 'This week' : 'Week'}</span>
+        <div class="nav">
+          <button class="icon-btn" data-act="wk-prev" aria-label="Previous week" ${isEmpty || this.week === 0 ? 'disabled' : ''}>${ICON.chevL}</button>
+          <span class="range num">${weekRange(wk.start)}</span>
+          <button class="icon-btn" data-act="wk-next" aria-label="Next week" ${isCurrent ? 'disabled' : ''}>${ICON.chevR}</button>
+        </div></div>
+      <div class="hero-dist num">${fmtDist(wk.dist, mi)}<span class="unit">${unit(mi)}</span></div>
+      ${delta}
+      ${!isCurrent ? `<button class="back-now" data-act="wk-now">Back to this week</button>` : ''}
+      <div class="days" role="group" aria-label="Distance by day">
+        ${wk.days.map((v, i) => `<button class="day ${isCurrent && i === todayIdx ? 'today' : ''} ${this.day === i ? 'sel' : ''}" data-act="day" data-v="${i}" aria-label="${DOW_LONG[i]} ${v ? fmtDist(v, mi) + ' ' + unit(mi) : 'no run'}">
+          <span class="track">${v ? `<span class="bar" style="height:${Math.max(6, v / max * 40)}px"></span>` : '<span class="dot"></span>'}</span>
+          <span class="lbl">${DOW[i]}</span></button>`).join('')}
+      </div>
+      <div class="caption day-caption">${caption}</div>
+      <div class="week-sub">
+        <div class="kv"><div class="v num">${hm(wk.secs)}</div><div class="k">Time</div></div>
+        <div class="kv"><div class="v num">${wk.runs}</div><div class="k">${wk.runs === 1 ? 'Run' : 'Runs'}</div></div>
+      </div>
+    </section>`;
+  }
+
+  /* ── ② Trends ── */
+  trendsCard() {
+    const m = METRICS.find(x => x.k === this.metric);
+    const isEffort = this.metric === 'effort';
+    return `
+    <section class="card trends" aria-label="Trends">
+      <div class="card-head"><span class="eyebrow">Trends</span>
+        <div class="rangeseg" role="group" aria-label="Range">${['8W','6M','1Y','All'].map(r =>
+          `<button class="${r === this.range ? 'on' : ''}" data-act="range" data-v="${r}" aria-pressed="${r === this.range}">${r}</button>`).join('')}</div></div>
+      <button class="metric-btn" data-act="open-sheet" aria-haspopup="dialog">${m.label}${ICON.chevD}</button>
+      ${isEffort ? `<div class="chips" role="group" aria-label="Best Effort distance">${EFFORT_ORDER.map(d =>
+        `<button class="chip ${d === this.effort ? 'on' : ''}" data-act="effort" data-v="${d}">${d}</button>`).join('')}</div>` : ''}
+      ${isEffort ? this.effortHead() : this.metricHead()}
+    </section>`;
+  }
+  metricVal(b, k) { return b[k]; }
+  fmtMetric(k, v) {
+    const mi = this.o.useMiles;
+    switch (k) {
+      case 'distance': return [fmtDist(v, mi), unit(mi)];
+      case 'time': return [hm(v), ''];
+      case 'runs': return [String(Math.round(v)), Math.round(v) === 1 ? 'run' : 'runs'];
+      case 'elevation': return [Math.round(v).toLocaleString('en'), 'm'];
+      case 'pace': return [paceStr(v, mi), mi ? '/mi' : '/km'];
+      case 'hr': return [String(Math.round(v)), 'bpm'];
+    }
+  }
+  summary() {
+    const bs = BUCKETS[this.range], k = this.metric;
+    const sum = key => bs.reduce((a, b) => a + (b[key] || 0), 0);
+    if (k === 'pace') { const d = sum('distance'); return d ? sum('time') / d : null; }
+    if (k === 'hr') { const h = bs.filter(b => b.hr != null); return h.length ? h.reduce((a, b) => a + b.hr * b.runs, 0) / h.reduce((a, b) => a + b.runs, 0) : null; }
+    return sum(k);
+  }
+  metricHead() {
+    const k = this.metric, mi = this.o.useMiles, v = this.summary();
+    const [num, u] = this.fmtMetric(k, v);
+    const p = PREV[this.range];
+    let delta = '';
+    const prevLabel = { '8W': 'previous 8 weeks', '6M': 'previous 6 months', '1Y': 'previous 12 months' }[this.range];
+    if (p && prevLabel) {
+      if (k === 'pace') { const diff = Math.round((mi ? MI : 1) * (v - p.pace)); delta = diff === 0 ? `Same pace as ${prevLabel}` : `${clock(Math.abs(diff))} ${mi ? '/mi' : '/km'} ${diff < 0 ? 'faster' : 'slower'} than ${prevLabel}`; }
+      else if (k === 'hr') { const diff = Math.round(v - p.hr); delta = diff === 0 ? `Same as ${prevLabel}` : `${diff > 0 ? '+' : '−'}${Math.abs(diff)} bpm vs ${prevLabel}`; }
+      else { const pct = Math.round((v - p[k]) / p[k] * 100); delta = `<span style="color:var(--chart-accent);font-size:10px">${pct < 0 ? '▼' : '▲'}</span> ${Math.abs(pct)}% vs ${prevLabel}`; }
+    }
+    const bs = BUCKETS[this.range];
+    const hrCap = k === 'hr' ? `<div class="caption" style="margin-top:2px">${bs.filter(b => b.hr != null).reduce((a, b) => a + b.runs, 0)} of ${bs.reduce((a, b) => a + b.runs, 0)} runs with heart rate</div>` : '';
+    return `
+      <div class="headline num">${num}${u ? `<span class="unit">${u}</span>` : ''}</div>
+      ${delta ? `<div class="sub num">${delta}</div>` : ''}${hrCap}
+      <div class="chart" data-chart></div>
+      <div class="chart-foot"><span class="caption num" data-readout></span><span class="caption" data-scale></span></div>`;
+  }
+  effortHead() {
+    const pts = effortSeries(this.effort).filter(p => this.inRange(p.date));
+    if (!EFFORTS[this.effort].length) return `<p class="empty-note">No ${this.effort} efforts yet. They appear after runs that cover this distance with GPS data.</p>`;
+    if (!pts.length) return `<p class="empty-note">No ${this.effort} efforts in this period.</p>`;
+    const best = Math.min(...pts.map(p => p.s)), prs = pts.filter(p => p.isPr).length;
+    return `
+      <div class="headline num">${clock(best)}</div>
+      <div class="sub">${pts.length} ${pts.length === 1 ? 'effort' : 'efforts'} · ${prs} ${prs === 1 ? 'PR' : 'PRs'} in this period</div>
+      <div class="chart" data-chart></div>
+      <div class="chart-foot"><span class="caption num" data-readout></span><span class="legend"><i></i>PR when set</span></div>`;
+  }
+  inRange(d) {
+    const days = { '8W': 56, '6M': 182, '1Y': 365, All: 99999 }[this.range];
+    return (TODAY - d) / 864e5 <= days;
+  }
+
+  drawChart() {
+    const host = this.el.querySelector('[data-chart]');
+    if (!host) return;
+    const W = host.clientWidth, H = host.clientHeight;
+    if (!W) return;
+    const css = getComputedStyle(this.el);
+    const C = n => css.getPropertyValue(n).trim();
+    const axisW = 42, padB = 22, padT = 8, plotW = W - axisW, plotH = H - padB - padT;
+    const t = (x, y, s, a = 'start', col = C('--text-tertiary')) => `<text x="${x}" y="${y}" fill="${col}" font-size="10" text-anchor="${a}" font-family="inherit" class="num">${s}</text>`;
+    let svg = '';
+    const readout = this.el.querySelector('[data-readout]'), scale = this.el.querySelector('[data-scale]');
+
+    if (this.metric === 'effort') {
+      const pts = effortSeries(this.effort).filter(p => this.inRange(p.date));
+      const xs = pts.map(p => +p.date), ys = pts.map(p => p.s);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), span = Math.max(x1 - x0, 864e5);
+      const lo = Math.min(...ys), hi = Math.max(...ys), pad = Math.max((hi - lo) * .2, 5);
+      const X = v => 6 + (v - x0) / span * (plotW - 12), Y = s => padT + (s - (lo - pad)) / (hi - lo + 2 * pad) * plotH; // faster = higher
+      svg += `<line x1="0" x2="${plotW}" y1="${padT + plotH}" y2="${padT + plotH}" stroke="${C('--divider')}"/>`;
+      svg += `<polyline fill="none" stroke="rgb(${C('--chart-accent-rgb')} / .45)" stroke-width="1.5" points="${pts.map(p => `${X(+p.date)},${Y(p.s)}`).join(' ')}"/>`;
+      pts.forEach((p, i) => {
+        svg += p.isPr
+          ? `<circle cx="${X(+p.date)}" cy="${Y(p.s)}" r="5" fill="${C('--chart-accent')}" stroke="${C('--surface')}" stroke-width="2"/>`
+          : `<circle cx="${X(+p.date)}" cy="${Y(p.s)}" r="2.5" fill="${C('--text-tertiary')}"/>`;
+        svg += `<circle cx="${X(+p.date)}" cy="${Y(p.s)}" r="14" fill="transparent" data-pt="${i}" style="cursor:pointer"/>`;
+      });
+      svg += t(W, Y(lo) + 3, clock(lo), 'end') + t(W, Y(hi) + 3, clock(hi), 'end');
+      [0, .5, 1].forEach(f => { const d = new Date(x0 + span * f); svg += t(X(+d), H - 4, dm(d), f === 0 ? 'start' : f === 1 ? 'end' : 'middle'); });
+      host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${this.effort} Best Effort progression">${svg}</svg>`;
+      host.querySelectorAll('[data-pt]').forEach(c => c.onclick = () => { const p = pts[+c.dataset.pt]; readout.textContent = `${dm(p.date)} ${p.date.getFullYear()} · ${clock(p.s)}${p.isPr ? ' · PR' : ''}`; });
+      readout.textContent = 'Tap a point';
+      return;
+    }
+
+    const k = this.metric, bs = BUCKETS[this.range], mi = this.o.useMiles;
+    const shown = v => v == null ? null : k === 'distance' && mi ? v / MI : k === 'pace' && mi ? v * MI : v;
+    const vals = bs.map(b => b.runs === 0 ? null : shown(b[k]));
+    const n = bs.length, slot = plotW / n;
+    const label = b => b.monthly ? `${MONTHS[b.start.getMonth()]} ${b.start.getFullYear()}` : `Week of ${dm(b.start)}`;
+    const fmt = v => this.fmtMetric(k, k === 'distance' && mi ? v * MI : k === 'pace' && mi ? v / MI : v).filter(Boolean).join(' ');
+
+    // x labels: month at its first bucket (weekly) or every few months (monthly) — as today
+    bs.forEach((b, i) => {
+      const step = Math.ceil(n / 6);
+      const show = b.monthly ? i % step === 0 : (i === 0 || bs[i - 1].start.getMonth() !== b.start.getMonth());
+      if (!show) return;
+      const yr = i === 0 || b.start.getMonth() === 0 ? ` ’${String(b.start.getFullYear() % 100).padStart(2, '0')}` : '';
+      svg += t(i * slot + slot / 2, H - 4, MONTHS[b.start.getMonth()] + yr, i === 0 ? 'start' : 'middle');
+    });
+    svg += `<line x1="0" x2="${plotW}" y1="${padT + plotH}" y2="${padT + plotH}" stroke="${C('--divider')}"/>`;
+
+    if (k === 'pace' || k === 'hr') {
+      const present = vals.filter(v => v != null);
+      const lo = Math.min(...present), hi = Math.max(...present), pad = Math.max((hi - lo) * .2, k === 'pace' ? 5 : 2);
+      const Y = v => k === 'pace' ? padT + (v - (lo - pad)) / (hi - lo + 2 * pad) * plotH : padT + (1 - (v - (lo - pad)) / (hi - lo + 2 * pad)) * plotH;
+      const col = k === 'pace' ? C('--chart-accent') : C('--hr-accent');
+      let seg = [];
+      const flush = () => { if (seg.length > 1) svg += `<polyline fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" points="${seg.join(' ')}"/>`; seg = []; };
+      vals.forEach((v, i) => { if (v == null) return flush(); seg.push(`${i * slot + slot / 2},${Y(v)}`); });
+      flush();
+      vals.forEach((v, i) => { if (v != null) svg += `<circle cx="${i * slot + slot / 2}" cy="${Y(v)}" r="${i === n - 1 ? 4 : 2.5}" fill="${col}" ${i === n - 1 ? `stroke="${C('--surface')}" stroke-width="2"` : ''}/>`; });
+      const best = k === 'pace' ? lo : hi, worst = k === 'pace' ? hi : lo;
+      svg += t(W, Y(k === 'pace' ? lo : hi) + 3, this.fmtMetric(k, k === 'pace' && mi ? best / MI : best)[0], 'end');
+      svg += t(W, Y(k === 'pace' ? hi : lo) + 3, this.fmtMetric(k, k === 'pace' && mi ? worst / MI : worst)[0], 'end');
+      scale.textContent = k === 'pace' ? 'Higher is faster' : '';
+    } else {
+      const max = Math.max(...vals.map(v => v || 0)) || 1, top = max * 1.15;
+      const Y = v => padT + plotH - v / top * plotH;
+      const present = vals.filter(v => v);
+      const avg = present.reduce((a, b) => a + b, 0) / (present.length || 1);
+      const bw = Math.max(3, Math.min(18, slot * .55));
+      vals.forEach((v, i) => {
+        const x = i * slot + (slot - bw) / 2, h = v ? Math.max(2, v / top * plotH) : 0;
+        const on = this.sel === i || (this.sel == null && i === n - 1);
+        svg += `<rect x="${x}" y="${padT + plotH - h}" width="${bw}" height="${h}" rx="2" fill="${on ? C('--chart-accent') : `rgb(${C('--chart-accent-rgb')} / .45)`}"/>`;
+        svg += `<rect x="${i * slot}" y="${padT}" width="${slot}" height="${plotH}" fill="transparent" data-b="${i}" style="cursor:pointer"/>`;
+      });
+      svg += `<line x1="0" x2="${plotW}" y1="${Y(avg)}" y2="${Y(avg)}" stroke="${C('--text-tertiary')}" stroke-dasharray="3 3" stroke-width="1"/>`;
+      svg += t(2, Y(avg) - 4, `avg ${this.fmtMetric(k, k === 'distance' && mi ? avg * MI : avg)[0]}`, 'start');
+      svg += t(W, Y(max) + 3, this.fmtMetric(k, k === 'distance' && mi ? max * MI : max)[0], 'end') + t(W, padT + plotH, '0', 'end');
+      scale.textContent = '';
+    }
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${k} trend">${svg}</svg>`;
+    const i = this.sel ?? n - 1;
+    readout.textContent = vals[i] == null ? `${label(bs[i])} · no runs` : `${label(bs[i])} · ${fmt(vals[i])}`;
+    host.querySelectorAll('[data-b]').forEach(r => r.onclick = () => { this.sel = +r.dataset.b; this.drawChart(); });
+    if (k === 'pace' || k === 'hr') {
+      // tap targets for line charts
+      const svgEl = host.querySelector('svg');
+      svgEl.onclick = e => { const bx = svgEl.getBoundingClientRect(); const idx = Math.min(n - 1, Math.max(0, Math.floor((e.clientX - bx.left) / bx.width * W / slot))); this.sel = idx; this.drawChart(); };
+    }
+  }
+
+  /* ── ③ Records ── */
+  recordsCard() {
+    const mi = this.o.useMiles;
+    const tile = r => r.s == null
+      ? `<button class="rec none" data-act="toast" data-v="Opens the ${r.d} leaderboard"><div class="d">${r.d}</div><div class="t">—</div><div class="p">Not run yet</div><div class="w">&nbsp;</div></button>`
+      : `<button class="rec" data-act="toast" data-v="Opens the ${r.d} leaderboard"><div class="d">${r.d}</div><div class="t num">${clock(r.s)}</div><div class="p num">${paceStr(r.s / r.km, mi)} ${mi ? '/mi' : '/km'}</div><div class="w">${r.date}</div></button>`;
+    return `
+    <section class="card" aria-label="Records">
+      <div class="card-head"><span class="eyebrow">Records</span><button class="link" data-act="toast" data-v="Opens all Best Efforts">All best efforts${ICON.chevR}</button></div>
+      <div class="rec-grid">${RECORDS.main.map(tile).join('')}</div>
+      <div class="rec-row">
+        <button class="rec compact" data-act="toast" data-v="Opens that run"><div class="d">Best avg pace</div><div class="t num">${paceStr(RECORDS.bestPace.v, mi)}<span class="unit">${mi ? '/mi' : '/km'}</span></div><div class="w">${RECORDS.bestPace.date}</div></button>
+        <button class="rec compact" data-act="toast" data-v="Opens that run"><div class="d">Longest run</div><div class="t num">${fmtDist(RECORDS.longest.v, mi)}<span class="unit">${unit(mi)}</span></div><div class="w">${RECORDS.longest.date}</div></button>
+      </div>
+      <div class="shorter"><span class="eyebrow">Shorter</span>${RECORDS.shorter.map(([d, s]) =>
+        `<button class="mini" data-act="toast" data-v="Opens the ${d} leaderboard">${d}<b class="num">${clock(s)}</b></button>`).join('')}</div>
+    </section>`;
+  }
+
+  /* ── ④ Current performance ── */
+  perfCard() {
+    return `
+    <section class="card" aria-label="Current performance">
+      <div class="card-head wrap"><span class="eyebrow">Current performance</span><button class="link" data-act="toast" data-v="Opens Race history">Race history${ICON.chevR}</button></div>
+      <p class="caption" style="margin-top:4px">Predicted from your Best Efforts in the last 12 months. Separate from your training plan paces.</p>
+      <div class="perf-table">
+        <div class="th"></div><div class="th"><span class="sw pred"></span>Predicted</div><div class="th"><span class="sw meas"></span>Your best</div>
+        ${PREDICTIONS.map(p => `
+          <div class="dist">${p.d}</div>
+          <div class="pred-v num"><span class="approx">≈</span>${clock(p.pred)}</div>
+          <div class="meas-v num ${p.best ? '' : 'none'}">${p.best ? clock(p.best) : '—'}</div>`).join('')}
+      </div>
+    </section>`;
+  }
+
+  /* ── ⑤ Weather ── */
+  weatherCard() {
+    const open = this.o.weatherOpen, h = WEATHER.heat, mi = this.o.useMiles;
+    const view = this.wxView || 'temp-pace';
+    return `
+    <section class="card ${open ? 'wx-open' : ''} ${this.about ? 'about-open' : ''}" aria-label="Weather performance">
+      <button class="wx-toggle" data-act="wx" aria-expanded="${open}">
+        <span class="card-head"><span class="eyebrow">Weather performance</span><span class="chev">${ICON.chevD}</span></span>
+        <span class="wx-summary" style="display:block">Your runs at <b>${h.hot}</b> were about <b class="num">${Math.round(h.delta * (mi ? MI : 1))} s${mi ? '/mi' : '/km'} slower</b> than at ${h.base}.</span>
+        <span class="caption wx-meta" style="display:block">${h.hotRuns} vs ${h.baseRuns} runs · ${WEATHER.runs} runs with weather</span>
+      </button>
+      <div class="wx-body">
+        <div class="chips" style="margin-top:0">${[['temp-pace','Temp · Pace'],['hum-pace','Humidity · Pace'],['temp-hr','Temp · HR']].map(([k, l]) =>
+          `<button class="chip ${k === view ? 'on' : ''}" data-act="wxview" data-v="${k}">${l}</button>`).join('')}</div>
+        <div class="chart" data-wx style="height:150px"></div>
+        <div class="cond">${WEATHER.conditions.map(([c, n, p]) => `<span class="num">${c} · ${n} ${n === 1 ? 'run' : 'runs'}${p && n >= 3 ? ' · ' + paceStr(p, mi) + (mi ? ' /mi' : ' /km') : ''}</span>`).join('')}</div>
+        <button class="about" data-act="about" aria-expanded="${this.about}">${ICON.info}About this data</button>
+        <p class="about-text">${view === 'temp-hr' ? 'Average HR by band.' : 'Average pace by band, higher is faster.'} Bands with fewer than 3 runs are left out. These are observed differences between your own runs, not proof that weather caused them. Effort, route and fitness vary too.</p>
+      </div>
+    </section>`;
+  }
+  drawWeather() {
+    const host = this.el.querySelector('[data-wx]');
+    if (!host || !this.o.weatherOpen) return;
+    const W = host.clientWidth, H = host.clientHeight; if (!W) return;
+    const css = getComputedStyle(this.el), C = n => css.getPropertyValue(n).trim(), mi = this.o.useMiles;
+    const view = this.wxView || 'temp-pace', hr = view === 'temp-hr';
+    const rows = view === 'hum-pace' ? WEATHER.humidity.map(([l, n, p]) => [l, n, p]) : WEATHER.temp.map(([l, n, p, hn, h]) => hr ? [l, hn, h] : [l, n, p]);
+    const vals = rows.map(([, n, v]) => n >= 3 && v != null ? (hr ? v : v * (mi ? MI : 1)) : null);
+    const present = vals.filter(v => v != null), lo = Math.min(...present), hi = Math.max(...present), pad = Math.max((hi - lo) * .25, hr ? 3 : 6);
+    const axisW = 42, padT = 8, padB = 30, plotW = W - axisW, plotH = H - padT - padB, slot = plotW / rows.length;
+    const Y = v => hr ? padT + (1 - (v - (lo - pad)) / (hi - lo + 2 * pad)) * plotH : padT + (v - (lo - pad)) / (hi - lo + 2 * pad) * plotH;
+    const col = hr ? C('--hr-accent') : C('--chart-accent');
+    const t = (x, y, s, a = 'middle', c = C('--text-tertiary'), fs = 10) => `<text x="${x}" y="${y}" fill="${c}" font-size="${fs}" text-anchor="${a}" class="num">${s}</text>`;
+    let svg = `<line x1="0" x2="${plotW}" y1="${padT + plotH}" y2="${padT + plotH}" stroke="${C('--divider')}"/>`;
+    let seg = []; const flush = () => { if (seg.length > 1) svg += `<polyline fill="none" stroke="${col}" stroke-width="2" points="${seg.join(' ')}"/>`; seg = []; };
+    vals.forEach((v, i) => { if (v == null) return flush(); seg.push(`${i * slot + slot / 2},${Y(v)}`); }); flush();
+    vals.forEach((v, i) => { const x = i * slot + slot / 2;
+      if (v != null) svg += `<circle cx="${x}" cy="${Y(v)}" r="3.5" fill="${col}"/>`;
+      svg += t(x, H - 15, rows[i][0], 'middle', v == null ? C('--text-faint') : C('--text-tertiary'));
+      svg += t(x, H - 3, `${rows[i][1]} runs`, 'middle', C('--text-faint'), 9); });
+    const f = v => hr ? `${Math.round(v)}` : clock(v);
+    svg += t(W, Y(hr ? hi : lo) + 3, f(hr ? hi : lo), 'end') + t(W, Y(hr ? lo : hi) + 3, f(hr ? lo : hi), 'end');
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weather chart">${svg}</svg>`;
+  }
+
+  /* ── ⑥ Milestones / ⑦ Feedback ── */
+  milestonesCard() {
+    return `
+    <section class="card" aria-label="Milestones">
+      <div class="card-head"><span class="eyebrow">Milestones</span><button class="link" data-act="toast" data-v="Opens all milestones">See all${ICON.chevR}</button></div>
+      <div class="tiles">${MILESTONES.map(m => `<div class="tile"><div class="row"><span class="title">${m.t}</span><span class="tier ${m.tier}">${m.tier[0].toUpperCase() + m.tier.slice(1)}</span></div><div class="desc">${m.desc}</div><div class="date">${m.date}</div></div>`).join('')}</div>
+    </section>`;
+  }
+  feedback() { return `<button class="feedback" data-act="toast" data-v="Opens Feedback & support">Feedback & support${ICON.chevR}</button>`; }
+
+  /* ── Interaction ── */
+  onClick(e) {
+    const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+    const v = b.dataset.v;
+    switch (b.dataset.act) {
+      case 'wk-prev': this.week = Math.max(0, this.week - 1); this.day = null; break;
+      case 'wk-next': this.week = Math.min(WEEKS.length - 1, this.week + 1); this.day = null; break;
+      case 'wk-now': this.week = WEEKS.length - 1; this.day = null; break;
+      case 'day': this.day = this.day === +v ? null : +v; break;
+      case 'range': this.range = v; this.sel = null; break;
+      case 'open-sheet': this.el.querySelector('.sheet-wrap').classList.add('open'); return;
+      case 'close-sheet': this.el.querySelector('.sheet-wrap').classList.remove('open'); return;
+      case 'metric': this.metric = v; this.sel = null; break;
+      case 'effort': this.effort = v; break;
+      case 'wx': this.o.weatherOpen = !this.o.weatherOpen; break;
+      case 'wxview': this.wxView = v; break;
+      case 'about': this.about = !this.about; break;
+      case 'toast': return this.toast(v + ' (prototype)');
+    }
+    this.render();
+  }
+  toast(msg) {
+    const t = this.el.querySelector('.toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(this._t); this._t = setTimeout(() => t.classList.remove('show'), 1600);
+  }
+}
+// draw weather alongside the trends chart
+const _draw = StatsScreen.prototype.drawChart;
+StatsScreen.prototype.drawChart = function () { _draw.call(this); this.drawWeather(); };
+
+/* ─────────────────────────── Page wiring ─────────────────────────── */
+const params = new URLSearchParams(location.search);
+const opts = {
+  theme: params.get('theme') || 'dark',
+  w: +(params.get('w') || 375),
+  state: params.get('state') || 'full',
+  weatherOpen: params.get('weather') === 'open',
+};
+if (params.get('solo')) {
+  document.body.classList.add('solo');
+  document.body.style.setProperty('--solo-bg', opts.theme === 'light' ? '#FAFAFA' : '#0A0B0F');
+}
+const main = new StatsScreen(document.getElementById('main'), opts);
+
+document.querySelectorAll('.seg[data-ctl]').forEach(seg => {
+  const key = seg.dataset.ctl;
+  const sync = () => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(String(main.o[key]) === b.dataset.v)));
+  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+    main.set({ [key]: key === 'w' ? +b.dataset.v : b.dataset.v }); sync(); });
+  sync();
+});
+
+if (!params.get('solo')) {
+  const VARIANTS = [
+    ['Dark · 375dp', { theme: 'dark' }],
+    ['Light · 375dp', { theme: 'light' }],
+    ['Dark · 320dp', { theme: 'dark', w: 320 }],
+    ['Weather expanded', { theme: 'dark', weatherOpen: true }, 'weather'],
+    ['Loading', { theme: 'dark', state: 'loading' }],
+    ['Empty · first-time runner', { theme: 'light', state: 'empty' }],
+  ];
+  const grid = document.getElementById('variants');
+  VARIANTS.forEach(([cap, o, scrollTo]) => {
+    const fig = document.createElement('figure'); fig.className = 'variant';
+    const ph = document.createElement('div'); ph.className = 'phone';
+    fig.append(ph); const fc = document.createElement('figcaption'); fc.textContent = cap; fig.append(fc);
+    grid.append(fig);
+    const s = new StatsScreen(ph, o);
+    if (scrollTo === 'weather') requestAnimationFrame(() => {
+      const card = ph.querySelector('[aria-label="Weather performance"]');
+      ph.querySelector('.scroll').scrollTop = card.offsetTop - 70;
+    });
+  });
+}
+document.body.dataset.h = Math.ceil(document.querySelector('.phone').getBoundingClientRect().height);
+</script>
+</body>
+</html>
