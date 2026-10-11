@@ -415,6 +415,63 @@ void main() {
       expect(find.text('You’re all caught up'), findsOneWidget);
     });
 
+    // Regression: fetchFriendsFeed returns [] on failure, and a refresh
+    // used to clear the cards first — so an offline pull wiped the feed
+    // into the "See what friends are up to" empty state.
+    Future<void> pullToRefresh(WidgetTester t) async {
+      await t.fling(find.byType(RunFeedCard).first, const Offset(0, 500), 1000);
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+    }
+
+    for (final (label, failure) in [
+      ('returns no runs', false),
+      ('throws', true),
+    ]) {
+      testWidgets('a refresh that $label keeps the cards on screen', (t) async {
+        await _size(t, 375, 812);
+        var call = 0;
+        await t.pumpWidget(
+          screen(({before, limit = 15}) async {
+            call++;
+            if (call == 1) {
+              return [_run(id: 1), _run(id: 2, name: 'Priya Nair')];
+            }
+            if (failure) throw StateError('offline');
+            return const [];
+          }),
+        );
+        await t.pumpAndSettle();
+        expect(find.byType(RunFeedCard), findsNWidgets(2));
+
+        await pullToRefresh(t);
+        expect(call, 2);
+        expect(find.byType(RunFeedCard), findsNWidgets(2));
+        expect(find.text('Priya Nair'), findsOneWidget);
+        expect(find.text('See what friends are up to'), findsNothing);
+        expect(find.byKey(const Key('feed-loading')), findsNothing);
+      });
+    }
+
+    testWidgets('a refresh with new runs still replaces the list', (t) async {
+      await _size(t, 375, 812);
+      var call = 0;
+      await t.pumpWidget(
+        screen(({before, limit = 15}) async {
+          call++;
+          return call == 1
+              ? [_run(id: 1, name: 'Old Runner')]
+              : [_run(id: 2, name: 'New Runner'), _run(id: 3, name: 'Third')];
+        }),
+      );
+      await t.pumpAndSettle();
+      await pullToRefresh(t);
+      expect(find.text('Old Runner'), findsNothing);
+      expect(find.text('New Runner'), findsOneWidget);
+      expect(find.byType(RunFeedCard), findsNWidgets(2));
+    });
+
     testWidgets('empty feed: the Find Runners pill', (t) async {
       await _size(t, 375, 812);
       await t.pumpWidget(screen(({before, limit = 15}) async => const []));

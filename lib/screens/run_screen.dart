@@ -40,6 +40,7 @@ import '../models/run_weather.dart';
 import '../services/weather_service.dart';
 import '../theme/app_colors.dart';
 import '../config/map_config.dart';
+import '../utils/map_tile_support.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import '../utils/run_title.dart';
 import '../utils/plan_access.dart';
@@ -77,6 +78,11 @@ class RunScreen extends StatefulWidget {
   /// map must pan the map, not flip to another tab.
   final ValueChanged<bool>? onTrackingActiveChanged;
 
+  /// Whether the Record tab is the visible page of the root shell. The
+  /// pre-run GPS warm-up only runs while this is true (the tab stays alive
+  /// off-screen). Defaults to true for standalone use.
+  final bool isTabActive;
+
   const RunScreen({
     super.key,
     this.activeCoachMessage,
@@ -84,6 +90,7 @@ class RunScreen extends StatefulWidget {
     this.scheduledContext,
     this.freeRunSignal,
     this.onTrackingActiveChanged,
+    this.isTabActive = true,
   });
 
   @override
@@ -134,7 +141,29 @@ class _RunScreenState extends State<RunScreen>
   StreamSubscription<Position>? _positionStream;
   Position? _lastPosition;
 
-  StreamSubscription<Position>? _warmupStream;
+  /// Pre-run GPS warm-up: open only while this tab is visible, the app is
+  /// foregrounded and the screen is ready with permission.
+  late final GpsWarmupGate _warmup = GpsWarmupGate(
+    openStream: () => Geolocator.getPositionStream(
+      locationSettings: GpsWarmupGate.locationSettings,
+    ),
+    onPosition: _onWarmupPosition,
+    onError: (e) => debugPrint('Warmup GPS error: $e'),
+    tabActive: widget.isTabActive,
+  );
+
+  /// One tile provider for the life of this screen (not one per rebuild).
+  final OwnedNetworkTileProvider _tileProvider = OwnedNetworkTileProvider();
+
+  /// A failed tile is reported once per session, not once per tile.
+  final TileErrorReporter _tileErrors = TileErrorReporter(
+    (error, stack) => FirebaseCrashlytics.instance.recordError(
+      error,
+      stack,
+      reason: 'maptiler_tile_load_failed',
+      fatal: false,
+    ),
+  );
 
   final PaceEngine _paceEngine = PaceEngine();
   PaceSnapshot _paceSnapshot = PaceSnapshot(
@@ -491,6 +520,14 @@ class _RunScreenState extends State<RunScreen>
   @override
   void didUpdateWidget(RunScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.isTabActive != oldWidget.isTabActive) {
+      _warmup.setTabActive(widget.isTabActive);
+      if (widget.isTabActive &&
+          _permissionStatus == PermissionStatus.granted &&
+          _currentLocation == null) {
+        _getCurrentLocation();
+      }
+    }
     if (widget.activeCoachMessage != oldWidget.activeCoachMessage &&
         _runState == RunState.ready) {
       setState(() => _activeCoachMessage = widget.activeCoachMessage);
@@ -536,6 +573,7 @@ class _RunScreenState extends State<RunScreen>
 
   void _handleAppBackground() {
     debugPrint('App going to background');
+    _warmup.setForeground(false);
     _wasRunningBeforeBackground = _runState == RunState.running;
     _backgroundTime = DateTime.now();
     if (_runState == RunState.running) {
@@ -549,6 +587,7 @@ class _RunScreenState extends State<RunScreen>
   void _handleAppForeground() async {
     debugPrint('App returning to foreground');
     if (!mounted) return;
+    _warmup.setForeground(true);
     if (_runStartTime != null && _runState == RunState.running) {
       setState(_syncClock);
       _resumeTimersAfterBackground();
@@ -766,38 +805,24 @@ class _RunScreenState extends State<RunScreen>
     }
   }
 
-  void _startGpsWarmup() {
-    if (_warmupStream != null) return;
-    _warmupStream =
-        Geolocator.getPositionStream(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.bestForNavigation,
-            distanceFilter: 0,
-          ),
-        ).listen(
-          (Position position) {
-            if (mounted && _runState == RunState.ready) {
-              final newLoc = LatLng(position.latitude, position.longitude);
-              setState(() => _currentLocation = newLoc);
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && _runState == RunState.ready) {
-                  try {
-                    final zoom = _mapController.camera.zoom;
-                    _mapController.move(newLoc, zoom > 0 ? zoom : 17.5);
-                  } catch (_) {}
-                }
-              });
-            }
-          },
-          onError: (e) => debugPrint('Warmup GPS error: $e'),
-          cancelOnError: false,
-        );
+  void _startGpsWarmup() => _warmup.setEnabled(true);
+
+  void _onWarmupPosition(Position position) {
+    if (mounted && _runState == RunState.ready) {
+      final newLoc = LatLng(position.latitude, position.longitude);
+      setState(() => _currentLocation = newLoc);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _runState == RunState.ready) {
+          try {
+            final zoom = _mapController.camera.zoom;
+            _mapController.move(newLoc, zoom > 0 ? zoom : 17.5);
+          } catch (_) {}
+        }
+      });
+    }
   }
 
-  void _stopGpsWarmup() {
-    _warmupStream?.cancel();
-    _warmupStream = null;
-  }
+  void _stopGpsWarmup() => _warmup.setEnabled(false);
 
   Future<void> _startTracking() async {
     if (_runState != RunState.ready) return;
@@ -1539,7 +1564,8 @@ class _RunScreenState extends State<RunScreen>
           workoutType: capturedWorkoutType,
           // Ascent comes from the cleaned track samples at save time (null =
           // no usable altitude, stored as 0 = unknown), never from raw fixes.
-          elevationGain: ElevationGain.fromTrackSamples(capturedTrackSamples) ?? 0,
+          elevationGain:
+              ElevationGain.fromTrackSamples(capturedTrackSamples) ?? 0,
           splits: capturedSplits,
           elapsedSeconds: _elapsedSeconds > 0 ? _elapsedSeconds : null,
           avgHeartRate: avgHr,
@@ -1796,7 +1822,8 @@ class _RunScreenState extends State<RunScreen>
     _cadenceSub?.cancel();
     _healthPollTimer?.cancel();
     _positionStream?.cancel();
-    _warmupStream?.cancel();
+    _warmup.dispose();
+    _tileProvider.close();
     _gpsMonitorTimer?.cancel();
     _countdownTimer?.cancel();
     _cameraAnimController.dispose();
@@ -1895,15 +1922,9 @@ class _RunScreenState extends State<RunScreen>
                       userAgentPackageName: 'com.example.runtracker',
                       maxZoom: 19,
                       subdomains: const ['a', 'b', 'c'],
-                      tileProvider: NetworkTileProvider(),
-                      errorTileCallback: (tile, error, stack) {
-                        FirebaseCrashlytics.instance.recordError(
-                          error,
-                          stack,
-                          reason: 'maptiler_tile_load_failed',
-                          fatal: false,
-                        );
-                      },
+                      tileProvider: _tileProvider,
+                      errorTileCallback: (tile, error, stack) =>
+                          _tileErrors.report(error, stack),
                     ),
                     PolylineLayer(
                       polylines: [

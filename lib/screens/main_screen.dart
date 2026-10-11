@@ -135,6 +135,7 @@ class _MainScreenState extends State<MainScreen> {
             onQuickStartFreeRun: _startFreeRun,
           ),
           RunScreenWrapper(
+            isTabActive: _currentIndex == _recordTab,
             onRunCompleted: _onRunCompleted,
             activeCoachMessage: _activeCoachMessage,
             scheduledContext: _scheduledContext,
@@ -244,6 +245,7 @@ class RunScreenWrapper extends StatelessWidget {
   final ScheduledWorkoutContext? scheduledContext;
   final ValueNotifier<int> freeRunSignal;
   final ValueChanged<bool>? onTrackingActiveChanged;
+  final bool isTabActive;
 
   const RunScreenWrapper({
     super.key,
@@ -252,6 +254,7 @@ class RunScreenWrapper extends StatelessWidget {
     this.activeCoachMessage,
     this.scheduledContext,
     this.onTrackingActiveChanged,
+    this.isTabActive = true,
   });
 
   @override
@@ -262,6 +265,7 @@ class RunScreenWrapper extends StatelessWidget {
       scheduledContext: scheduledContext,
       freeRunSignal: freeRunSignal,
       onTrackingActiveChanged: onTrackingActiveChanged,
+      isTabActive: isTabActive,
     );
   }
 }

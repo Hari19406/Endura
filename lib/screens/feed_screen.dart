@@ -98,10 +98,17 @@ class _FeedScreenState extends State<FeedScreen>
       final load = widget.feedLoader ?? SocialService.instance.fetchFriendsFeed;
       final page = await load(before: before, limit: _pageSize);
       if (!mounted) return;
+      // fetchFriendsFeed returns [] on failure as well as on a genuinely
+      // empty feed, so an empty *refresh* over cards already on screen keeps
+      // them (an offline pull must not wipe the feed). The empty state is
+      // only ever shown when nothing has loaded yet.
+      final keepExisting = refresh && page.isEmpty && _runs.isNotEmpty;
       setState(() {
-        if (refresh) _runs.clear();
-        _runs.addAll(page);
-        _hasMore = page.length == _pageSize;
+        if (!keepExisting) {
+          if (refresh) _runs.clear();
+          _runs.addAll(page);
+          _hasMore = page.length == _pageSize;
+        }
         _loading = false;
         _loadingMore = false;
         _error = null;

@@ -650,6 +650,11 @@ class _HomeScreenState extends State<HomeScreen>
   WorkoutDisplayModel? _workoutModel;
   bool _isLoading = true;
   bool _isFetching = false;
+
+  /// Set once the first loadData() finishes. After that, reloads (pull to
+  /// refresh, plan changes) keep the dashboard on screen — the full-screen
+  /// spinner is for the initial load only.
+  bool _hasLoadedOnce = false;
   String _distanceUnit = 'km';
   List<RunHistory> _runHistory = [];
   bool _isLoaded = false;
@@ -815,7 +820,7 @@ class _HomeScreenState extends State<HomeScreen>
       _isFetching = false;
       return;
     }
-    setState(() => _isLoading = true);
+    if (!_hasLoadedOnce) setState(() => _isLoading = true);
 
     try {
       await EngineMemoryService().migrateFirstRunDateIfNeeded();
@@ -1086,6 +1091,7 @@ class _HomeScreenState extends State<HomeScreen>
       debugPrint('Error loading data: $e');
     } finally {
       _isFetching = false;
+      _hasLoadedOnce = true;
       if (mounted) setState(() => _isLoading = false);
     }
 
