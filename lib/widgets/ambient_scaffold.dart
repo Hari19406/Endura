@@ -14,6 +14,7 @@ class AmbientScaffold extends StatelessWidget {
   final Widget body;
   final PreferredSizeWidget? appBar;
   final Widget? bottomNavigationBar;
+  final Widget? floatingActionButton;
 
   /// Wraps [body] in a [SafeArea] when true (default). Set to false when the
   /// screen already manages its own insets (e.g. it supplies its own
@@ -23,9 +24,10 @@ class AmbientScaffold extends StatelessWidget {
 
   /// Lets the ambient glow/background reach behind a transparent [appBar]
   /// instead of stopping at its bottom edge, for screens whose header sits
-  /// directly on the shared background rather than an opaque bar. The caller
-  /// is responsible for giving its own content enough top padding to clear
-  /// the header (the Scaffold no longer reserves that space automatically).
+  /// directly on the shared background rather than an opaque bar. With
+  /// [safeArea] on, content still starts below the header (Scaffold folds
+  /// the bar height into the top inset the SafeArea applies); with it off,
+  /// the caller pads its own content to clear the header.
   final bool extendBodyBehindAppBar;
 
   const AmbientScaffold({
@@ -33,6 +35,7 @@ class AmbientScaffold extends StatelessWidget {
     required this.body,
     this.appBar,
     this.bottomNavigationBar,
+    this.floatingActionButton,
     this.safeArea = true,
     this.extendBodyBehindAppBar = false,
   });
@@ -57,6 +60,7 @@ class AmbientScaffold extends StatelessWidget {
       appBar: appBar,
       extendBodyBehindAppBar: extendBodyBehindAppBar,
       bottomNavigationBar: bottomNavigationBar,
+      floatingActionButton: floatingActionButton,
       body: Stack(
         children: [
           // Base fill — the solid color every glow node fades out to.

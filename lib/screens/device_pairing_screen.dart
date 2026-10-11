@@ -8,6 +8,7 @@ import '../services/ble_heart_rate_service.dart';
 import '../services/ble_cadence_service.dart';
 import '../services/ble_connection_state.dart';
 import '../theme/app_colors.dart';
+import '../widgets/ambient_scaffold.dart';
 
 enum DeviceType { heartRate, cadence }
 
@@ -51,9 +52,7 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
       Permission.bluetoothScan,
       Permission.bluetoothConnect,
     ].request();
-    final granted = statuses.values.every(
-      (s) => s.isGranted || s.isLimited,
-    );
+    final granted = statuses.values.every((s) => s.isGranted || s.isLimited);
     if (!granted) {
       if (statuses.values.any((s) => s.isPermanentlyDenied)) {
         setState(() => _permissionDenied = true);
@@ -109,8 +108,8 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Scaffold(
-      backgroundColor: c.background,
+    return AmbientScaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: Text(
           _title,
@@ -122,7 +121,8 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
         ),
         centerTitle: false,
         elevation: 0,
-        backgroundColor: c.background,
+        backgroundColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: c.textPrimary),

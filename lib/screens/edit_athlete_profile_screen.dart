@@ -15,6 +15,7 @@ import '../services/profile_service.dart';
 import '../services/user_name_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/image_compress.dart';
+import '../widgets/ambient_scaffold.dart';
 
 class EditAthleteProfileScreen extends StatefulWidget {
   final AthleteProfile profile;
@@ -163,10 +164,11 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Scaffold(
-      backgroundColor: c.background,
+    return AmbientScaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: c.background,
+        backgroundColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         title: Text(

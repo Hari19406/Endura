@@ -45,6 +45,7 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import '../utils/run_title.dart';
 import '../utils/plan_access.dart';
 import '../utils/unit_utils.dart';
+import '../widgets/ambient_scaffold.dart';
 
 enum RunMode { warmup, mainSet, cooldown }
 
@@ -2071,8 +2072,8 @@ class _RunScreenState extends State<RunScreen>
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     final c = context.colors;
-    return Scaffold(
-      backgroundColor: c.background,
+    return AmbientScaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: Text(
           'Endura',
@@ -2085,7 +2086,9 @@ class _RunScreenState extends State<RunScreen>
         ),
         centerTitle: true,
         elevation: 0,
-        backgroundColor: c.surface,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
       ),
       body: Center(
         child: Padding(

@@ -23,6 +23,7 @@ import '../widgets/shoe_edit_sheet.dart';
 import '../widgets/shoe_locker_view.dart';
 import 'athlete_list_screen.dart';
 import 'edit_athlete_profile_screen.dart';
+import '../widgets/ambient_scaffold.dart';
 
 class AthleteProfileScreen extends StatefulWidget {
   /// Null → the signed-in user's own profile.
@@ -114,8 +115,10 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
       _followBusy = true;
       _isFollowing = !wasFollowing;
       _counts = SocialCounts(
-        followers: (_counts.followers + (_isFollowing ? 1 : -1))
-            .clamp(0, 1 << 30),
+        followers: (_counts.followers + (_isFollowing ? 1 : -1)).clamp(
+          0,
+          1 << 30,
+        ),
         following: _counts.following,
       );
     });
@@ -160,10 +163,11 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Scaffold(
-      backgroundColor: c.background,
+    return AmbientScaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: c.background,
+        backgroundColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         title: Text(
@@ -218,7 +222,10 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
-                  tabs: const [Tab(text: 'Stats'), Tab(text: 'Gear')],
+                  tabs: const [
+                    Tab(text: 'Stats'),
+                    Tab(text: 'Gear'),
+                  ],
                 ),
                 Expanded(
                   child: TabBarView(
@@ -258,7 +265,10 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
             const SizedBox(height: 12),
             _statRow(context, [
               _Metric(
-                UnitUtils.displayDistance(s.weekKm, useMiles).toStringAsFixed(1),
+                UnitUtils.displayDistance(
+                  s.weekKm,
+                  useMiles,
+                ).toStringAsFixed(1),
                 unit,
               ),
               _Metric(_fmtDuration(s.weekSeconds), 'time'),
@@ -348,10 +358,7 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
   Widget _publicStatsTab(BuildContext context) {
     final p = _profile!;
     if (!p.hasPublicStats) {
-      return _Placeholder(
-        icon: Icons.timeline,
-        text: 'No public stats yet.',
-      );
+      return _Placeholder(icon: Icons.timeline, text: 'No public stats yet.');
     }
     return ValueListenableBuilder<bool>(
       valueListenable: UnitUtils.useMilesNotifier,

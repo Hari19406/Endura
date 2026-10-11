@@ -46,6 +46,9 @@ class FeedbackScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return AmbientScaffold(
+      // Glow runs behind the transparent header; the default SafeArea still
+      // keeps content below it (Scaffold adds the bar height to the inset).
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: Text(
           'Feedback & Support',
@@ -58,7 +61,8 @@ class FeedbackScreen extends StatelessWidget {
         ),
         centerTitle: false,
         elevation: 0,
-        backgroundColor: c.background,
+        backgroundColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         iconTheme: IconThemeData(color: c.textSecondary),
       ),

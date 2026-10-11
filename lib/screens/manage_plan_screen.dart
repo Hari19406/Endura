@@ -659,6 +659,9 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
   Widget build(BuildContext context) {
     final c = context.colors;
     return AmbientScaffold(
+      // Glow runs behind the transparent header; the default SafeArea still
+      // keeps content below it (Scaffold adds the bar height to the inset).
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: Text(
           'Manage Plan',
@@ -669,7 +672,8 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
           ),
         ),
         centerTitle: false,
-        backgroundColor: c.background,
+        backgroundColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(

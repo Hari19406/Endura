@@ -13,6 +13,7 @@ import '../models/athlete_profile.dart';
 import '../services/social_service.dart';
 import '../theme/app_colors.dart';
 import 'athlete_list_screen.dart';
+import '../widgets/ambient_scaffold.dart';
 
 class AthleteDiscoveryScreen extends StatefulWidget {
   const AthleteDiscoveryScreen({super.key});
@@ -97,10 +98,11 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Scaffold(
-      backgroundColor: c.background,
+    return AmbientScaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: c.background,
+        backgroundColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         titleSpacing: 0,
@@ -172,10 +174,8 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
             ),
           ),
           ..._suggested.map(
-            (a) => AthleteRow(
-              athlete: a,
-              followsYou: _followsYou.contains(a.id),
-            ),
+            (a) =>
+                AthleteRow(athlete: a, followsYou: _followsYou.contains(a.id)),
           ),
         ],
       );

@@ -169,10 +169,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           full,
           runnerName: '',
         ).avgGapSeconds;
-        withGap[sid] = MatchedRunSummary.fromRunRecord(
-          full,
-          gapSecPerKm: gap,
-        );
+        withGap[sid] = MatchedRunSummary.fromRunRecord(full, gapSecPerKm: gap);
       }
       result = MatchedRunsResult.build(today, [
         for (final m in matches) withGap[m.id] ?? m,
@@ -439,8 +436,15 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         slivers: [
           SliverAppBar(
             pinned: true,
-            backgroundColor: c.background,
+            // See-through at rest so the ambient glow reaches the top edge;
+            // solid only once content scrolls under the pinned bar.
+            backgroundColor: WidgetStateColor.resolveWith(
+              (states) => states.contains(WidgetState.scrolledUnder)
+                  ? c.background
+                  : Colors.transparent,
+            ),
             surfaceTintColor: Colors.transparent,
+            scrolledUnderElevation: 0,
             elevation: 0,
             leading: IconButton(
               icon: Icon(Icons.arrow_back, color: c.textPrimary),

@@ -9,6 +9,7 @@ import '../models/athlete_profile.dart';
 import '../services/social_service.dart';
 import '../theme/app_colors.dart';
 import 'athlete_profile_screen.dart';
+import '../widgets/ambient_scaffold.dart';
 
 enum AthleteListMode { followers, following }
 
@@ -48,10 +49,11 @@ class _AthleteListScreenState extends State<AthleteListScreen> {
     final title = widget.mode == AthleteListMode.followers
         ? 'Followers'
         : 'Following';
-    return Scaffold(
-      backgroundColor: c.background,
+    return AmbientScaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: c.background,
+        backgroundColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         title: Text(
@@ -75,8 +77,7 @@ class _AthleteListScreenState extends State<AthleteListScreen> {
           : ListView.separated(
               itemCount: _people!.length,
               separatorBuilder: (_, _) => Divider(height: 1, color: c.divider),
-              itemBuilder: (context, i) =>
-                  AthleteRow(athlete: _people![i]),
+              itemBuilder: (context, i) => AthleteRow(athlete: _people![i]),
             ),
     );
   }
@@ -87,11 +88,7 @@ class _AthleteListScreenState extends State<AthleteListScreen> {
 class AthleteRow extends StatelessWidget {
   final AthleteProfile athlete;
   final bool followsYou;
-  const AthleteRow({
-    super.key,
-    required this.athlete,
-    this.followsYou = false,
-  });
+  const AthleteRow({super.key, required this.athlete, this.followsYou = false});
 
   @override
   Widget build(BuildContext context) {
@@ -117,10 +114,7 @@ class AthleteRow extends StatelessWidget {
               ),
             ),
           ),
-          if (followsYou) ...[
-            const SizedBox(width: 8),
-            const FollowsYouPill(),
-          ],
+          if (followsYou) ...[const SizedBox(width: 8), const FollowsYouPill()],
         ],
       ),
       subtitle: athlete.location != null
