@@ -17,6 +17,7 @@ import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/route_trace_painter.dart';
 import '../widgets/run_comments_sheet.dart';
+import '../widgets/stats/stats_card.dart' show StatsPalette;
 import 'activity_detail_screen.dart';
 import 'athlete_discovery_screen.dart';
 import 'athlete_list_screen.dart' show AthleteAvatar;
@@ -24,7 +25,14 @@ import 'athlete_profile_screen.dart';
 import 'notifications_screen.dart';
 
 class FeedScreen extends StatefulWidget {
-  const FeedScreen({super.key});
+  /// Test seam: replaces [SocialService.fetchFriendsFeed] so widget tests can
+  /// drive the loading / empty / populated / pagination states. Defaults to
+  /// the real service.
+  @visibleForTesting
+  final Future<List<FeedRun>> Function({DateTime? before, int limit})?
+  feedLoader;
+
+  const FeedScreen({super.key, this.feedLoader});
 
   @override
   State<FeedScreen> createState() => _FeedScreenState();
@@ -81,10 +89,8 @@ class _FeedScreenState extends State<FeedScreen>
 
     final before = refresh || _runs.isEmpty ? null : _runs.last.date;
     try {
-      final page = await SocialService.instance.fetchFriendsFeed(
-        before: before,
-        limit: _pageSize,
-      );
+      final load = widget.feedLoader ?? SocialService.instance.fetchFriendsFeed;
+      final page = await load(before: before, limit: _pageSize);
       if (!mounted) return;
       setState(() {
         if (refresh) _runs.clear();
@@ -120,17 +126,19 @@ class _FeedScreenState extends State<FeedScreen>
       safeArea: false,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
+        // Same title treatment as the You tab.
         title: Text(
-          'Activity Feed',
+          'Feed',
           style: TextStyle(
             fontWeight: FontWeight.w800,
             color: c.textPrimary,
-            fontSize: 18,
+            fontSize: 22,
             letterSpacing: -0.5,
           ),
         ),
         centerTitle: false,
         elevation: 0,
+        scrolledUnderElevation: 0,
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         actions: [
@@ -173,9 +181,7 @@ class _FeedScreenState extends State<FeedScreen>
   }
 
   Widget _buildBody() {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
+    if (_loading) return const _FeedSkeleton();
     if (_error != null && _runs.isEmpty) {
       return _FeedMessage(
         icon: Icons.wifi_off_rounded,
@@ -190,9 +196,24 @@ class _FeedScreenState extends State<FeedScreen>
     return ListView.builder(
       controller: _scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      itemCount: _runs.length + (_hasMore ? 1 : 0),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      // One trailing row: the load-more spinner, or the end-of-feed note.
+      itemCount: _runs.length + 1,
       itemBuilder: (context, i) {
+        if (i >= _runs.length && !_hasMore) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 8),
+            child: Text(
+              'You’re all caught up',
+              key: const Key('feed-end'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                color: StatsPalette.of(context).label,
+              ),
+            ),
+          );
+        }
         if (i >= _runs.length) {
           return const Padding(
             padding: EdgeInsets.symmetric(vertical: 24),
@@ -231,7 +252,6 @@ class _FeedScreenState extends State<FeedScreen>
 //
 // Colours come from AppColors tokens (context.colors).
 // ─────────────────────────────────────────────────────────────────────────────
-
 
 class RunFeedCard extends StatefulWidget {
   final FeedRun run;
@@ -348,329 +368,325 @@ class _RunFeedCardState extends State<RunFeedCard> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
     final points = run.points;
-    return GestureDetector(
-      onTap: _openActivity,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        decoration: BoxDecoration(
-          color: context.colors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: context.colors.border),
+    // The card reads as one item for screen readers; its buttons (author,
+    // menu, react, comments, share) stay separately focusable.
+    return Semantics(
+      container: true,
+      label: _semanticSummary(),
+      child: Material(
+        color: c.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: c.border),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _header(),
-              const SizedBox(height: 14),
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: Text(
-                  run.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    color: context.colors.textPrimary,
-                    letterSpacing: -0.4,
-                    height: 1.15,
+        child: InkWell(
+          onTap: _openActivity,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _header(),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 6),
+                      Text(
+                        run.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: c.textPrimary,
+                          letterSpacing: -0.2,
+                          height: 1.3,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _stats(),
+                      if (run.planName != null) ...[
+                        const SizedBox(height: 12),
+                        _planLine(),
+                      ],
+                      if (points.length > 1) ...[
+                        const SizedBox(height: 12),
+                        _map(points),
+                      ],
+                      const SizedBox(height: 8),
+                      Divider(height: 1, thickness: 1, color: c.divider),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              _statRibbon(),
-              if (run.planName != null) ...[
-                const SizedBox(height: 12),
-                _planPill(),
+                _socialBar(),
               ],
-              if (points.length > 1) ...[
-                const SizedBox(height: 14),
-                _map(points),
-              ],
-              const SizedBox(height: 12),
-              Divider(height: 1, color: context.colors.border),
-              const SizedBox(height: 6),
-              _socialBar(),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 
+  String _semanticSummary() {
+    final useMiles = UnitUtils.useMilesNotifier.value;
+    final d = UnitUtils.displayDistance(run.distanceKm, useMiles);
+    final ago = relativeTime(run.date);
+    return '${run.displayName}, ${run.title}, '
+        '${d.toStringAsFixed(1)} ${useMiles ? 'miles' : 'kilometres'}, '
+        '${ago == 'just now' || !RegExp(r'^\d').hasMatch(ago) ? ago : '$ago ago'}';
+  }
+
   // ── Header ─────────────────────────────────────────────────────────────────
 
   Widget _header() {
+    final c = context.colors;
+    final p = StatsPalette.of(context);
+    final meta = [
+      relativeTime(run.date),
+      if (run.location != null && run.location!.isNotEmpty) run.location!,
+    ].join(' · ');
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        GestureDetector(
-          onTap: widget.onTapAthlete,
-          behavior: HitTestBehavior.opaque,
-          child: AthleteAvatar(
-            athlete: AthleteProfile(
-              id: run.athleteId,
-              displayName: run.displayName,
-              avatarUrl: run.avatarUrl,
-            ),
-            radius: 21,
-          ),
-        ),
-        const SizedBox(width: 12),
+        // Avatar + name are one 48dp-tall target to the athlete's profile.
         Expanded(
-          child: GestureDetector(
-            onTap: widget.onTapAthlete,
-            behavior: HitTestBehavior.opaque,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          child: Semantics(
+            button: true,
+            label: "View ${run.displayName}'s profile",
+            excludeSemantics: true,
+            child: InkWell(
+              key: const Key('feed-card-athlete'),
+              onTap: widget.onTapAthlete,
+              borderRadius: BorderRadius.circular(8),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Row(
                   children: [
-                    Flexible(
-                      child: Text(
-                        run.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: context.colors.textPrimary,
-                          letterSpacing: -0.2,
+                    // Ring keeps the initials circle visible in light mode,
+                    // where surfaceAlt is the same white as the card.
+                    DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.border),
+                      ),
+                      child: AthleteAvatar(
+                        athlete: AthleteProfile(
+                          id: run.athleteId,
+                          displayName: run.displayName,
+                          avatarUrl: run.avatarUrl,
                         ),
+                        radius: 20,
                       ),
                     ),
-                    if (run.isSubscribed) ...[
-                      const SizedBox(width: 5),
-                      Icon(
-                        Icons.verified,
-                        size: 14,
-                        color: context.colors.chartAccent,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  run.displayName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: c.textPrimary,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                              ),
+                              if (run.isSubscribed) ...[
+                                const SizedBox(width: 5),
+                                Icon(Icons.verified, size: 14, color: p.chart),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            meta,
+                            key: const Key('feed-card-meta'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: p.label),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ],
                 ),
-                SizedBox(height: 2),
-                Text(
-                  '${relativeTime(run.date)}  ·  ${run.source}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: context.colors.textSecondary,
-                  ),
-                ),
-                if (run.location != null && run.location!.isNotEmpty) ...[
-                  SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.public,
-                        size: 12,
-                        color: context.colors.textTertiary,
-                      ),
-                      SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          run.location!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: context.colors.textTertiary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
-        SizedBox(
-          width: 36,
-          height: 36,
-          child: PopupMenuButton<String>(
-            icon: Icon(
-              Icons.more_horiz,
-              size: 20,
-              color: context.colors.textSecondary,
+        PopupMenuButton<String>(
+          tooltip: 'More options',
+          icon: Icon(Icons.more_horiz, size: 20, color: c.textSecondary),
+          color: c.surfaceAlt,
+          onSelected: (v) {
+            if (v == 'profile') {
+              widget.onTapAthlete();
+            } else if (v == 'report') {
+              _snack('Thanks — we\'ll take a look.');
+            }
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'profile',
+              child: Text(
+                'View profile',
+                style: TextStyle(color: c.textPrimary),
+              ),
             ),
-            padding: EdgeInsets.zero,
-            color: context.colors.surfaceAlt,
-            onSelected: (v) {
-              if (v == 'profile') {
-                widget.onTapAthlete();
-              } else if (v == 'report') {
-                _snack('Thanks — we\'ll take a look.');
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'profile',
-                child: Text(
-                  'View profile',
-                  style: TextStyle(color: context.colors.textPrimary),
-                ),
+            PopupMenuItem(
+              value: 'report',
+              child: Text(
+                'Report activity',
+                style: TextStyle(color: c.textPrimary),
               ),
-              PopupMenuItem(
-                value: 'report',
-                child: Text(
-                  'Report activity',
-                  style: TextStyle(color: context.colors.textPrimary),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ── Stats: distance as the hero, then pace / time / elevation ─────────────
+
+  Widget _stats() {
+    return ValueListenableBuilder<bool>(
+      valueListenable: UnitUtils.useMilesNotifier,
+      builder: (context, useMiles, _) {
+        final p = StatsPalette.of(context);
+        final unit = UnitUtils.unitLabel(useMiles);
+        final distance = _StatCell(
+          key: const Key('feed-stat-distance'),
+          label: 'Distance',
+          value: UnitUtils.displayDistance(
+            run.distanceKm,
+            useMiles,
+          ).toStringAsFixed(1),
+          unit: unit,
+          hero: true,
+          palette: p,
+        );
+        final rest = [
+          _StatCell(
+            key: const Key('feed-stat-pace'),
+            label: 'Pace',
+            value: UnitUtils.formatPaceString(run.averagePace, useMiles),
+            unit: UnitUtils.perUnitLabel(useMiles),
+            palette: p,
+          ),
+          _StatCell(
+            key: const Key('feed-stat-time'),
+            label: 'Time',
+            value: _fmtDuration(run.durationSeconds),
+            palette: p,
+          ),
+          _StatCell(
+            key: const Key('feed-stat-elevation'),
+            label: 'Elev',
+            value: run.elevationGain > 0
+                ? '${run.elevationGain.round()}'
+                : '--',
+            unit: run.elevationGain > 0 ? 'm' : null,
+            palette: p,
+          ),
+        ];
+        return LayoutBuilder(
+          builder: (context, box) {
+            // 320dp phones: distance gets its own row, the rest a 3-up grid.
+            if (box.maxWidth < 290) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  distance,
+                  const SizedBox(height: 10),
+                  Row(children: [for (final s in rest) Expanded(child: s)]),
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(flex: 5, child: distance),
+                for (final s in rest) Expanded(flex: 4, child: s),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // ── Training plan (info only) ──────────────────────────────────────────────
+
+  Widget _planLine() {
+    final c = context.colors;
+    final p = StatsPalette.of(context);
+    return Row(
+      key: const Key('feed-card-plan'),
+      children: [
+        Icon(Icons.bolt, size: 16, color: p.chart),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: run.planName!,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
                 ),
-              ),
-            ],
+                if (run.planProgress != null)
+                  TextSpan(text: ' · ${run.planProgress!}'),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: c.textSecondary),
           ),
         ),
       ],
     );
   }
 
-  // ── 4-stat ribbon ──────────────────────────────────────────────────────────
-
-  Widget _statRibbon() {
-    return ValueListenableBuilder<bool>(
-      valueListenable: UnitUtils.useMilesNotifier,
-      builder: (context, useMiles, _) {
-        final cells = <(String, String)>[
-          (
-            'Distance',
-            '${UnitUtils.displayDistance(run.distanceKm, useMiles).toStringAsFixed(2)} '
-                '${UnitUtils.unitLabel(useMiles)}',
-          ),
-          ('Pace', UnitUtils.formatPaceString(run.averagePace, useMiles)),
-          ('Time', _fmtDuration(run.durationSeconds)),
-          (
-            'Elev Gain',
-            run.elevationGain > 0 ? '${run.elevationGain.round()} m' : '--',
-          ),
-        ];
-        return Row(
-          children: [
-            for (final (label, value) in cells)
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: context.colors.textTertiary,
-                        letterSpacing: 0.7,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: context.colors.textPrimary,
-                        letterSpacing: -0.3,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-
-  // ── Training-plan pill ─────────────────────────────────────────────────────
-
-  Widget _planPill() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-      decoration: BoxDecoration(
-        color: context.colors.surfaceAlt,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: context.colors.border),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.bolt, size: 16, color: context.colors.chartAccent),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  run.planName!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: context.colors.textPrimary,
-                  ),
-                ),
-                if (run.planProgress != null) ...[
-                  const SizedBox(height: 1),
-                  Text(
-                    run.planProgress!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: context.colors.textSecondary,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: () => _snack('Plan details are coming soon.'),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: context.colors.chartAccent.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                'View',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: context.colors.chartAccent,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Route map ──────────────────────────────────────────────────────────────
+  // ── Route preview ──────────────────────────────────────────────────────────
 
   Widget _map(List<Map<String, double>> points) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+    final c = context.colors;
+    return Semantics(
+      container: true,
+      image: true,
+      label: 'Route map',
       child: Container(
-        height: 224,
+        key: const Key('feed-card-route'),
+        height: 160,
         width: double.infinity,
-        color: context.colors.background,
+        decoration: BoxDecoration(
+          color: c.background,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: c.divider),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: CustomPaint(
           size: Size.infinite,
           painter: RouteTracePainter(
             points: points,
-            color: context.colors.chartAccent,
-            strokeWidth: 3.5,
-            padding: 18,
+            color: StatsPalette.of(context).chart,
+            strokeWidth: 3,
+            padding: 14,
           ),
         ),
       ),
@@ -680,87 +696,87 @@ class _RunFeedCardState extends State<RunFeedCard> {
   // ── Social interaction bar ─────────────────────────────────────────────────
 
   Widget _socialBar() {
+    final c = context.colors;
+    final p = StatsPalette.of(context);
     return Row(
       children: [
-        Icon(
-          _kudosed
-              ? Icons.local_fire_department
-              : Icons.local_fire_department_outlined,
-          size: 18,
-          color: _kudosed ? context.colors.chartAccent : context.colors.textTertiary,
-        ),
-        const SizedBox(width: 6),
-        Text(
-          _kudosed
-              ? (_reactionCount > 1
-                    ? 'You + ${_reactionCount - 1} reacted'
-                    : 'You reacted')
-              : (_reactionCount > 0
-                    ? '$_reactionCount reacted'
-                    : 'Be the first to react'),
-          style: TextStyle(fontSize: 12, color: context.colors.textSecondary),
-        ),
-        const Spacer(),
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-          icon: Icon(Icons.share, size: 18, color: context.colors.textSecondary),
-          onPressed: _share,
-        ),
-        const SizedBox(width: 4),
-        _commentAction(),
-        const SizedBox(width: 4),
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-          icon: Icon(
-            _kudosed ? Icons.favorite : Icons.favorite_border,
-            size: 19,
-            color: _kudosed ? context.colors.chartAccent : context.colors.textSecondary,
+        // The left 8px of the 48dp button overhangs into the card padding so
+        // the heart lines up with the content edge.
+        Transform.translate(
+          offset: const Offset(-12, 0),
+          child: IconButton(
+            key: const Key('feed-card-react'),
+            tooltip: _kudosed ? 'Remove reaction' : 'React',
+            isSelected: _kudosed,
+            icon: Icon(
+              _kudosed ? Icons.favorite : Icons.favorite_border,
+              size: 20,
+              color: _kudosed ? p.chart : c.textSecondary,
+            ),
+            onPressed: _toggleReaction,
           ),
-          onPressed: _toggleReaction,
         ),
-      ],
-    );
-  }
-
-  Widget _commentAction() {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-          icon: Icon(
-            Icons.mode_comment_outlined,
-            size: 18,
-            color: context.colors.textSecondary,
+        Expanded(
+          child: Transform.translate(
+            offset: const Offset(-14, 0),
+            child: Text(
+              _kudosed
+                  ? (_reactionCount > 1
+                        ? 'You + ${_reactionCount - 1} reacted'
+                        : 'You reacted')
+                  : (_reactionCount > 0
+                        ? '$_reactionCount reacted'
+                        : 'Be the first to react'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: c.textSecondary),
+            ),
           ),
-          onPressed: _openComments,
         ),
-        if (_comments > 0)
-          Positioned(
-            right: 0,
-            top: 2,
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: context.colors.chartAccent,
-                shape: BoxShape.circle,
-              ),
-              child: Text(
-                '$_comments',
-                style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                  color: context.colors.onAccent,
-                ),
+        Semantics(
+          button: true,
+          label: _comments == 1 ? 'Comments, 1' : 'Comments, $_comments',
+          excludeSemantics: true,
+          child: InkResponse(
+            key: const Key('feed-card-comments'),
+            onTap: _openComments,
+            radius: 24,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const SizedBox(width: 8),
+                  Icon(
+                    Icons.mode_comment_outlined,
+                    size: 19,
+                    color: c.textSecondary,
+                  ),
+                  if (_comments > 0) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      '$_comments',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: c.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                ],
               ),
             ),
           ),
+        ),
+        IconButton(
+          key: const Key('feed-card-share'),
+          tooltip: 'Share',
+          icon: Icon(Icons.ios_share, size: 20, color: c.textSecondary),
+          onPressed: _share,
+        ),
       ],
     );
   }
@@ -775,9 +791,154 @@ class _RunFeedCardState extends State<RunFeedCard> {
   }
 }
 
+/// One stat in the card's stat row: tracked caps label over a value with an
+/// optional smaller unit. [hero] is the 28px distance.
+class _StatCell extends StatelessWidget {
+  final String label;
+  final String value;
+  final String? unit;
+  final bool hero;
+  final StatsPalette palette;
+
+  const _StatCell({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.palette,
+    this.unit,
+    this.hero = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label.toUpperCase(),
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.7,
+            color: palette.label,
+          ),
+        ),
+        SizedBox(height: hero ? 2 : 3),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: hero ? 28 : 15,
+                  fontWeight: hero ? FontWeight.w800 : FontWeight.w700,
+                  letterSpacing: hero ? -1 : -0.2,
+                  height: hero ? 1.0 : null,
+                  color: c.textPrimary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (unit != null) ...[
+                SizedBox(width: hero ? 3 : 2),
+                Text(
+                  unit!,
+                  style: TextStyle(
+                    fontSize: hero ? 13 : 11,
+                    fontWeight: hero ? FontWeight.w600 : FontWeight.w500,
+                    color: palette.label,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
-// EMPTY / ERROR STATES
+// LOADING / EMPTY / ERROR STATES
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// Two placeholder cards shaped like real ones, shown on first load.
+class _FeedSkeleton extends StatelessWidget {
+  const _FeedSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    Widget bar(double w, double h, {double r = 6}) => Container(
+      width: w,
+      height: h,
+      decoration: BoxDecoration(
+        color: c.divider,
+        borderRadius: BorderRadius.circular(r),
+      ),
+    );
+    Widget card() => Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: Border.all(color: c.border),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                bar(40, 40, r: 20),
+                const SizedBox(width: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    bar(box.maxWidth * 0.4, 14),
+                    const SizedBox(height: 8),
+                    bar(box.maxWidth * 0.25, 10),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            bar(box.maxWidth * 0.6, 16),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                bar(box.maxWidth * 0.28, 30),
+                const SizedBox(width: 12),
+                bar(box.maxWidth * 0.18, 30),
+                const SizedBox(width: 12),
+                bar(box.maxWidth * 0.18, 30),
+              ],
+            ),
+            const SizedBox(height: 14),
+            bar(box.maxWidth, 160, r: 8),
+            const SizedBox(height: 18),
+            bar(box.maxWidth * 0.4, 14),
+          ],
+        ),
+      ),
+    );
+    return Semantics(
+      label: 'Loading feed',
+      child: ListView(
+        key: const Key('feed-loading'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [card(), const SizedBox(height: 12), card()],
+      ),
+    );
+  }
+}
 
 class _EmptyFeed extends StatelessWidget {
   final VoidCallback onFindRunners;
@@ -786,21 +947,22 @@ class _EmptyFeed extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final p = StatsPalette.of(context);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(24, 80, 24, 24),
+      padding: const EdgeInsets.fromLTRB(16, 56, 16, 24),
       children: [
         Container(
-          padding: const EdgeInsets.all(28),
+          padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
           decoration: BoxDecoration(
             color: c.surface,
             border: Border.all(color: c.border),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Column(
             children: [
-              Icon(Icons.group_outlined, size: 40, color: c.textTertiary),
-              const SizedBox(height: 16),
+              Icon(Icons.group_outlined, size: 40, color: p.label),
+              const SizedBox(height: 14),
               Text(
                 'See what friends are up to',
                 textAlign: TextAlign.center,
@@ -822,22 +984,34 @@ class _EmptyFeed extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: onFindRunners,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: c.accent,
-                    foregroundColor: c.onAccent,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+              // Primary CTA: the app's gradient pill (as on the paywall).
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: c.heroGradient,
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton(
+                    key: const Key('feed-find-runners'),
+                    onPressed: onFindRunners,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      shadowColor: Colors.transparent,
+                      foregroundColor: c.onAccent,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(28),
+                      ),
                     ),
-                  ),
-                  child: const Text(
-                    'Find Runners',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                    child: const Text(
+                      'Find Runners',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -866,7 +1040,7 @@ class _FeedMessage extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(24, 100, 24, 24),
       children: [
-        Icon(icon, size: 40, color: c.textTertiary),
+        Icon(icon, size: 40, color: StatsPalette.of(context).label),
         const SizedBox(height: 16),
         Text(
           title,
