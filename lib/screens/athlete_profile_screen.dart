@@ -246,7 +246,11 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
       valueListenable: UnitUtils.useMilesNotifier,
       builder: (context, useMiles, _) {
         final unit = UnitUtils.unitLabel(useMiles);
-        final pr = PREngine(s.prRuns, bestEfforts: s.bestEfforts).calculate();
+        final pr = PREngine(
+          s.prRuns,
+          bestEfforts: s.bestEfforts,
+          useMiles: useMiles,
+        ).calculate();
         return ListView(
           padding: const EdgeInsets.all(24),
           children: [

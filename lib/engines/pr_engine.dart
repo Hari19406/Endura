@@ -1,5 +1,6 @@
 import '../services/best_efforts_service.dart';
 import '../utils/database_service.dart' show BestEffortRecord;
+import '../utils/unit_utils.dart';
 
 class Run {
   final double distanceKm;
@@ -69,7 +70,12 @@ class PREngine {
   /// from [runs].
   final Map<DistanceCategory, BestEffortRecord> bestEfforts;
 
-  PREngine(this.runs, {this.bestEfforts = const {}});
+  /// Display unit only — every record is computed in km and seconds exactly
+  /// as before; this just decides whether paces read /km or /mi and the
+  /// longest run reads km or mi.
+  final bool useMiles;
+
+  PREngine(this.runs, {this.bestEfforts = const {}, this.useMiles = false});
 
   String _formatTime(int totalSeconds) {
     final hours = totalSeconds ~/ 3600;
@@ -83,8 +89,9 @@ class PREngine {
 
   String _formatPace(double secPerKm) {
     if (secPerKm <= 0) return '--:--';
-    final mins = (secPerKm / 60).floor();
-    final secs = (secPerKm % 60).round();
+    final secPerUnit = UnitUtils.displayPaceSeconds(secPerKm, useMiles);
+    final mins = (secPerUnit / 60).floor();
+    final secs = (secPerUnit % 60).round();
     return '$mins:${secs.toString().padLeft(2, '0')}';
   }
 
@@ -98,7 +105,7 @@ class PREngine {
     return PREntry(
       label: label,
       value: _formatTime(record.elapsedSeconds),
-      unit: '${_formatPace(paceSecPerKm)} /km',
+      unit: '${_formatPace(paceSecPerKm)} ${UnitUtils.perUnitLabel(useMiles)}',
       setOn: record.recordedAt,
     );
   }
@@ -106,15 +113,15 @@ class PREngine {
   PRResults calculate() {
     if (runs.isEmpty) {
       return PRResults(
-        bestAvgPace: const PREntry(
+        bestAvgPace: PREntry(
           label: 'Best avg pace',
           value: '--:--',
-          unit: '/km',
+          unit: UnitUtils.perUnitLabel(useMiles),
         ),
-        longestRun: const PREntry(
+        longestRun: PREntry(
           label: 'Longest run',
           value: '0.0',
-          unit: 'km',
+          unit: UnitUtils.unitLabel(useMiles),
         ),
       );
     }
@@ -140,13 +147,16 @@ class PREngine {
         value: fastestRun == null
             ? '--:--'
             : _formatPace(fastestRun.paceSecPerKm),
-        unit: '/km',
+        unit: UnitUtils.perUnitLabel(useMiles),
         setOn: fastestRun?.date,
       ),
       longestRun: PREntry(
         label: 'Longest run',
-        value: longestRun.distanceKm.toStringAsFixed(1),
-        unit: 'km',
+        value: UnitUtils.displayDistance(
+          longestRun.distanceKm,
+          useMiles,
+        ).toStringAsFixed(1),
+        unit: UnitUtils.unitLabel(useMiles),
         setOn: longestRun.date,
       ),
     );

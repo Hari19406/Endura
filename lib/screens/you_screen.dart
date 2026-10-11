@@ -25,6 +25,7 @@ import '../widgets/observed_performance_card.dart';
 import '../widgets/shoe_edit_sheet.dart';
 import '../widgets/shoe_locker_view.dart';
 import '../widgets/trends_card.dart';
+import '../widgets/week_nav_arrow.dart';
 import '../widgets/weather_performance_card.dart';
 import '../utils/weather_analytics.dart';
 import '../utils/trend_analytics.dart';
@@ -50,6 +51,7 @@ class _YouScreenState extends State<YouScreen>
   bool get wantKeepAlive => true;
 
   PRResults? _prResults;
+  List<Run> _prRuns = const [];
   Map<DistanceCategory, BestEffortRecord> _bestEfforts = {};
   List<achieve.Achievement> _achievements = [];
   List<String> _newAchievements = [];
@@ -97,8 +99,19 @@ class _YouScreenState extends State<YouScreen>
   }
 
   void _onUnitPrefChanged() {
-    if (mounted) setState(() => _useMiles = UnitUtils.useMilesNotifier.value);
+    if (!mounted) return;
+    setState(() {
+      _useMiles = UnitUtils.useMilesNotifier.value;
+      // PR paces / longest run are formatted in the display unit, so rebuild
+      // them from the already-loaded runs — no reload needed.
+      if (_prResults != null) _prResults = _calculatePrs(_prRuns, _bestEfforts);
+    });
   }
+
+  PRResults _calculatePrs(
+    List<Run> runs,
+    Map<DistanceCategory, BestEffortRecord> bestEfforts,
+  ) => PREngine(runs, bestEfforts: bestEfforts, useMiles: _useMiles).calculate();
 
   @override
   void dispose() {
@@ -162,8 +175,7 @@ class _YouScreenState extends State<YouScreen>
           )
           .toList();
 
-      PREngine prEngine = PREngine(prRuns, bestEfforts: bestEfforts);
-      PRResults prResults = prEngine.calculate();
+      PRResults prResults = _calculatePrs(prRuns, bestEfforts);
       achieve.AchievementEngine achieveEngine = achieve.AchievementEngine(
         achieveRunData,
       );
@@ -198,6 +210,7 @@ class _YouScreenState extends State<YouScreen>
       if (mounted) {
         setState(() {
           _prResults = prResults;
+          _prRuns = prRuns;
           _bestEfforts = bestEfforts;
           _achievements = achievements;
           _newAchievements = newlyUnlocked;
@@ -594,12 +607,8 @@ class _YouScreenState extends State<YouScreen>
               ),
               Row(
                 children: [
-                  IconButton(
-                    icon: Icon(
-                      Icons.chevron_left,
-                      color: c.textTertiary,
-                      size: 20,
-                    ),
+                  WeekNavArrow(
+                    forward: false,
                     onPressed: () {
                       DateTime prevWeek = _selectedWeekStart.subtract(
                         const Duration(days: 7),
@@ -612,13 +621,7 @@ class _YouScreenState extends State<YouScreen>
                         _selectedWeekStart = prevWeek;
                       });
                     },
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 28,
-                      minHeight: 28,
-                    ),
                   ),
-                  const SizedBox(width: 4),
                   InkWell(
                     onTap: () {
                       setState(() {
@@ -634,13 +637,8 @@ class _YouScreenState extends State<YouScreen>
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    icon: Icon(
-                      Icons.chevron_right,
-                      color: isCurrentWeek ? c.textFaint : c.textTertiary,
-                      size: 20,
-                    ),
+                  WeekNavArrow(
+                    forward: true,
                     onPressed: isCurrentWeek
                         ? null
                         : () {
@@ -652,14 +650,12 @@ class _YouScreenState extends State<YouScreen>
                               _selectedWeekStart = nextWeek;
                             });
                           },
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
                   ),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 8),
 
           Container(
             padding: const EdgeInsets.symmetric(vertical: 20),

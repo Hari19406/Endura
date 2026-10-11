@@ -58,8 +58,9 @@ class _ObservedPerformanceCardState extends State<ObservedPerformanceCard> {
 
   @override
   Widget build(BuildContext context) {
+    // While loading, the card still renders at its usual size (placeholder
+    // rows) so it doesn't pop in and push the sections below it down.
     final preds = _predictions;
-    if (preds == null) return const SizedBox.shrink();
     final c = Theme.of(context).extension<AppColors>()!;
 
     return Container(
@@ -91,7 +92,10 @@ class _ObservedPerformanceCardState extends State<ObservedPerformanceCard> {
             style: TextStyle(fontSize: 12, color: c.textTertiary),
           ),
           const SizedBox(height: 12),
-          if (preds.isEmpty)
+          if (preds == null)
+            for (final category in ObservedPerformance.targets)
+              _placeholderRow(c, category)
+          else if (preds.isEmpty)
             Text(
               'Not enough recent data yet. Run a 3K or longer Best Effort '
               'to see predictions.',
@@ -132,6 +136,34 @@ class _ObservedPerformanceCardState extends State<ObservedPerformanceCard> {
     );
   }
 
+  /// Same height as [_row]: the distance label plus a faint "–:––" set in
+  /// the exact text style the predicted time will use.
+  Widget _placeholderRow(AppColors c, DistanceCategory category) => Padding(
+    key: Key('observed-loading-${category.name}'),
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
+      children: [
+        SizedBox(
+          width: 120,
+          child: Text(
+            category.label,
+            style: TextStyle(fontSize: 13, color: c.textSecondary),
+          ),
+        ),
+        Expanded(
+          child: Text('–:––', style: _timeStyle(c.textFaint)),
+        ),
+      ],
+    ),
+  );
+
+  TextStyle _timeStyle(Color color) => TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w800,
+    color: color,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
   Widget _row(AppColors c, RacePrediction p) {
     final best = widget.bests[p.category];
     return Padding(
@@ -149,12 +181,7 @@ class _ObservedPerformanceCardState extends State<ObservedPerformanceCard> {
           Expanded(
             child: Text(
               BestEffortsService.formatElapsed(p.predictedSeconds),
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: c.textPrimary,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+              style: _timeStyle(c.textPrimary),
             ),
           ),
           if (best != null)

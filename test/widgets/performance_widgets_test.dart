@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:run_app/models/activity_telemetry.dart';
@@ -106,6 +108,82 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byKey(const Key('observed-performance-empty')), findsOneWidget);
       expect(find.byKey(const Key('observed-row-k5')), findsNothing);
+    });
+
+    // Regression: the card rendered nothing until the async load finished,
+    // then popped in and pushed everything below it down.
+    testWidgets('renders its frame with placeholder rows while loading', (
+      t,
+    ) async {
+      final pending = Completer<List<ObservedEffort>>();
+      await t.pumpWidget(
+        _host(
+          ObservedPerformanceCard(
+            now: _now,
+            loadEfforts: (_) => pending.future,
+            onRaceHistory: () {},
+          ),
+        ),
+      );
+      await t.pump();
+      expect(find.byKey(const Key('observed-performance-card')), findsOneWidget);
+      expect(find.text('CURRENT PERFORMANCE'), findsOneWidget);
+      expect(
+        find.byKey(const Key('observed-performance-race-history')),
+        findsOneWidget,
+      );
+      for (final c in ObservedPerformance.targets) {
+        expect(find.byKey(Key('observed-loading-${c.name}')), findsOneWidget);
+      }
+      expect(find.byKey(const Key('observed-row-k5')), findsNothing);
+
+      pending.complete(const []);
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('observed-loading-k5')), findsNothing);
+      expect(find.byKey(const Key('observed-performance-empty')), findsOneWidget);
+    });
+
+    testWidgets('card height does not change when four predictions arrive', (
+      t,
+    ) async {
+      final pending = Completer<List<ObservedEffort>>();
+      final when = DateTime(2026, 9, 20);
+      await t.pumpWidget(
+        _host(
+          ObservedPerformanceCard(
+            now: _now,
+            loadEfforts: (_) => pending.future,
+            bests: const {
+              DistanceCategory.k5: 1205,
+              DistanceCategory.k10: 2520,
+              DistanceCategory.half: 5600,
+              DistanceCategory.marathon: 11800,
+            },
+            onRaceHistory: () {},
+          ),
+        ),
+      );
+      await t.pump();
+      final loadingHeight = t
+          .getSize(find.byKey(const Key('observed-performance-card')))
+          .height;
+
+      pending.complete([
+        ObservedEffort(category: DistanceCategory.k5, seconds: 1205, date: when),
+        ObservedEffort(category: DistanceCategory.k10, seconds: 2520, date: when),
+        ObservedEffort(category: DistanceCategory.half, seconds: 5600, date: when),
+        ObservedEffort(
+          category: DistanceCategory.marathon,
+          seconds: 11800,
+          date: when,
+        ),
+      ]);
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('observed-row-marathon')), findsOneWidget);
+      final loadedHeight = t
+          .getSize(find.byKey(const Key('observed-performance-card')))
+          .height;
+      expect(loadedHeight, closeTo(loadingHeight, 2));
     });
 
     testWidgets('race history row is tappable', (t) async {
