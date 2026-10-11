@@ -4929,72 +4929,120 @@ class OPageRunsPerWeek extends StatelessWidget {
               const SizedBox(height: 26),
 
               // ── Hero: the coach's recommendation ──────────────────────────
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onChanged(rec);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: EC.teal.withOpacity(isRecommended ? 0.14 : 0.06),
-                    borderRadius: BorderRadius.circular(ET.cardRadius),
-                    border: Border.all(
-                      color: isRecommended ? EC.teal : EC.border,
-                      width: isRecommended ? 1.5 : ET.borderWidth,
-                    ),
+              // Follows the selected day count; the recommendation stays
+              // visible (badge when selected, "Use N" shortcut when not).
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: EC.teal.withOpacity(isRecommended ? 0.14 : 0.06),
+                  borderRadius: BorderRadius.circular(ET.cardRadius),
+                  border: Border.all(
+                    color: isRecommended ? EC.teal : EC.border,
+                    width: isRecommended ? 1.5 : ET.borderWidth,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: EC.teal.withOpacity(0.22),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isRecommended
+                            ? EC.teal.withOpacity(0.22)
+                            : EC.border,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isRecommended
+                                ? Icons.star_rounded
+                                : Icons.tune_rounded,
+                            size: 13,
+                            color: isRecommended ? EC.teal : EC.textSecondary,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            isRecommended ? 'RECOMMENDED' : 'YOUR PICK',
+                            style: TextStyle(
+                              color: isRecommended
+                                  ? EC.teal
+                                  : EC.textSecondary,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.9,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      '$runsPerWeek days per week',
+                      style: const TextStyle(
+                        color: EC.textPrimary,
+                        fontSize: 30,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      feedbackFor(
+                        selected: runsPerWeek,
+                        recommended: rec,
+                        goal: goal,
+                      ),
+                      style: const TextStyle(
+                        color: EC.textSecondary,
+                        fontSize: 13,
+                        height: 1.45,
+                      ),
+                    ),
+                    if (!isRecommended) ...[
+                      const SizedBox(height: 14),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          onChanged(rec);
+                        },
+                        child: Row(
                           children: [
-                            Icon(Icons.star_rounded, size: 13, color: EC.teal),
-                            SizedBox(width: 5),
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 14,
+                              color: EC.teal,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'We recommend $rec days',
+                                style: const TextStyle(
+                                  color: EC.teal,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
                             Text(
-                              'RECOMMENDED',
-                              style: TextStyle(
+                              'Use $rec',
+                              style: const TextStyle(
                                 color: EC.teal,
-                                fontSize: 10,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: 0.9,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 14),
-                      Text(
-                        '$rec days per week',
-                        style: const TextStyle(
-                          color: EC.textPrimary,
-                          fontSize: 30,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        rationaleFor(goal, rec),
-                        style: const TextStyle(
-                          color: EC.textSecondary,
-                          fontSize: 13,
-                          height: 1.45,
-                        ),
-                      ),
                     ],
-                  ),
+                  ],
                 ),
               ),
 
@@ -5042,7 +5090,7 @@ class OPageRunsPerWeek extends StatelessWidget {
                               style: TextStyle(
                                 color: d == runsPerWeek
                                     ? EC.white
-                                    : EC.textSecondary,
+                                    : (d == rec ? EC.teal : EC.textSecondary),
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -5060,17 +5108,6 @@ class OPageRunsPerWeek extends StatelessWidget {
                   style: TextStyle(color: EC.muted, fontSize: 11),
                 ),
               ),
-              const SizedBox(height: 10),
-              _GuidanceNote(
-                icon: Icons.tips_and_updates_outlined,
-                tone: EC.textSecondary,
-                text: feedbackFor(
-                  selected: runsPerWeek,
-                  recommended: rec,
-                  goal: goal,
-                ),
-              ),
-
               if (g.maxRuns < kMaxRunsPerWeek) ...[
                 const SizedBox(height: 12),
                 _GuidanceNote(
