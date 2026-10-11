@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Endura Feed Redesign</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ─────────────────────────────────────────────────────────────────────────
+   Night Ultra tokens — copied 1:1 from lib/theme/app_colors.dart, plus the
+   Stats-local light-mode values already shipped in StatsPalette
+   (lib/widgets/stats/stats_card.dart): chart #00897B, label #707070.
+   ───────────────────────────────────────────────────────────────────────── */
+[data-theme="dark"] {
+  --background: #0A0B0F; --surface: #12131A; --surface-alt: #181A24;
+  --text-primary: #F4F4F5; --text-secondary: #B4B4B8; --label: #8A8A8F; --text-faint: #5A5A5F;
+  --border: #202230; --divider: #2C2C2E; --accent: #F4F4F5; --on-accent: #0B0B0C;
+  --chart: #00E5CC; --chart-rgb: 0 229 204;
+  --react: #00E5CC;
+  --hero-start-rgb: 224 36 124; --hero-end-rgb: 123 44 191;
+  --glow1: .28; --glow2: .22; --glow3: .20; --glow4: .24; --glow-stop: 70%;
+  --skeleton: #1C1E28; --scrim: rgb(0 0 0 / .6);
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --background: #FAFAFA; --surface: #FFFFFF; --surface-alt: #FFFFFF;
+  --text-primary: #0A0A0A; --text-secondary: #666666; --label: #707070; --text-faint: #BDBDBD;
+  --border: #E8E8E8; --divider: #EEEEEE; --accent: #0A0A0A; --on-accent: #FFFFFF;
+  --chart: #00897B; --chart-rgb: 0 137 123;
+  --react: #00897B;
+  --hero-start-rgb: 139 30 159; --hero-end-rgb: 89 26 156;
+  --glow1: .42; --glow2: .35; --glow3: .32; --glow4: .38; --glow-stop: 75%;
+  --skeleton: #EFEFF1; --scrim: rgb(0 0 0 / .45);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #050507; }
+body { font-family: Roboto, "SF Pro Text", -apple-system, system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; color: #E8E8EA; min-height: 100vh; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid rgb(var(--chart-rgb, 0 229 204)); outline-offset: 2px; border-radius: 6px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ── Gallery chrome (not part of the design) ─────────────────────────────── */
+.page { max-width: 1320px; margin: 0 auto; padding: 32px 24px 64px; }
+.page-head { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: flex-end; justify-content: space-between; margin-bottom: 28px; }
+.page-head h1 { font-size: 22px; font-weight: 800; letter-spacing: -.4px; color: #F4F4F5; }
+.page-head p { font-size: 13px; color: #8A8A8F; margin-top: 4px; max-width: 540px; line-height: 1.45; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+.ctl { display: flex; flex-direction: column; gap: 6px; }
+.ctl span { font-size: 10px; font-weight: 600; letter-spacing: 1.2px; color: #8A8A8F; text-transform: uppercase; }
+.seg { display: inline-flex; padding: 3px; border: 1px solid #202230; border-radius: 10px; background: #12131A; }
+.seg button { padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 500; color: #8A8A8F; }
+.seg button[aria-pressed="true"] { background: #181A24; color: #F4F4F5; font-weight: 700; box-shadow: 0 0 10px -1px rgb(244 244 245 / .18); }
+.stage { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 40px; align-items: start; }
+.notes { color: #B4B4B8; font-size: 13px; line-height: 1.55; max-width: 560px; }
+.notes h2, .variants h2 { font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: #8A8A8F; margin: 0 0 12px; }
+.notes ol { padding-left: 18px; display: grid; gap: 10px; }
+.notes b { color: #F4F4F5; font-weight: 600; }
+.variants { margin-top: 56px; }
+.variant-grid { display: flex; flex-wrap: wrap; gap: 28px; }
+.variant figcaption { font-size: 12px; color: #8A8A8F; margin-top: 10px; text-align: center; }
+.variant .phone { --frame-h: 700px; }
+
+/* ── Phone frame ─────────────────────────────────────────────────────────── */
+.phone { --frame-h: 812px; position: relative; width: var(--w, 375px); height: var(--frame-h); border-radius: 36px; overflow: hidden; flex: none;
+  background: var(--background); color: var(--text-primary);
+  box-shadow: 0 0 0 10px #1A1B22, 0 0 0 11px #2A2B33, 0 30px 80px rgb(0 0 0 / .55); margin: 11px; }
+.glow { position: absolute; inset: 0 0 auto 0; height: 812px; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 65%, transparent); mask-image: linear-gradient(to bottom, #000 65%, transparent);
+  background:
+    radial-gradient(circle 487px at -5% 5%,    rgb(var(--hero-end-rgb)   / var(--glow1)), transparent var(--glow-stop)),
+    radial-gradient(circle 450px at 110% 37.5%, rgb(var(--hero-start-rgb) / var(--glow2)), transparent var(--glow-stop)),
+    radial-gradient(circle 450px at -10% 70%,   rgb(var(--hero-end-rgb)   / var(--glow3)), transparent var(--glow-stop)),
+    radial-gradient(circle 487px at 105% 97.5%, rgb(var(--hero-start-rgb) / var(--glow4)), transparent var(--glow-stop)); }
+.scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+.statusbar { height: 34px; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 26px 2px; font-size: 13px; font-weight: 600; }
+.appbar { position: sticky; top: 0; z-index: 4; height: 56px; display: flex; align-items: center; padding: 0 4px 0 16px; }
+.appbar h2 { flex: 1; font-size: 22px; font-weight: 800; letter-spacing: -.5px; }
+.icon-btn { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 24px; color: var(--text-secondary); flex: none; }
+.icon-btn svg { width: 22px; height: 22px; }
+
+.feed { padding: 8px 16px 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+/* ── Feed card: 10px radius, 1px hairline, no shadow ────────────────────── */
+.card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 6px; cursor: pointer; transition: background-color .12s; }
+.card:active { background: color-mix(in srgb, var(--surface) 92%, var(--text-primary)); }
+.who { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.avatar { width: 40px; height: 40px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 14px; font-weight: 700;
+  background: var(--surface-alt); color: var(--text-secondary); box-shadow: inset 0 0 0 1px var(--border); }
+.avatar { position: relative; }
+.avatar::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; } /* 48dp tap area */
+.who-text { flex: 1; min-width: 0; cursor: pointer; }
+.name-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.name { font-size: 15px; font-weight: 700; letter-spacing: -.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.verified { width: 14px; height: 14px; color: var(--chart); flex: none; }
+.meta { font-size: 12px; color: var(--label); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.more { margin-right: -12px; }
+.title { font-size: 16px; font-weight: 600; letter-spacing: -.2px; line-height: 1.3; margin-top: 8px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+.stats { display: grid; grid-template-columns: minmax(0, 1.25fr) repeat(3, minmax(0, 1fr)); align-items: end; gap: 8px; margin-top: 12px; }
+.stat .k { font-size: 10px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; color: var(--label); }
+.stat .v { font-size: 15px; font-weight: 700; margin-top: 3px; white-space: nowrap; letter-spacing: -.2px; }
+.stat .v small { font-size: 11px; font-weight: 500; color: var(--label); margin-left: 2px; letter-spacing: 0; }
+.stat.hero .v { font-size: 28px; font-weight: 800; letter-spacing: -1px; line-height: 1; margin-top: 2px; }
+.stat.hero .v small { font-size: 13px; font-weight: 600; margin-left: 3px; }
+.phone.narrow .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 10px; }
+.phone.narrow .stat.hero { grid-column: 1 / -1; }
+
+.plan { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 12px; color: var(--text-secondary); min-width: 0; }
+.plan svg { width: 14px; height: 14px; color: var(--chart); flex: none; }
+.plan b { color: var(--text-primary); font-weight: 600; }
+.plan span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.route { margin-top: 12px; height: 160px; border-radius: 8px; background: var(--background); border: 1px solid var(--divider); overflow: hidden; }
+.route svg { width: 100%; height: 100%; display: block; }
+
+.actions { display: flex; align-items: center; margin: 6px -8px 0; border-top: 1px solid var(--divider); padding-top: 2px; }
+.act { height: 48px; min-width: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; border-radius: 24px; color: var(--text-secondary); font-size: 12px; font-weight: 500; }
+.act svg { width: 20px; height: 20px; flex: none; }
+.act.on { color: var(--react); }
+.act .count { font-variant-numeric: tabular-nums; }
+.react-text { flex: 1; min-width: 0; font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* menu */
+.menu { position: absolute; right: 8px; top: 52px; z-index: 6; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 4px 0; min-width: 168px; box-shadow: 0 12px 30px rgb(0 0 0 / .35); }
+.menu button { display: block; width: 100%; height: 48px; text-align: left; padding: 0 16px; font-size: 14px; color: var(--text-primary); }
+
+/* states */
+.state { margin-top: 56px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 28px 20px 20px; text-align: center; }
+.state .ico { width: 40px; height: 40px; color: var(--label); margin: 0 auto; }
+.state h3 { font-size: 18px; font-weight: 700; letter-spacing: -.3px; margin-top: 14px; }
+.state p { font-size: 13px; color: var(--text-secondary); line-height: 1.45; margin-top: 8px; }
+.pill { margin-top: 20px; width: 100%; height: 48px; border-radius: 28px; font-size: 14px; font-weight: 700; color: #fff;
+  background: linear-gradient(90deg, rgb(var(--hero-start-rgb)), rgb(var(--hero-end-rgb))); }
+.pill.secondary { background: none; color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border); }
+.footer-note { text-align: center; font-size: 12px; color: var(--label); padding: 8px 0 4px; }
+.spinner { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--divider); border-top-color: var(--chart); margin: 12px auto; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.sk { background: var(--skeleton); border-radius: 6px; position: relative; overflow: hidden; }
+.sk::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text-primary) 6%, transparent), transparent); animation: shimmer 1.4s infinite; }
+@keyframes shimmer { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .sk::after, .spinner { animation: none; } .card { transition: none; } }
+
+.toast { position: absolute; left: 50%; bottom: 28px; transform: translate(-50%, 20px); opacity: 0; transition: .2s; z-index: 30; max-width: calc(100% - 32px);
+  background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-primary); font-size: 12px; padding: 10px 14px; border-radius: 10px; pointer-events: none; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* solo mode for screenshots */
+body.solo { background: var(--solo-bg, #050507); }
+body.solo .page { padding: 0; max-width: none; }
+body.solo .page-head, body.solo .notes, body.solo .variants { display: none; }
+body.solo .stage { display: block; }
+body.solo .phone { --frame-h: auto; border-radius: 0; box-shadow: none; margin: 0; overflow: visible; }
+body.solo .scroll { position: relative; overflow: visible; }
+@media (max-width: 760px) {
+  .stage { grid-template-columns: 1fr; }
+  .page { padding: 20px 0 48px; }
+  .page-head, .notes, .variants h2 { padding: 0 16px; }
+  .stage > .phone { width: 100%; max-width: var(--w, 375px); margin: 0 auto; border-radius: 0; box-shadow: none; }
+  .variant-grid { padding: 0 16px; justify-content: center; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>Feed · redesign prototype</h1>
+      <p>Sample data and Night Ultra tokens. Tap a heart to react (switch on “Offline” to see the rollback), use ⋯ for the menu, and scroll to load more. Every other tap shows the screen it opens in the app.</p>
+    </div>
+    <div class="controls">
+      <div class="ctl"><span>Theme</span><div class="seg" data-ctl="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
+      <div class="ctl"><span>Width</span><div class="seg" data-ctl="w"><button data-v="375">375dp</button><button data-v="320">320dp</button></div></div>
+      <div class="ctl"><span>State</span><div class="seg" data-ctl="state"><button data-v="full">Feed</button><button data-v="loading">Loading</button><button data-v="empty">Empty</button><button data-v="error">Error</button></div></div>
+      <div class="ctl"><span>Units</span><div class="seg" data-ctl="miles"><button data-v="false">km</button><button data-v="true">mi</button></div></div>
+      <div class="ctl"><span>Network</span><div class="seg" data-ctl="offline"><button data-v="false">Online</button><button data-v="true">Offline</button></div></div>
+    </div>
+  </header>
+
+  <section class="stage">
+    <div class="phone" id="main"></div>
+    <aside class="notes">
+      <h2>Design decisions</h2>
+      <ol>
+        <li><b>About 2 cards per screen instead of 1.3.</b> The route preview drops from 224px to 160px, the title from 19px extra bold to 16px semibold, and the header loses its separate location line.</li>
+        <li><b>Distance is the card’s one big number</b> (28px, one decimal, with unit). Pace (now with unit), time and elevation follow at 15px. At 320dp distance gets its own row and the other three sit in a grid below.</li>
+        <li><b>Header:</b> name and verified badge, then <i>2h · Bengaluru, India</i> on one line. The repeated “Endura Tracker” label is gone.</li>
+        <li><b>Plan stays, the dead button goes.</b> One quiet line: ⚡ <i>Half Marathon Plan · Week 6 / 12</i>.</li>
+        <li><b>One reaction icon.</b> The heart you tap sits next to the wording that already exists (<i>You + 3 reacted</i>, <i>Be the first to react</i>). The fire icon is gone. Comments show their count beside the icon instead of a 9px badge.</li>
+        <li><b>Every control is 48dp</b> (heart, comments, share, ⋯, search, notifications) and has a label for screen readers.</li>
+        <li><b>Matches Stats:</b> 10px radius, 1px <code>border</code>, no shadows, 16px gutter, 12px gap, 22px screen title. Light mode uses the Stats palette for charts and labels (#00897B, #707070).</li>
+        <li><b>Avatar fallback gets a 1px ring.</b> The current <code>surfaceAlt</code> circle is white on a white card in light mode, so the avatar disappears.</li>
+        <li><b>States:</b> two placeholder cards while loading, “You’re all caught up” at the end, the gradient pill for the empty-state button, and Retry on the error state. Retry stays unreachable until the feed service reports errors, which is a separate approved change.</li>
+        <li><b>Behaviour kept:</b> reactions update instantly and roll back if saving fails, with the same snackbar text. Tapping the card opens the run; tapping the avatar or name opens the profile. The menu keeps View profile and Report activity, unchanged.</li>
+      </ol>
+    </aside>
+  </section>
+
+  <section class="variants">
+    <h2>Variants</h2>
+    <div class="variant-grid" id="variants"></div>
+  </section>
+</div>
+
+<script>
+/* ─────────────────────────── Sample data ─────────────────────────── */
+// Route generator: deterministic, plausible GPS-ish shapes (lat/lng offsets).
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+function routeLoop(seed, n = 90, stretch = 1.4) {
+  const r = rng(seed), pts = []; let a = 0;
+  for (let i = 0; i <= n; i++) {
+    a = i / n * Math.PI * 2;
+    const wob = 1 + (r() - .5) * .025 + Math.sin(a * 3 + seed) * .09 + Math.sin(a * 7 + seed) * .03;
+    pts.push([Math.cos(a) * wob * stretch, Math.sin(a) * wob]);
+  }
+  return pts;
+}
+function routeOutBack(seed, n = 60) {
+  const r = rng(seed), out = []; let x = 0, y = 0, h = .3;
+  for (let i = 0; i < n; i++) { h += (r() - .5) * .35; x += Math.cos(h); y += Math.sin(h); out.push([x, y]); }
+  return [...out, ...out.slice().reverse().map(([a, b]) => [a + .25, b + .25])];
+}
+function routeGrid(seed) {
+  const r = rng(seed), p = [[0, 0]]; let x = 0, y = 0;
+  for (let i = 0; i < 26; i++) { if (i % 2) x += 1 + r() * 2; else y += (r() > .5 ? 1 : -1) * (1 + r() * 1.5); p.push([x, y]); }
+  return p;
+}
+const RUNS = [
+  { name: 'Arjun Mehta', verified: true, loc: 'Bengaluru, India', ago: '2h', title: 'Tempo Run', km: 10.2, pace: 292, secs: 2978, elev: 84,
+    plan: ['Half Marathon Plan', 'Week 6 / 12'], route: routeLoop(3), reactions: 7, reacted: false, comments: 2 },
+  { name: 'Priya Nair', verified: false, loc: 'Kochi, India', ago: '5h', title: 'Easy Run', km: 6.4, pace: 365, secs: 2337, elev: 22,
+    plan: null, route: routeOutBack(11), reactions: 4, reacted: true, comments: 0 },
+  { name: 'Daniel Okafor', verified: true, loc: null, ago: '1d', title: 'Long Run', km: 24.1, pace: 331, secs: 7979, elev: 214,
+    plan: ['Marathon Plan', 'Week 9 / 16'], route: routeLoop(7, 120, 2.2), reactions: 12, reacted: false, comments: 5 },
+  { name: 'Sara Lindqvist', verified: false, loc: 'Stockholm, Sweden', ago: '2d', title: 'Intervals · 6 × 800m', km: 8.0, pace: 280, secs: 2240, elev: 31,
+    plan: ['10K Plan', 'Week 4 / 10'], route: routeGrid(5), reactions: 0, reacted: false, comments: 0 },
+  { name: 'Rahul Verma', verified: false, loc: 'Pune, India', ago: '3d', title: 'Free Run', km: 5.0, pace: 358, secs: 1790, elev: 0,
+    plan: null, route: null, reactions: 1, reacted: false, comments: 1 },
+  { name: 'Meera Krishnaswamy-Iyengar', verified: true, loc: 'Thiruvananthapuram, Kerala, India', ago: 'Oct 2', title: 'Recovery jog with the Sunday club after a very long week at work', km: 4.1, pace: 402, secs: 1648, elev: 12,
+    plan: null, route: routeOutBack(23, 40), reactions: 3, reacted: false, comments: 0 },
+];
+const MORE = [
+  { name: 'Kenji Watanabe', verified: false, loc: 'Osaka, Japan', ago: 'Sep 30', title: 'Progression Run', km: 12.0, pace: 305, secs: 3660, elev: 47,
+    plan: null, route: routeLoop(41), reactions: 2, reacted: false, comments: 0 },
+  { name: 'Ananya Rao', verified: false, loc: 'Chennai, India', ago: 'Sep 29', title: 'Easy Run', km: 7.3, pace: 372, secs: 2716, elev: 18,
+    plan: ['5K Plan', 'Week 2 / 8'], route: routeOutBack(52), reactions: 5, reacted: false, comments: 1 },
+];
+
+/* ─────────────────────────── Formatting ─────────────────────────── */
+const MI = 1.609344;
+const dist = (km, mi) => (mi ? km / MI : km).toFixed(1);
+const unit = mi => mi ? 'mi' : 'km';
+function clock(s) { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+function dur(s) { if (s <= 0) return '--'; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}:${String(x).padStart(2, '0')}`; }
+const pace = (secPerKm, mi) => clock(mi ? secPerKm * MI : secPerKm);
+function reactText(n, me) { return me ? (n > 1 ? `You + ${n - 1} reacted` : 'You reacted') : (n > 0 ? `${n} reacted` : 'Be the first to react'); }
+function initials(n) { const p = n.trim().split(/\s+/); return (p.length === 1 ? p[0].slice(0, 2) : p[0][0] + p[p.length - 1][0]).toUpperCase(); }
+
+const I = {
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  verified: '<svg class="verified" viewBox="0 0 24 24" fill="currentColor" aria-label="Endura Pro"><path d="M12 1.5l2.6 2 3.2-.3 1 3.1 2.8 1.6-.9 3.1.9 3.1-2.8 1.6-1 3.1-3.2-.3-2.6 2-2.6-2-3.2.3-1-3.1-2.8-1.6.9-3.1-.9-3.1 2.8-1.6 1-3.1 3.2.3z"/><path d="M8 12.2l2.6 2.6L16.2 9" fill="none" stroke="var(--surface)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 7.9 3.6 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>',
+  heartOn: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 7.9 3.6 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>',
+  comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>',
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
+  group: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14.6c2.6-.2 4.8 1.4 5.5 4.4"/></svg>',
+  wifiOff: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 8.8a15 15 0 0 1 4.2-2.6M10.7 5.1A15 15 0 0 1 22 8.8M5 12.6a10 10 0 0 1 3.4-2M15.5 10.6A10 10 0 0 1 19 12.6M8.5 16.4a5 5 0 0 1 7 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/><path d="M3 3l18 18"/></svg>',
+};
+
+/* Route trace — same fit-and-centre maths as RouteTracePainter. */
+function routeSvg(pts, w, h, pad = 14) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const s = Math.min((w - 2 * pad) / (maxX - minX), (h - 2 * pad) / (maxY - minY));
+  const ox = pad + ((w - 2 * pad) - (maxX - minX) * s) / 2, oy = pad + ((h - 2 * pad) - (maxY - minY) * s) / 2;
+  const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${(ox + (x - minX) * s).toFixed(1)} ${(oy + (maxY - y) * s).toFixed(1)}`).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Route map"><path d="${d}" fill="none" stroke="var(--chart)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+
+/* ─────────────────────────── Screen ─────────────────────────── */
+class FeedScreen {
+  constructor(el, opts) {
+    this.el = el;
+    this.o = Object.assign({ theme: 'dark', w: 375, state: 'full', miles: false, offline: false }, opts);
+    this.reset();
+    this.render();
+  }
+  reset() { this.runs = RUNS.map(r => ({ ...r })); this.more = MORE.map(r => ({ ...r })); this.loadingMore = false; this.menu = null; }
+  set(o) { if (o.state && o.state !== this.o.state) this.reset(); Object.assign(this.o, o); this.render(); }
+
+  render() {
+    const { theme, w, state } = this.o, el = this.el;
+    el.dataset.theme = theme; el.style.setProperty('--w', w + 'px'); el.classList.toggle('narrow', w <= 340);
+    const top = el.querySelector('.scroll')?.scrollTop || 0;
+    el.innerHTML = `
+      <div class="glow"></div>
+      <div class="scroll">
+        <div class="statusbar"><span>9:41</span><span>● ● ▮</span></div>
+        <div class="appbar"><h2>Feed</h2>
+          <button class="icon-btn" data-act="toast" data-v="Opens Find runners" aria-label="Find runners">${I.search}</button>
+          <button class="icon-btn" data-act="toast" data-v="Opens Notifications" aria-label="Notifications">${I.bell}</button></div>
+        <div class="feed">${state === 'loading' ? this.loading() : state === 'empty' ? this.empty() : state === 'error' ? this.error() : this.list()}</div>
+      </div>
+      <div class="toast" role="status"></div>`;
+    const sc = el.querySelector('.scroll'); sc.scrollTop = top;
+    sc.onscroll = () => this.maybeLoadMore(sc);
+    el.onclick = e => this.onClick(e);
+  }
+
+  list() {
+    return this.runs.map((r, i) => this.card(r, i)).join('') +
+      (this.more.length ? (this.loadingMore ? '<div class="spinner" aria-label="Loading more"></div>' : '<div style="height:44px"></div>')
+                        : `<p class="footer-note">You’re all caught up</p>`);
+  }
+
+  card(r, i) {
+    const mi = this.o.miles, narrow = this.o.w <= 340;
+    const rw = this.o.w - 32 - 2 - 32 - 2;
+    const a11y = `${r.name}, ${r.title}, ${dist(r.km, mi)} ${mi ? 'miles' : 'kilometres'}, ${r.ago === 'just now' ? 'just now' : r.ago + ' ago'}`;
+    return `
+    <article class="card" data-act="open" data-i="${i}" tabindex="0" aria-label="${a11y}">
+      <div class="who">
+        <button class="avatar" data-act="profile" data-i="${i}" aria-label="View ${r.name}'s profile">${initials(r.name)}</button>
+        <div class="who-text" data-act="profile" data-i="${i}">
+          <div class="name-row"><span class="name">${r.name}</span>${r.verified ? I.verified : ''}</div>
+          <div class="meta">${r.ago}${r.loc ? ' · ' + r.loc : ''}</div>
+        </div>
+        <button class="icon-btn more" data-act="menu" data-i="${i}" aria-label="More options" aria-haspopup="menu">${I.more}</button>
+      </div>
+      ${this.menu === i ? `<div class="menu" role="menu"><button role="menuitem" data-act="profile" data-i="${i}">View profile</button><button role="menuitem" data-act="report">Report activity</button></div>` : ''}
+      <h3 class="title">${r.title}</h3>
+      <div class="stats">
+        <div class="stat hero"><div class="k">Distance</div><div class="v num">${dist(r.km, mi)}<small>${unit(mi)}</small></div></div>
+        <div class="stat"><div class="k">Pace</div><div class="v num">${pace(r.pace, mi)}<small>/${unit(mi)}</small></div></div>
+        <div class="stat"><div class="k">Time</div><div class="v num">${dur(r.secs)}</div></div>
+        <div class="stat"><div class="k">Elev</div><div class="v num">${r.elev > 0 ? r.elev + '<small>m</small>' : '--'}</div></div>
+      </div>
+      ${r.plan ? `<div class="plan">${I.bolt}<span><b>${r.plan[0]}</b> · ${r.plan[1]}</span></div>` : ''}
+      ${r.route ? `<div class="route">${routeSvg(r.route, rw, 158)}</div>` : ''}
+      <div class="actions">
+        <button class="act ${r.reacted ? 'on' : ''}" data-act="react" data-i="${i}" aria-pressed="${r.reacted}" aria-label="${r.reacted ? 'Remove reaction' : 'React'}">${r.reacted ? I.heartOn : I.heart}</button>
+        <span class="react-text">${reactText(r.reactions, r.reacted)}</span>
+        <button class="act" data-act="toast" data-v="Opens comments" aria-label="Comments, ${r.comments}">${I.comment}${r.comments ? `<span class="count">${r.comments}</span>` : ''}</button>
+        <button class="act" data-act="toast" data-v="Opens the share sheet" aria-label="Share">${I.share}</button>
+      </div>
+    </article>`;
+  }
+
+  loading() {
+    const sk = (w, h, mt = 0, extra = '') => `<div class="sk" style="width:${w};height:${h}px;margin-top:${mt}px;${extra}"></div>`;
+    const card = () => `<div class="card" aria-busy="true" style="cursor:default;padding-bottom:14px">
+      <div style="display:flex;gap:12px;align-items:center">${sk('40px', 40, 0, 'border-radius:50%;flex:none')}<div style="flex:1">${sk('46%', 14)}${sk('30%', 10, 8)}</div></div>
+      ${sk('62%', 16, 16)}
+      <div style="display:flex;gap:12px;margin-top:16px">${sk('30%', 30)}${sk('18%', 30)}${sk('18%', 30)}${sk('14%', 30)}</div>
+      ${sk('100%', 160, 14)}${sk('40%', 14, 18)}</div>`;
+    return card() + card();
+  }
+  empty() {
+    return `<div class="state">${I.group}<h3>See what friends are up to</h3>
+      <p>Follow other runners and their workouts will show up here.</p>
+      <button class="pill" data-act="toast" data-v="Opens Find runners">Find Runners</button></div>`;
+  }
+  error() {
+    return `<div class="state">${I.wifiOff}<h3>Couldn't load the feed</h3>
+      <p>Check your connection and pull to refresh.</p>
+      <button class="pill secondary" data-act="retry">Retry</button></div>`;
+  }
+
+  maybeLoadMore(sc) {
+    if (this.o.state !== 'full' || this.loadingMore || !this.more.length) return;
+    if (sc.scrollTop + sc.clientHeight < sc.scrollHeight - 200) return;
+    this.loadingMore = true; this.render();
+    setTimeout(() => { this.runs.push(...this.more.splice(0)); this.loadingMore = false; this.render(); }, 900);
+  }
+
+  onClick(e) {
+    const b = e.target.closest('[data-act]'); if (!b) { if (this.menu != null) { this.menu = null; this.render(); } return; }
+    e.stopPropagation();
+    const i = +b.dataset.i, r = this.runs[i];
+    switch (b.dataset.act) {
+      case 'open': if (this.menu != null) { this.menu = null; return this.render(); } return this.toast(`Opens ${r.name}'s ${r.title} (activity detail)`);
+      case 'profile': this.menu = null; this.render(); return this.toast(`Opens ${r.name}'s profile`);
+      case 'menu': this.menu = this.menu === i ? null : i; return this.render();
+      case 'report': this.menu = null; this.render(); return this.toast("Thanks — we'll take a look.");
+      case 'retry': this.o.state = 'loading'; this.render(); setTimeout(() => { this.o.state = 'full'; this.reset(); this.render(); }, 900); return;
+      case 'toast': return this.toast(b.dataset.v + ' (prototype)');
+      case 'react': {
+        // Optimistic toggle, rolled back on failure — mirrors _toggleReaction.
+        const was = r.reacted;
+        r.reacted = !was; r.reactions += r.reacted ? 1 : -1; this.render();
+        if (this.o.offline) setTimeout(() => {
+          r.reacted = was; r.reactions += was ? 1 : -1; this.render();
+          this.toast("Couldn't update your reaction — check your connection.");
+        }, 600);
+        return;
+      }
+    }
+  }
+  toast(msg) { const t = this.el.querySelector('.toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(this._t); this._t = setTimeout(() => t.classList.remove('show'), 1800); }
+}
+
+/* ─────────────────────────── Page wiring ─────────────────────────── */
+const params = new URLSearchParams(location.search);
+const opts = { theme: params.get('theme') || 'dark', w: +(params.get('w') || 375), state: params.get('state') || 'full', miles: params.get('miles') === 'true' };
+if (params.get('solo')) { document.body.classList.add('solo'); document.body.style.setProperty('--solo-bg', opts.theme === 'light' ? '#FAFAFA' : '#0A0B0F'); }
+const main = new FeedScreen(document.getElementById('main'), opts);
+document.querySelectorAll('.seg[data-ctl]').forEach(seg => {
+  const key = seg.dataset.ctl;
+  const parse = v => key === 'w' ? +v : (v === 'true' ? true : v === 'false' ? false : v);
+  const sync = () => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(String(main.o[key]) === b.dataset.v)));
+  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; main.set({ [key]: parse(b.dataset.v) }); sync(); });
+  sync();
+});
+if (!params.get('solo')) {
+  [['Dark · 375dp', { theme: 'dark' }], ['Light · 375dp', { theme: 'light' }], ['Dark · 320dp', { theme: 'dark', w: 320 }],
+   ['Loading', { theme: 'dark', state: 'loading' }], ['Empty · light', { theme: 'light', state: 'empty' }], ['Error', { theme: 'dark', state: 'error' }]]
+  .forEach(([cap, o]) => {
+    const fig = document.createElement('figure'); fig.className = 'variant';
+    const ph = document.createElement('div'); ph.className = 'phone'; fig.append(ph);
+    const fc = document.createElement('figcaption'); fc.textContent = cap; fig.append(fc);
+    document.getElementById('variants').append(fig); new FeedScreen(ph, o);
+  });
+}
+document.body.dataset.h = Math.ceil(document.querySelector('.phone').getBoundingClientRect().height);
+</script>
+</body>
+</html>
