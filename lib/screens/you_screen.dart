@@ -20,12 +20,13 @@ import '../utils/unit_utils.dart';
 import '../widgets/achievement_tile.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/athlete_profile_header.dart';
-import '../widgets/best_efforts_preview_card.dart';
 import '../widgets/observed_performance_card.dart';
 import '../widgets/shoe_edit_sheet.dart';
 import '../widgets/shoe_locker_view.dart';
 import '../widgets/trends_card.dart';
-import '../widgets/week_nav_arrow.dart';
+import '../widgets/stats/records_card.dart';
+import '../widgets/stats/stats_card.dart';
+import '../widgets/stats/week_hero_card.dart';
 import '../widgets/weather_performance_card.dart';
 import '../utils/weather_analytics.dart';
 import '../utils/trend_analytics.dart';
@@ -111,7 +112,8 @@ class _YouScreenState extends State<YouScreen>
   PRResults _calculatePrs(
     List<Run> runs,
     Map<DistanceCategory, BestEffortRecord> bestEfforts,
-  ) => PREngine(runs, bestEfforts: bestEfforts, useMiles: _useMiles).calculate();
+  ) =>
+      PREngine(runs, bestEfforts: bestEfforts, useMiles: _useMiles).calculate();
 
   @override
   void dispose() {
@@ -465,11 +467,11 @@ class _YouScreenState extends State<YouScreen>
       onRefresh: loadData,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(24.0),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          // ① THIS WEEK
-          _buildWeeklySummaryCard(),
-          const SizedBox(height: 16),
+          // ① THIS WEEK — the hero
+          _buildWeekHero(),
+          const SizedBox(height: 12),
 
           // ② TRENDS
           TrendsCard(
@@ -477,25 +479,22 @@ class _YouScreenState extends State<YouScreen>
             loadBestEfforts: DatabaseService.instance.getBestEffortSeries,
             useMiles: _useMiles,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
-          // ②b WEATHER PERFORMANCE
-          WeatherPerformanceCard(runs: _weatherRuns, useMiles: _useMiles),
-          const SizedBox(height: 16),
-
-          // ③ PERSONAL RECORDS
-          if (_prResults != null && _runHistory.isNotEmpty) ...[
-            _buildPersonalRecordsCard(),
-            const SizedBox(height: 16),
+          // ③ RECORDS (Personal Records + Best Efforts preview, merged)
+          if (_prResults != null &&
+              (_runHistory.isNotEmpty || _bestEfforts.isNotEmpty)) ...[
+            RecordsCard(
+              records: _prResults!,
+              bestEfforts: _bestEfforts,
+              onCategoryTap: _openBestEffortsDetail,
+              onSeeAll: () => _openBestEffortsDetail(DistanceCategory.k5),
+              formatDate: _formatDate,
+            ),
+            const SizedBox(height: 12),
           ],
 
-          // ③b BEST EFFORTS
-          if (_bestEfforts.isNotEmpty) ...[
-            _buildBestEffortsCard(),
-            const SizedBox(height: 16),
-          ],
-
-          // ③c CURRENT PERFORMANCE (observed predictions + race history)
+          // ④ CURRENT PERFORMANCE (observed predictions + race history)
           if (_runHistory.isNotEmpty) ...[
             ObservedPerformanceCard(
               key: ValueKey(
@@ -508,52 +507,47 @@ class _YouScreenState extends State<YouScreen>
                   e.key: e.value.elapsedSeconds,
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
           ],
 
-          // ④ MILESTONES
+          // ⑤ WEATHER PERFORMANCE (collapsed by default)
+          WeatherPerformanceCard(runs: _weatherRuns, useMiles: _useMiles),
+          const SizedBox(height: 12),
+
+          // ⑥ MILESTONES
           if (_achievements.isNotEmpty) ...[
             _buildMilestonesCard(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 4),
           ],
 
-          // ⑤ FEEDBACK
-          _buildFeedbackRow(),
-          const SizedBox(height: 8),
+          // ⑦ FEEDBACK — a quiet link, not a card
+          _buildFeedbackLink(),
         ],
       ),
     );
   }
 
-  Widget _buildFeedbackRow() {
+  Widget _buildFeedbackLink() {
     final c = context.colors;
-    return GestureDetector(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const FeedbackScreen()),
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          color: c.surface,
-          border: Border.all(color: c.border),
-          borderRadius: BorderRadius.circular(12),
+    return Center(
+      child: TextButton(
+        key: const Key('stats-feedback-link'),
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const FeedbackScreen()),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 48),
+          foregroundColor: c.textSecondary,
+        ),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.feedback_outlined, color: c.textSecondary, size: 20),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                'Feedback & Support',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: c.textPrimary,
-                ),
-              ),
+            const Text(
+              'Feedback & Support',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
             ),
-            Icon(Icons.chevron_right, color: c.textFaint, size: 20),
+            Icon(Icons.chevron_right, size: 16, color: c.textSecondary),
           ],
         ),
       ),
@@ -561,324 +555,53 @@ class _YouScreenState extends State<YouScreen>
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // WEEKLY SUMMARY CARD
+  // WEEK HERO
   // ─────────────────────────────────────────────────────────────────────────
 
-  Widget _buildWeeklySummaryCard() {
-    DateTime weekEnd = _selectedWeekStart.add(const Duration(days: 6));
-    String dateRangeText =
-        '${_selectedWeekStart.day}–${weekEnd.day} ${_getMonthName(weekEnd.month)}';
-
-    List<dynamic> weekRuns = _getRunsInWeek(_selectedWeekStart);
-    double totalDistance = weekRuns.fold(0.0, (sum, run) => sum + run.distance);
+  Widget _buildWeekHero() {
+    final weekRuns = _getRunsInWeek(_selectedWeekStart);
+    final dayKm = List<double>.filled(7, 0);
+    for (final run in weekRuns) {
+      dayKm[(run.date as DateTime).weekday - 1] += run.distance as double;
+    }
     // Real moving time, not pace × distance (which drifts with rounding and
     // drops any run whose pace string is malformed).
-    int totalSeconds = weekRuns.fold(
+    final totalSeconds = weekRuns.fold<int>(
       0,
       (sum, run) => sum + (run.durationSeconds as int),
     );
-    String totalTime = _formatDuration(totalSeconds);
-    int totalRuns = weekRuns.length;
+    final previousStart = _selectedWeekStart.subtract(const Duration(days: 7));
+    final previousKm = _getRunsInWeek(
+      previousStart,
+    ).fold<double>(0, (sum, run) => sum + (run.distance as double));
 
-    bool isCurrentWeek = _isSameWeek(_selectedWeekStart, DateTime.now());
-    final c = context.colors;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'THIS WEEK',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: c.textTertiary,
-                  letterSpacing: 1.2,
-                ),
-              ),
-              Row(
-                children: [
-                  WeekNavArrow(
-                    forward: false,
-                    onPressed: () {
-                      DateTime prevWeek = _selectedWeekStart.subtract(
-                        const Duration(days: 7),
-                      );
-                      if (prevWeek.isBefore(
-                        DateTime.now().subtract(const Duration(days: 365)),
-                      ))
-                        return;
-                      setState(() {
-                        _selectedWeekStart = prevWeek;
-                      });
-                    },
-                  ),
-                  InkWell(
-                    onTap: () {
-                      setState(() {
-                        _selectedWeekStart = _getWeekStart(DateTime.now());
-                      });
-                    },
-                    child: Text(
-                      dateRangeText,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: c.textTertiary,
-                      ),
-                    ),
-                  ),
-                  WeekNavArrow(
-                    forward: true,
-                    onPressed: isCurrentWeek
-                        ? null
-                        : () {
-                            DateTime nextWeek = _selectedWeekStart.add(
-                              const Duration(days: 7),
-                            );
-                            if (nextWeek.isAfter(DateTime.now())) return;
-                            setState(() {
-                              _selectedWeekStart = nextWeek;
-                            });
-                          },
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 20),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: c.divider)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            UnitUtils.displayDistance(
-                              totalDistance,
-                              _useMiles,
-                            ).toStringAsFixed(1),
-                            style: TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w600,
-                              color: c.textPrimary,
-                              letterSpacing: -0.5,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4, left: 4),
-                            child: Text(
-                              UnitUtils.unitLabel(_useMiles),
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: c.textTertiary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'DISTANCE',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: c.textTertiary,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        totalTime,
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
-                          letterSpacing: -0.5,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'TIME',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: c.textTertiary,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '$totalRuns',
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
-                          letterSpacing: -0.5,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        totalRuns == 1 ? 'RUN' : 'RUNS',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: c.textTertiary,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final now = DateTime.now();
+    final isCurrentWeek = _isSameWeek(_selectedWeekStart, now);
+    final canGoBack = !previousStart.isBefore(
+      now.subtract(const Duration(days: 365)),
     );
-  }
 
-  String _getMonthName(int month) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return months[month - 1];
-  }
-
-  Widget _buildPersonalRecordsCard() {
-    final entries = _prResults!.allEntries;
-    final c = context.colors;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'PERSONAL RECORDS',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: c.textTertiary,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(height: 16),
-          ...entries.asMap().entries.map((entry) {
-            final int index = entry.key;
-            final pr = entry.value;
-            return Container(
-              margin: EdgeInsets.only(
-                bottom: index < entries.length - 1 ? 12 : 0,
-              ),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: c.background,
-                border: Border.all(color: c.divider),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        pr.label.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: c.textTertiary,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                      if (pr.setOn != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          'Set ${_formatDate(pr.setOn!)}',
-                          style: TextStyle(fontSize: 10, color: c.textFaint),
-                        ),
-                      ],
-                    ],
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        pr.value,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
-                          letterSpacing: -0.3,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      if (pr.unit != null)
-                        Text(
-                          pr.unit!,
-                          style: TextStyle(fontSize: 10, color: c.textTertiary),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          }),
-        ],
-      ),
+    return WeekHeroCard(
+      weekStart: _selectedWeekStart,
+      dayKm: dayKm,
+      totalSeconds: totalSeconds,
+      runCount: weekRuns.length,
+      previousWeekKm: previousKm,
+      isCurrentWeek: isCurrentWeek,
+      todayIndex: now.weekday - 1,
+      useMiles: _useMiles,
+      onPreviousWeek: canGoBack
+          ? () => setState(() => _selectedWeekStart = previousStart)
+          : null,
+      onNextWeek: isCurrentWeek
+          ? null
+          : () {
+              final nextWeek = _selectedWeekStart.add(const Duration(days: 7));
+              if (nextWeek.isAfter(now)) return;
+              setState(() => _selectedWeekStart = nextWeek);
+            },
+      onCurrentWeek: () =>
+          setState(() => _selectedWeekStart = _getWeekStart(DateTime.now())),
     );
   }
 
@@ -895,77 +618,38 @@ class _YouScreenState extends State<YouScreen>
     );
   }
 
-  Widget _buildBestEffortsCard() {
-    return BestEffortsPreviewCard(
-      bestEfforts: _bestEfforts,
-      onCategoryTap: _openBestEffortsDetail,
-      onSeeAll: () => _openBestEffortsDetail(DistanceCategory.k5),
-      formatDate: _formatDate,
-    );
-  }
-
   static const int _milestonesPreviewCount = 3;
 
   Widget _buildMilestonesCard() {
     final sortedAchievements = sortAchievements(_achievements);
     final preview = sortedAchievements.take(_milestonesPreviewCount).toList();
-    final c = context.colors;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      padding: const EdgeInsets.all(24.0),
+    return StatsCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'MILESTONES',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: c.textTertiary,
-                  letterSpacing: 1.2,
-                ),
-              ),
-              if (sortedAchievements.length > _milestonesPreviewCount)
-                GestureDetector(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          MilestonesScreen(achievements: _achievements),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'See all',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: c.accent,
-                        ),
+          StatsCardHeader(
+            'Milestones',
+            trailing: sortedAchievements.length > _milestonesPreviewCount
+                ? StatsLink(
+                    label: 'See all',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            MilestonesScreen(achievements: _achievements),
                       ),
-                      Icon(Icons.chevron_right, size: 16, color: c.accent),
-                    ],
-                  ),
-                ),
-            ],
+                    ),
+                  )
+                : null,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 6),
           ...preview.asMap().entries.map((entry) {
             final index = entry.key;
             return AchievementTile(
               achievement: entry.value,
               margin: EdgeInsets.only(
-                bottom: index < preview.length - 1 ? 12 : 0,
+                bottom: index < preview.length - 1 ? 8 : 0,
               ),
             );
           }),
@@ -995,15 +679,6 @@ class _YouScreenState extends State<YouScreen>
     return _runHistory
         .where((run) => _isSameWeek(weekStart, run.date))
         .toList();
-  }
-
-  String _formatDuration(int totalSeconds) {
-    int hours = totalSeconds ~/ 3600;
-    int minutes = (totalSeconds % 3600) ~/ 60;
-    if (hours > 0) {
-      return minutes > 0 ? '${hours}h ${minutes}m' : '${hours}h';
-    }
-    return '${minutes}m';
   }
 }
 
@@ -1045,52 +720,69 @@ class _SegmentedTabBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // The pill is drawn 36px tall exactly as before, but each tab's tap area
+    // fills the full 52px header row (≥48dp target).
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-      child: Container(
-        height: 36,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: c.surface.withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: c.border, width: 1),
-        ),
-        child: TabBar(
-          controller: controller,
-          // A Material 3 TabBar draws its own full-width bottom divider and
-          // underline indicator by default — both are exactly the "flat
-          // black bar" look being replaced, so both are switched off here.
-          dividerColor: Colors.transparent,
-          indicatorSize: TabBarIndicatorSize.tab,
-          indicatorPadding: const EdgeInsets.all(2),
-          indicator: BoxDecoration(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(8),
-            boxShadow: [
-              BoxShadow(
-                color: c.accent.withValues(alpha: 0.28),
-                blurRadius: 10,
-                spreadRadius: -1,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            top: 8,
+            bottom: 8,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: c.surface.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.border, width: 1),
               ),
-            ],
+            ),
           ),
-          splashBorderRadius: BorderRadius.circular(8),
-          labelColor: c.textPrimary,
-          unselectedLabelColor: c.textTertiary,
-          labelStyle: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: TabBar(
+              controller: controller,
+              // A Material 3 TabBar draws its own full-width bottom divider and
+              // underline indicator by default — both are exactly the "flat
+              // black bar" look being replaced, so both are switched off here.
+              dividerColor: Colors.transparent,
+              indicatorSize: TabBarIndicatorSize.tab,
+              // 52px tab, 26px pill: 13px above and below (as before: 36px
+              // bar − 1px border − 3px padding − 2px inset on each side).
+              indicatorPadding: const EdgeInsets.symmetric(
+                horizontal: 2,
+                vertical: 13,
+              ),
+              indicator: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(8),
+                boxShadow: [
+                  BoxShadow(
+                    color: c.accent.withValues(alpha: 0.28),
+                    blurRadius: 10,
+                    spreadRadius: -1,
+                  ),
+                ],
+              ),
+              // No ink: a splash would now spill outside the visible pill.
+              overlayColor: WidgetStateProperty.all(Colors.transparent),
+              labelColor: c.textPrimary,
+              unselectedLabelColor: c.textTertiary,
+              labelStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+              unselectedLabelStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+              tabs: const [
+                Tab(height: 52, text: 'Stats'),
+                Tab(height: 52, text: 'History'),
+                Tab(height: 52, text: 'Gear'),
+              ],
+            ),
           ),
-          unselectedLabelStyle: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-          ),
-          tabs: const [
-            Tab(text: 'Stats'),
-            Tab(text: 'History'),
-            Tab(text: 'Gear'),
-          ],
-        ),
+        ],
       ),
     );
   }

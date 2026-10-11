@@ -1,10 +1,14 @@
 // lib/widgets/trends_card.dart
 //
-// You → Stats "TRENDS" card: a range selector (8W / 6M / 1Y / All), a metric
-// row, a headline with its change vs the previous equivalent period, and one
-// compact chart. All maths lives in `trend_analytics.dart`; this widget only
-// lays out what it returns. Missing HR is shown as missing (gaps and an
-// "N of M runs" coverage caption), never filled in.
+// You → Stats "TRENDS" card: a compact range control (8W / 6M / 1Y / All) in
+// the header, one metric selector (a sheet listing all seven metrics), a
+// headline with its change vs the previous equivalent period, and one
+// compact chart. The current bucket is solid, past buckets lighter, totals
+// get a dashed average line, and the right edge labels the scale; tapping a
+// bucket reads it out under the chart. All maths lives in
+// `trend_analytics.dart`; this widget only lays out what it returns. Missing
+// HR is shown as missing (gaps and an "N of M runs" coverage caption), never
+// filled in.
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +17,7 @@ import '../services/best_efforts_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/trend_analytics.dart';
 import '../utils/unit_utils.dart';
+import 'stats/stats_card.dart';
 
 typedef BestEffortSeriesLoader =
     Future<List<BestEffortPoint>> Function(DistanceCategory category);
@@ -48,9 +53,16 @@ class _TrendsCardState extends State<TrendsCard> {
   late TrendMetric _metric = widget.initialMetric;
   late DistanceCategory _category = widget.initialCategory;
 
+  /// Tapped bucket / effort index; null = the latest one.
+  int? _selected;
+
   final Map<DistanceCategory, List<BestEffortPoint>> _efforts = {};
   final Set<DistanceCategory> _loading = {};
   int _generation = 0;
+
+  static const double _chartHeight = 140;
+  static const double _bottomReserved = 30;
+  static const double _axisWidth = 44;
 
   @override
   void initState() {
@@ -66,6 +78,7 @@ class _TrendsCardState extends State<TrendsCard> {
       _generation++;
       _efforts.clear();
       _loading.clear();
+      _selected = null;
       if (_metric == TrendMetric.bestEffort) _ensureEfforts(_category);
     }
   }
@@ -91,124 +104,245 @@ class _TrendsCardState extends State<TrendsCard> {
 
   DateTime get _now => widget.now ?? DateTime.now();
 
+  void _setRange(TrendRange r) => setState(() {
+    _range = r;
+    _selected = null;
+  });
+
+  void _setMetric(TrendMetric m) {
+    setState(() {
+      _metric = m;
+      _selected = null;
+    });
+    if (m == TrendMetric.bestEffort) _ensureEfforts(_category);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      padding: const EdgeInsets.all(20),
-      child: widget.runs.isEmpty ? _empty(c) : _content(c),
-    );
+    final p = StatsPalette.of(context);
+    return StatsCard(child: widget.runs.isEmpty ? _empty(p) : _content(c, p));
   }
 
-  Widget _title(AppColors c) => Text(
-    'TRENDS',
-    style: TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.w600,
-      color: c.textTertiary,
-      letterSpacing: 1.2,
-    ),
-  );
-
-  Widget _empty(AppColors c) => Column(
+  Widget _empty(StatsPalette p) => Column(
     key: const Key('trends-empty'),
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _title(c),
-      const SizedBox(height: 12),
+      const StatsCardHeader('Trends'),
       Text(
         'Your trends will appear here once you have logged a run.',
-        style: TextStyle(fontSize: 13, color: c.textTertiary, height: 1.4),
+        style: TextStyle(fontSize: 13, color: p.label, height: 1.4),
       ),
     ],
   );
 
-  Widget _content(AppColors c) {
+  Widget _content(AppColors c, StatsPalette p) {
     final isEffort = _metric == TrendMetric.bestEffort;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            _title(c),
-            const SizedBox(width: 12),
-            Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final r in TrendRange.values)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: _Pill(
-                          key: Key('trends-range-${r.label}'),
-                          label: r.label,
-                          selected: r == _range,
-                          onTap: () => setState(() => _range = r),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        _chipRow([
-          for (final m in TrendMetric.values)
-            _Pill(
-              key: Key('trends-metric-${m.name}'),
-              label: m.label,
-              selected: m == _metric,
-              onTap: () {
-                setState(() => _metric = m);
-                if (m == TrendMetric.bestEffort) _ensureEfforts(_category);
-              },
-            ),
-        ]),
+        StatsCardHeader('Trends', trailing: _rangeControl(c, p)),
+        const SizedBox(height: 4),
+        _metricButton(c, p),
         if (isEffort) ...[
-          const SizedBox(height: 8),
-          _chipRow([
-            for (final d in DistanceCategory.values)
-              _Pill(
-                key: Key('trends-be-category-${d.name}'),
-                label: d.label,
-                selected: d == _category,
-                onTap: () {
-                  setState(() => _category = d);
-                  _ensureEfforts(d);
-                },
-              ),
-          ]),
+          const SizedBox(height: 4),
+          StatsChipRow(
+            chips: [
+              for (final d in DistanceCategory.values)
+                StatsChip(
+                  key: Key('trends-be-category-${d.name}'),
+                  label: d.label,
+                  selected: d == _category,
+                  onTap: () {
+                    setState(() {
+                      _category = d;
+                      _selected = null;
+                    });
+                    _ensureEfforts(d);
+                  },
+                ),
+            ],
+          ),
         ],
-        const SizedBox(height: 16),
-        if (isEffort) ..._effortBody(c) else ..._metricBody(c),
+        const SizedBox(height: 10),
+        if (isEffort) ..._effortBody(c, p) else ..._metricBody(c, p),
       ],
     );
   }
 
-  Widget _chipRow(List<Widget> chips) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
+  /// 8W / 6M / 1Y / All as one compact segmented control. Each segment is
+  /// 26px tall visually but its tap area fills the 44px header row.
+  Widget _rangeControl(AppColors c, StatsPalette p) => Container(
+    padding: const EdgeInsets.all(2),
+    decoration: BoxDecoration(
+      border: Border.all(color: c.border),
+      borderRadius: BorderRadius.circular(8),
+    ),
     child: Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        for (var i = 0; i < chips.length; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          chips[i],
-        ],
+        for (final r in TrendRange.values)
+          Semantics(
+            button: true,
+            selected: r == _range,
+            child: GestureDetector(
+              key: Key('trends-range-${r.label}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _setRange(r),
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 40),
+                height: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: r == _range ? p.chart.withValues(alpha: 0.08) : null,
+                  border: r == _range ? Border.all(color: p.chart) : null,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  r.label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: r == _range ? FontWeight.w700 : FontWeight.w500,
+                    color: r == _range ? c.textPrimary : p.label,
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     ),
   );
 
+  Widget _metricButton(AppColors c, StatsPalette p) => Align(
+    alignment: Alignment.centerLeft,
+    child: InkWell(
+      key: const Key('trends-metric-button'),
+      onTap: _openMetricSheet,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.only(left: 12, right: 8),
+          decoration: BoxDecoration(
+            border: Border.all(color: c.border),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _metric.label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: c.textPrimary,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.expand_more, size: 18, color: p.label),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  static const _volumeMetrics = [
+    TrendMetric.distance,
+    TrendMetric.time,
+    TrendMetric.runs,
+    TrendMetric.elevation,
+  ];
+  static const _performanceMetrics = [
+    TrendMetric.pace,
+    TrendMetric.heartRate,
+    TrendMetric.bestEffort,
+  ];
+
+  Future<void> _openMetricSheet() async {
+    final c = context.colors;
+    final p = StatsPalette.of(context);
+    final picked = await showModalBottomSheet<TrendMetric>(
+      context: context,
+      backgroundColor: c.surface,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        Widget group(String title, List<TrendMetric> metrics) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+              child: Text(
+                title.toUpperCase(),
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.2,
+                  color: p.label,
+                ),
+              ),
+            ),
+            for (final m in metrics)
+              InkWell(
+                key: Key('trends-metric-${m.name}'),
+                onTap: () => Navigator.of(sheetContext).pop(m),
+                child: Container(
+                  height: 48,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          m.label,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: m == _metric
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (m == _metric)
+                        Icon(Icons.check, size: 18, color: p.chart),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        );
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  'Show trend for',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+              group('Volume', _volumeMetrics),
+              group('Performance', _performanceMetrics),
+              const SizedBox(height: 12),
+            ],
+          ),
+        );
+      },
+    );
+    if (picked != null && mounted) _setMetric(picked);
+  }
+
   // ── Totals / pace / HR ────────────────────────────────────────────────────
 
-  List<Widget> _metricBody(AppColors c) {
+  List<Widget> _metricBody(AppColors c, StatsPalette p) {
     final result = TrendAnalytics.build(widget.runs, _range, now: _now);
     final summary = result.summary;
     final value = summary.valueFor(_metric);
@@ -221,32 +355,24 @@ class _TrendsCardState extends State<TrendsCard> {
         _deltaText(result),
       ),
       if (_metric == TrendMetric.heartRate) ...[
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         Text(
           '${summary.hrRuns} of ${summary.runCount} runs with heart rate',
           key: const Key('trends-hr-coverage'),
-          style: TextStyle(fontSize: 12, color: c.textTertiary),
-        ),
-      ],
-      if (_scaleCaption(result) case final caption?) ...[
-        const SizedBox(height: 2),
-        Text(
-          caption,
-          key: const Key('trends-scale'),
-          style: TextStyle(fontSize: 12, color: c.textTertiary),
+          style: TextStyle(fontSize: 12, color: p.label),
         ),
       ],
       const SizedBox(height: 12),
       if (!hasData)
-        _noData(c, _noDataText(_metric))
-      else
-        SizedBox(
-          height: 140,
-          child: switch (_metric) {
-            TrendMetric.pace || TrendMetric.heartRate => _lineChart(c, result),
-            _ => _barChart(c, result),
-          },
-        ),
+        _noData(p, _noDataText(_metric))
+      else ...[
+        switch (_metric) {
+          TrendMetric.pace || TrendMetric.heartRate => _lineChart(c, p, result),
+          _ => _barChart(c, p, result),
+        },
+        const SizedBox(height: 6),
+        _readout(p, _bucketReadout(result)),
+      ],
     ];
   }
 
@@ -262,13 +388,13 @@ class _TrendsCardState extends State<TrendsCard> {
     _ => 'No runs in this period.',
   };
 
-  Widget _noData(AppColors c, String text) => Padding(
+  Widget _noData(StatsPalette p, String text) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 24),
     child: Center(
       child: Text(
         text,
         key: const Key('trends-no-data'),
-        style: TextStyle(fontSize: 13, color: c.textTertiary),
+        style: TextStyle(fontSize: 13, color: p.label),
       ),
     ),
   );
@@ -280,15 +406,16 @@ class _TrendsCardState extends State<TrendsCard> {
         value,
         key: const Key('trends-headline'),
         style: TextStyle(
-          fontSize: 28,
-          fontWeight: FontWeight.w600,
+          fontSize: 32,
+          fontWeight: FontWeight.w700,
           color: c.textPrimary,
-          letterSpacing: -0.5,
+          letterSpacing: -0.8,
+          height: 1.1,
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
       if (delta != null) ...[
-        const SizedBox(height: 2),
+        const SizedBox(height: 4),
         Text(
           delta,
           key: const Key('trends-delta'),
@@ -296,6 +423,16 @@ class _TrendsCardState extends State<TrendsCard> {
         ),
       ],
     ],
+  );
+
+  Widget _readout(StatsPalette p, String text) => Text(
+    text,
+    key: const Key('trends-readout'),
+    style: TextStyle(
+      fontSize: 12,
+      color: p.label,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    ),
   );
 
   /// "▲ 12% vs previous 8 weeks" — null when there is nothing honest to
@@ -330,29 +467,6 @@ class _TrendsCardState extends State<TrendsCard> {
         final rounded = pct.round();
         if (rounded == 0) return 'No change vs $previousLabel';
         return '${rounded > 0 ? '▲' : '▼'} ${rounded.abs()}% vs $previousLabel';
-    }
-  }
-
-  String? _scaleCaption(TrendResult result) {
-    final values = <double>[
-      for (final b in result.buckets)
-        if (b.summary.valueFor(_metric) case final v?)
-          if (b.summary.runCount > 0) v,
-    ];
-    if (values.isEmpty) return null;
-    final lo = values.reduce((a, b) => a < b ? a : b);
-    final hi = values.reduce((a, b) => a > b ? a : b);
-    switch (_metric) {
-      case TrendMetric.pace:
-        return 'Fastest ${_format(_metric, lo)} · Slowest ${_format(_metric, hi)}';
-      case TrendMetric.heartRate:
-        return 'Low ${_format(_metric, lo)} · High ${_format(_metric, hi)}';
-      default:
-        if (hi <= 0) return null;
-        final unit = result.window.granularity == TrendGranularity.week
-            ? 'week'
-            : 'month';
-        return 'Peak $unit ${_format(_metric, hi)}';
     }
   }
 
@@ -402,14 +516,32 @@ class _TrendsCardState extends State<TrendsCard> {
 
   String _bucketLabel(TrendBucket b, TrendGranularity g) =>
       g == TrendGranularity.week
-      ? '${b.start.day} ${_months[b.start.month - 1]}'
+      ? 'Week of ${b.start.day} ${_months[b.start.month - 1]}'
       : '${_months[b.start.month - 1]} ${b.start.year}';
+
+  int _selectedBucket(TrendResult result) =>
+      (_selected ?? result.buckets.length - 1).clamp(
+        0,
+        result.buckets.length - 1,
+      );
+
+  String _bucketReadout(TrendResult result) {
+    final i = _selectedBucket(result);
+    final b = result.buckets[i];
+    final v = b.summary.valueFor(_metric);
+    final label = _bucketLabel(b, result.window.granularity);
+    if (b.summary.runCount == 0 || v == null) return '$label · no runs';
+    return '$label · ${_format(_metric, v)}';
+  }
 
   /// Month name under the first bucket of each month (weekly) or every few
   /// months (monthly), with the year on January and on the first bucket.
-  Widget _bottomTitle(TrendResult result, int index, AppColors c) {
+  Widget _bottomTitle(TrendResult result, double value, StatsPalette p) {
     final buckets = result.buckets;
-    if (index < 0 || index >= buckets.length) return const SizedBox.shrink();
+    final index = value.round();
+    if (value != index.toDouble() || index < 0 || index >= buckets.length) {
+      return const SizedBox.shrink();
+    }
     final g = result.window.granularity;
     final start = buckets[index].start;
     final month = start.month;
@@ -430,13 +562,12 @@ class _TrendsCardState extends State<TrendsCard> {
             ? '${_months[month - 1]}\n’${(start.year % 100).toString().padLeft(2, '0')}'
             : _months[month - 1],
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 10, color: c.textTertiary, height: 1.2),
+        style: TextStyle(fontSize: 10, color: p.label, height: 1.2),
       ),
     );
   }
 
   FlTitlesData _titles(
-    AppColors c,
     Widget Function(double value) bottom, {
     double interval = 1,
   }) => FlTitlesData(
@@ -446,21 +577,70 @@ class _TrendsCardState extends State<TrendsCard> {
     bottomTitles: AxisTitles(
       sideTitles: SideTitles(
         showTitles: true,
-        reservedSize: 30,
+        reservedSize: _bottomReserved,
         interval: interval,
         getTitlesWidget: (value, meta) => bottom(value),
       ),
     ),
   );
 
-  TextStyle _tooltipStyle(AppColors c) => TextStyle(
-    fontSize: 11,
-    fontWeight: FontWeight.w600,
-    color: c.textPrimary,
-  );
+  /// Chart plus a right-hand scale column. [labels] maps a y value to its
+  /// text; each is placed at that value's height in the plot area. Taps are
+  /// mapped to a fraction (0–1) of the plot width.
+  Widget _chartFrame({
+    required Widget chart,
+    required double minY,
+    required double maxY,
+    required Map<double, String> labels,
+    required StatsPalette p,
+    required void Function(double fraction) onTapFraction,
+  }) {
+    const plotHeight = _chartHeight - _bottomReserved;
+    double top(double v) =>
+        ((maxY - v) / (maxY - minY) * plotHeight).clamp(0.0, plotHeight) - 7;
+    return SizedBox(
+      height: _chartHeight,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) => onTapFraction(
+                  (d.localPosition.dx / box.maxWidth).clamp(0.0, 0.9999),
+                ),
+                child: chart,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _axisWidth,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (final e in labels.entries)
+                  Positioned(
+                    top: top(e.key),
+                    right: 0,
+                    child: Text(
+                      e.value,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: p.label,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-  Widget _barChart(AppColors c, TrendResult result) {
-    final g = result.window.granularity;
+  Widget _barChart(AppColors c, StatsPalette p, TrendResult result) {
     final values = [
       for (final b in result.buckets) b.summary.valueFor(_metric) ?? 0.0,
     ];
@@ -471,59 +651,89 @@ class _TrendsCardState extends State<TrendsCard> {
     final maxValue = values.fold<double>(0, (m, v) => v > m ? v : m);
     final maxY = maxValue <= 0 ? 1.0 : shown(maxValue) * 1.2;
     final many = values.length > 30;
+    final selected = _selectedBucket(result);
 
-    return BarChart(
-      BarChartData(
-        minY: 0,
-        maxY: maxY,
-        alignment: BarChartAlignment.spaceBetween,
-        gridData: const FlGridData(show: false),
-        borderData: FlBorderData(
-          show: true,
-          border: Border(bottom: BorderSide(color: c.divider)),
-        ),
-        titlesData: _titles(c, (v) => _bottomTitle(result, v.round(), c)),
-        barTouchData: BarTouchData(
-          touchTooltipData: BarTouchTooltipData(
-            tooltipBgColor: c.background,
-            getTooltipItem: (group, groupIndex, rod, rodIndex) {
-              final bucket = result.buckets[groupIndex];
-              return BarTooltipItem(
-                '${_bucketLabel(bucket, g)}\n'
-                '${_format(_metric, values[groupIndex])}',
-                _tooltipStyle(c),
-              );
-            },
+    final withRuns = [
+      for (var i = 0; i < values.length; i++)
+        if (result.buckets[i].summary.runCount > 0) shown(values[i]),
+    ];
+    final avg = withRuns.isEmpty
+        ? 0.0
+        : withRuns.reduce((a, b) => a + b) / withRuns.length;
+    String axis(double displayed) => _metric == TrendMetric.time
+        ? _format(_metric, displayed)
+        : _metric == TrendMetric.distance
+        ? displayed.toStringAsFixed(1)
+        : displayed.round().toString();
+
+    return _chartFrame(
+      p: p,
+      minY: 0,
+      maxY: maxY,
+      labels: {
+        if (maxValue > 0) shown(maxValue): axis(shown(maxValue)),
+        0: '0',
+      },
+      onTapFraction: (f) =>
+          setState(() => _selected = (f * values.length).floor()),
+      chart: BarChart(
+        BarChartData(
+          minY: 0,
+          maxY: maxY,
+          alignment: BarChartAlignment.spaceAround,
+          gridData: const FlGridData(show: false),
+          borderData: FlBorderData(
+            show: true,
+            border: Border(bottom: BorderSide(color: c.divider)),
           ),
-        ),
-        barGroups: [
-          for (var i = 0; i < values.length; i++)
-            BarChartGroupData(
-              x: i,
-              barRods: [
-                BarChartRodData(
-                  toY: shown(values[i]),
-                  width: many ? 3 : (values.length > 12 ? 6 : 12),
-                  color: c.chartAccent,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(2),
+          titlesData: _titles((v) => _bottomTitle(result, v, p)),
+          barTouchData: BarTouchData(enabled: false),
+          extraLinesData: ExtraLinesData(
+            horizontalLines: [
+              if (avg > 0)
+                HorizontalLine(
+                  y: avg,
+                  color: p.label,
+                  strokeWidth: 1,
+                  dashArray: const [3, 3],
+                  label: HorizontalLineLabel(
+                    show: true,
+                    alignment: Alignment.topLeft,
+                    padding: const EdgeInsets.only(bottom: 2),
+                    style: TextStyle(fontSize: 10, color: p.label),
+                    labelResolver: (_) => 'avg ${axis(avg)}',
                   ),
                 ),
-              ],
-            ),
-        ],
+            ],
+          ),
+          barGroups: [
+            for (var i = 0; i < values.length; i++)
+              BarChartGroupData(
+                x: i,
+                barRods: [
+                  BarChartRodData(
+                    toY: shown(values[i]),
+                    width: many ? 3 : (values.length > 12 ? 6 : 12),
+                    color: i == selected ? p.chart : p.chartPast,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(2),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+        swapAnimationDuration: Duration.zero,
       ),
-      swapAnimationDuration: Duration.zero,
     );
   }
 
   /// Pace and HR as a line with real gaps: a bucket with no data is a break,
   /// never a zero or an interpolated point. Pace is plotted negated so a
   /// faster (smaller) pace sits higher.
-  Widget _lineChart(AppColors c, TrendResult result) {
+  Widget _lineChart(AppColors c, StatsPalette p, TrendResult result) {
     final isPace = _metric == TrendMetric.pace;
-    final color = isPace ? c.chartAccent : c.hrAccent;
-    final g = result.window.granularity;
+    final color = isPace ? p.chart : p.hr;
 
     double? raw(TrendBucket b) {
       final v = b.summary.valueFor(_metric);
@@ -536,63 +746,71 @@ class _TrendsCardState extends State<TrendsCard> {
     final lo = present.reduce((a, b) => a < b ? a : b);
     final hi = present.reduce((a, b) => a > b ? a : b);
     final pad = _atLeast((hi - lo) * 0.2, isPace ? 5.0 : 2.0);
+    final selected = _selectedBucket(result);
 
     final spots = [
       for (var i = 0; i < ys.length; i++)
         ys[i] == null ? FlSpot.nullSpot : FlSpot(i.toDouble(), ys[i]!),
     ];
+    String axis(double y) =>
+        isPace ? UnitUtils.formatSeconds((-y).round()) : '${y.round()} bpm';
 
-    return LineChart(
-      LineChartData(
-        minX: 0,
-        maxX: _atLeast((ys.length - 1).toDouble(), 1),
-        minY: lo - pad,
-        maxY: hi + pad,
-        gridData: const FlGridData(show: false),
-        borderData: FlBorderData(
-          show: true,
-          border: Border(bottom: BorderSide(color: c.divider)),
-        ),
-        titlesData: _titles(c, (v) => _bottomTitle(result, v.round(), c)),
-        lineTouchData: LineTouchData(
-          touchTooltipData: LineTouchTooltipData(
-            tooltipBgColor: c.background,
-            getTooltipItems: (touched) => [
-              for (final s in touched)
-                LineTooltipItem(
-                  '${_bucketLabel(result.buckets[s.x.round()], g)}\n'
-                  '${_format(_metric, isPace ? _backToSecondsPerKm(-s.y) : s.y)}',
-                  _tooltipStyle(c),
-                ),
-            ],
+    return _chartFrame(
+      p: p,
+      minY: lo - pad,
+      maxY: hi + pad,
+      labels: {hi: axis(hi), if (hi != lo) lo: axis(lo)},
+      onTapFraction: (f) => setState(() => _selected = (f * ys.length).floor()),
+      chart: LineChart(
+        LineChartData(
+          // Half a bucket either side so each point sits in the middle of
+          // its slot (matches the tap mapping and the bar layout).
+          minX: -0.5,
+          maxX: ys.length - 0.5,
+          minY: lo - pad,
+          maxY: hi + pad,
+          gridData: const FlGridData(show: false),
+          borderData: FlBorderData(
+            show: true,
+            border: Border(bottom: BorderSide(color: c.divider)),
           ),
-        ),
-        lineBarsData: [
-          LineChartBarData(
-            spots: spots,
-            isCurved: false,
-            color: color,
-            barWidth: 2,
-            dotData: FlDotData(
-              show: true,
-              getDotPainter: (spot, percent, bar, index) =>
-                  FlDotCirclePainter(radius: 2.5, color: color, strokeWidth: 0),
+          titlesData: _titles((v) => _bottomTitle(result, v, p)),
+          lineTouchData: const LineTouchData(enabled: false),
+          lineBarsData: [
+            LineChartBarData(
+              spots: spots,
+              isCurved: false,
+              color: color,
+              barWidth: 2,
+              dotData: FlDotData(
+                show: true,
+                getDotPainter: (spot, percent, bar, index) =>
+                    spot.x.round() == selected
+                    ? FlDotCirclePainter(
+                        radius: 4.5,
+                        color: color,
+                        strokeWidth: 2,
+                        strokeColor: c.surface,
+                      )
+                    : FlDotCirclePainter(
+                        radius: 2.5,
+                        color: color,
+                        strokeWidth: 0,
+                      ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
+        duration: Duration.zero,
       ),
-      duration: Duration.zero,
     );
   }
 
   static double _atLeast(double v, double min) => v < min ? min : v;
 
-  double _backToSecondsPerKm(double displayed) =>
-      widget.useMiles ? displayed / 1.609344 : displayed;
-
   // ── Best Effort progression ───────────────────────────────────────────────
 
-  List<Widget> _effortBody(AppColors c) {
+  List<Widget> _effortBody(AppColors c, StatsPalette p) {
     final label = _category.label;
     if (_loading.contains(_category) && !_efforts.containsKey(_category)) {
       return [
@@ -613,7 +831,7 @@ class _TrendsCardState extends State<TrendsCard> {
     if (all.isEmpty) {
       return [
         _noDataKeyed(
-          c,
+          p,
           'No $label efforts yet. They appear after runs that cover this '
           'distance with GPS data.',
           const Key('trends-be-empty'),
@@ -630,7 +848,7 @@ class _TrendsCardState extends State<TrendsCard> {
     if (points.isEmpty) {
       return [
         _noDataKeyed(
-          c,
+          p,
           'No $label efforts in this period.',
           const Key('trends-be-empty'),
         ),
@@ -639,6 +857,8 @@ class _TrendsCardState extends State<TrendsCard> {
 
     final best = points.map((p) => p.seconds).reduce((a, b) => a < b ? a : b);
     final prs = points.where((p) => p.isPr).length;
+    final sel = (_selected ?? points.length - 1).clamp(0, points.length - 1);
+    final s = points[sel];
     return [
       _headline(c, BestEffortsService.formatElapsed(best), null),
       const SizedBox(height: 4),
@@ -646,56 +866,76 @@ class _TrendsCardState extends State<TrendsCard> {
         '${points.length} ${points.length == 1 ? 'effort' : 'efforts'}'
         ' · $prs ${prs == 1 ? 'PR' : 'PRs'} in this period',
         key: const Key('trends-be-summary'),
-        style: TextStyle(fontSize: 12, color: c.textTertiary),
+        style: TextStyle(fontSize: 12, color: p.label),
       ),
       const SizedBox(height: 12),
-      SizedBox(height: 150, child: _effortChart(c, points)),
-      const SizedBox(height: 8),
+      _effortChart(c, p, points, sel),
+      const SizedBox(height: 6),
       Row(
-        key: const Key('trends-be-legend'),
         children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: c.chartAccent,
-              shape: BoxShape.circle,
+          Expanded(
+            child: _readout(
+              p,
+              '${s.date.day} ${_months[s.date.month - 1]} ${s.date.year} · '
+              '${BestEffortsService.formatElapsed(s.seconds)}'
+              '${s.isPr ? ' · PR' : ''}',
             ),
           ),
-          const SizedBox(width: 6),
-          Text(
-            'PR when set',
-            style: TextStyle(fontSize: 11, color: c.textTertiary),
+          Row(
+            key: const Key('trends-be-legend'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: p.chart,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'PR when set',
+                style: TextStyle(fontSize: 11, color: p.label),
+              ),
+            ],
           ),
         ],
       ),
     ];
   }
 
-  Widget _noDataKeyed(AppColors c, String text, Key key) => Padding(
+  Widget _noDataKeyed(StatsPalette p, String text, Key key) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 24),
     child: Center(
       child: Text(
         text,
         key: key,
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 13, color: c.textTertiary, height: 1.4),
+        style: TextStyle(fontSize: 13, color: p.label, height: 1.4),
       ),
     ),
   );
 
-  Widget _effortChart(AppColors c, List<BestEffortPoint> points) {
+  Widget _effortChart(
+    AppColors c,
+    StatsPalette p,
+    List<BestEffortPoint> points,
+    int selected,
+  ) {
     final first = TrendAnalytics.dateOnly(points.first.date);
-    double x(BestEffortPoint p) => TrendAnalytics.daysBetween(
+    double x(BestEffortPoint pt) => TrendAnalytics.daysBetween(
       first,
-      TrendAnalytics.dateOnly(p.date),
+      TrendAnalytics.dateOnly(pt.date),
     ).toDouble();
 
     // Faster (smaller) times plot higher.
-    final spots = [for (final p in points) FlSpot(x(p), -p.seconds.toDouble())];
+    final spots = [
+      for (final pt in points) FlSpot(x(pt), -pt.seconds.toDouble()),
+    ];
     final prSpots = [
-      for (final p in points)
-        if (p.isPr) FlSpot(x(p), -p.seconds.toDouble()),
+      for (final pt in points)
+        if (pt.isPr) FlSpot(x(pt), -pt.seconds.toDouble()),
     ];
     final ys = spots.map((s) => s.y);
     final lo = ys.reduce((a, b) => a < b ? a : b);
@@ -706,115 +946,85 @@ class _TrendsCardState extends State<TrendsCard> {
     final minX = spots.first.x - xPad;
     final maxX = spots.last.x + xPad;
 
-    return LineChart(
-      LineChartData(
-        minX: minX,
-        maxX: maxX,
-        minY: lo - yPad,
-        maxY: hi + yPad,
-        gridData: const FlGridData(show: false),
-        borderData: FlBorderData(
-          show: true,
-          border: Border(bottom: BorderSide(color: c.divider)),
-        ),
-        titlesData: _titles(c, (v) {
-          final days = v.round();
-          if (v < minX || v > maxX) return const SizedBox.shrink();
-          final d = DateTime(first.year, first.month, first.day + days);
-          return Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              '${d.day} ${_months[d.month - 1]}',
-              style: TextStyle(fontSize: 10, color: c.textTertiary),
-            ),
-          );
-        }, interval: _atLeast((maxX - minX) / 3, 1)),
-        lineTouchData: LineTouchData(
-          touchTooltipData: LineTouchTooltipData(
-            tooltipBgColor: c.background,
-            getTooltipItems: (touched) => [
-              for (final s in touched)
-                LineTooltipItem(
-                  BestEffortsService.formatElapsed((-s.y).round()),
-                  _tooltipStyle(c),
-                ),
-            ],
+    return _chartFrame(
+      p: p,
+      minY: lo - yPad,
+      maxY: hi + yPad,
+      labels: {
+        hi: BestEffortsService.formatElapsed((-hi).round()),
+        if (hi != lo) lo: BestEffortsService.formatElapsed((-lo).round()),
+      },
+      onTapFraction: (f) {
+        final day = minX + f * (maxX - minX);
+        var nearest = 0;
+        for (var i = 1; i < spots.length; i++) {
+          if ((spots[i].x - day).abs() < (spots[nearest].x - day).abs()) {
+            nearest = i;
+          }
+        }
+        setState(() => _selected = nearest);
+      },
+      chart: LineChart(
+        LineChartData(
+          minX: minX,
+          maxX: maxX,
+          minY: lo - yPad,
+          maxY: hi + yPad,
+          gridData: const FlGridData(show: false),
+          borderData: FlBorderData(
+            show: true,
+            border: Border(bottom: BorderSide(color: c.divider)),
           ),
-        ),
-        lineBarsData: [
-          // Every effort in the period.
-          LineChartBarData(
-            spots: spots,
-            isCurved: false,
-            color: c.chartAccent.withValues(alpha: 0.45),
-            barWidth: 1.5,
-            dotData: FlDotData(
-              show: true,
-              getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
-                radius: 2.5,
-                color: c.textTertiary,
-                strokeWidth: 0,
+          titlesData: _titles((v) {
+            final days = v.round();
+            if (v < minX || v > maxX) return const SizedBox.shrink();
+            final d = DateTime(first.year, first.month, first.day + days);
+            return Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                '${d.day} ${_months[d.month - 1]}',
+                style: TextStyle(fontSize: 10, color: p.label),
+              ),
+            );
+          }, interval: _atLeast((maxX - minX) / 3, 1)),
+          lineTouchData: const LineTouchData(enabled: false),
+          lineBarsData: [
+            // Every effort in the period.
+            LineChartBarData(
+              spots: spots,
+              isCurved: false,
+              color: p.chartPast,
+              barWidth: 1.5,
+              dotData: FlDotData(
+                show: true,
+                getDotPainter: (spot, percent, bar, index) =>
+                    FlDotCirclePainter(
+                      radius: index == selected ? 4 : 2.5,
+                      color: index == selected ? c.textPrimary : p.label,
+                      strokeWidth: 0,
+                    ),
               ),
             ),
-          ),
-          // PR points only, drawn on top: no line, a larger ringed dot.
-          LineChartBarData(
-            spots: prSpots,
-            isCurved: false,
-            color: Colors.transparent,
-            barWidth: 0,
-            dotData: FlDotData(
-              show: true,
-              getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
-                radius: 5,
-                color: c.chartAccent,
-                strokeWidth: 2,
-                strokeColor: c.surface,
+            // PR points only, drawn on top: no line, a larger ringed dot.
+            LineChartBarData(
+              spots: prSpots,
+              isCurved: false,
+              color: Colors.transparent,
+              barWidth: 0,
+              dotData: FlDotData(
+                show: true,
+                getDotPainter: (spot, percent, bar, index) =>
+                    FlDotCirclePainter(
+                      radius: 5,
+                      color: p.chart,
+                      strokeWidth: 2,
+                      strokeColor: c.surface,
+                    ),
               ),
             ),
-          ),
-        ],
-      ),
-      duration: Duration.zero,
-    );
-  }
-}
-
-class _Pill extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _Pill({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected
-              ? c.chartAccent.withValues(alpha: 0.08)
-              : Colors.transparent,
-          border: Border.all(color: selected ? c.chartAccent : c.border),
-          borderRadius: BorderRadius.circular(8),
+          ],
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? c.textPrimary : c.textTertiary,
-          ),
-        ),
+        duration: Duration.zero,
       ),
     );
   }

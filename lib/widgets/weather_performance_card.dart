@@ -1,10 +1,12 @@
 // lib/widgets/weather_performance_card.dart
 //
-// You → Stats "WEATHER PERFORMANCE" card, under Trends: how the athlete's own
-// pace and HR differ across temperature / humidity bands, a heat-impact
-// sentence once there is enough data, and a condition summary. All maths is in
-// `weather_analytics.dart`. The copy deliberately says "observed", never
-// "caused": these are differences between different runs.
+// You → Stats "WEATHER PERFORMANCE" card. Collapsed by default to one
+// sentence — the heat-impact finding (or what it still needs) and the run
+// count. Expanding shows how the athlete's own pace and HR differ across
+// temperature / humidity bands and a condition summary; the chart note and
+// the "observed, not caused" disclaimer sit behind "About this data". All
+// maths is in `weather_analytics.dart`. The copy deliberately says
+// "observed", never "caused": these are differences between different runs.
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +14,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
 import '../utils/weather_analytics.dart';
+import 'stats/stats_card.dart';
 
 enum _WeatherView {
   tempPace('Temp · Pace'),
@@ -38,42 +41,29 @@ class WeatherPerformanceCard extends StatefulWidget {
 
 class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
   _WeatherView _view = _WeatherView.tempPace;
+  bool _expanded = false;
+  bool _aboutOpen = false;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final report = WeatherAnalytics.analyze(widget.runs);
-
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      padding: const EdgeInsets.all(20),
-      child: report.runCount == 0 ? _empty(c) : _content(c, report),
+    return StatsCard(
+      child: report.runCount == 0 ? _empty(context) : _content(context, report),
     );
   }
 
-  Widget _title(AppColors c) => Text(
-    'WEATHER PERFORMANCE',
-    style: TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.w600,
-      color: c.textTertiary,
-      letterSpacing: 1.2,
-    ),
-  );
-
-  Widget _empty(AppColors c) => Column(
+  Widget _empty(BuildContext context) => Column(
     key: const Key('weather-empty'),
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _title(c),
-      const SizedBox(height: 12),
+      const StatsCardHeader('Weather performance'),
       Text(
         'Keep running with weather enabled to build your weather history.',
-        style: TextStyle(fontSize: 13, color: c.textTertiary, height: 1.4),
+        style: TextStyle(
+          fontSize: 13,
+          color: StatsPalette.of(context).label,
+          height: 1.4,
+        ),
       ),
     ],
   );
@@ -85,7 +75,53 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
 
   bool _isHr(_WeatherView v) => v == _WeatherView.tempHr;
 
-  Widget _content(AppColors c, WeatherReport report) {
+  Widget _content(BuildContext context, WeatherReport report) {
+    final c = context.colors;
+    final p = StatsPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Collapsed summary — the whole block toggles the analytics.
+        Semantics(
+          button: true,
+          expanded: _expanded,
+          child: InkWell(
+            key: const Key('weather-toggle'),
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StatsCardHeader(
+                  'Weather performance',
+                  trailing: AnimatedRotation(
+                    turns: _expanded ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: Icon(Icons.expand_more, size: 22, color: p.label),
+                  ),
+                ),
+                _heatImpact(c, p, report),
+                const SizedBox(height: 6),
+                Text(
+                  '${report.runCount} ${report.runCount == 1 ? 'run' : 'runs'} with weather',
+                  key: const Key('weather-run-count'),
+                  style: TextStyle(fontSize: 12, color: p.label),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_expanded) ...[
+          const SizedBox(height: 16),
+          Divider(height: 1, thickness: 1, color: c.divider),
+          const SizedBox(height: 8),
+          ..._analytics(c, p, report),
+        ],
+      ],
+    );
+  }
+
+  List<Widget> _analytics(AppColors c, StatsPalette p, WeatherReport report) {
     final hrAvailable = WeatherAnalytics.comparable(
       report.temperature,
       forHr: true,
@@ -101,52 +137,56 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
     final stats = _bandsFor(report, view);
     final plotted = WeatherAnalytics.comparable(stats, forHr: _isHr(view));
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _title(c),
-        const SizedBox(height: 4),
-        Text(
-          '${report.runCount} ${report.runCount == 1 ? 'run' : 'runs'} with weather',
-          key: const Key('weather-run-count'),
-          style: TextStyle(fontSize: 12, color: c.textTertiary),
-        ),
-        const SizedBox(height: 12),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (var i = 0; i < views.length; i++) ...[
-                if (i > 0) const SizedBox(width: 6),
-                _Pill(
-                  key: Key('weather-view-${views[i].name}'),
-                  label: views[i].label,
-                  selected: views[i] == view,
-                  onTap: () => setState(() => _view = views[i]),
-                ),
-              ],
-            ],
+    return [
+      StatsChipRow(
+        chips: [
+          for (final v in views)
+            StatsChip(
+              key: Key('weather-view-${v.name}'),
+              label: v.label,
+              selected: v == view,
+              onTap: () => setState(() => _view = v),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      if (plotted.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          child: Text(
+            'Not enough runs to compare yet. Each band needs at least '
+            '${WeatherAnalytics.minBandRuns} runs.',
+            key: const Key('weather-chart-empty'),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: p.label, height: 1.4),
+          ),
+        )
+      else
+        SizedBox(height: 150, child: _chart(c, p, stats, plotted, view)),
+      if (report.conditions.isNotEmpty) ...[
+        const SizedBox(height: 14),
+        _conditions(c, report),
+      ],
+      const SizedBox(height: 6),
+      TextButton.icon(
+        key: const Key('weather-about'),
+        onPressed: () => setState(() => _aboutOpen = !_aboutOpen),
+        icon: Icon(Icons.info_outline, size: 16, color: p.label),
+        label: Text(
+          'About this data',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: p.label,
           ),
         ),
-        const SizedBox(height: 16),
-        if (plotted.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 20),
-            child: Text(
-              'Not enough runs to compare yet. Each band needs at least '
-              '${WeatherAnalytics.minBandRuns} runs.',
-              key: const Key('weather-chart-empty'),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: c.textTertiary,
-                height: 1.4,
-              ),
-            ),
-          )
-        else ...[
-          SizedBox(height: 150, child: _chart(c, stats, plotted, view)),
-          const SizedBox(height: 6),
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          minimumSize: const Size(0, 44),
+        ),
+      ),
+      if (_aboutOpen) ...[
+        if (plotted.isNotEmpty)
           Text(
             _isHr(view)
                 ? 'Average HR by band. Bands with fewer than '
@@ -154,24 +194,17 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
                 : 'Average pace by band — higher is faster. Bands with fewer '
                       'than ${WeatherAnalytics.minBandRuns} runs are left out.',
             key: const Key('weather-chart-note'),
-            style: TextStyle(fontSize: 11, color: c.textTertiary, height: 1.3),
+            style: TextStyle(fontSize: 12, color: p.label, height: 1.4),
           ),
-        ],
-        const SizedBox(height: 16),
-        _heatImpact(c, report),
-        if (report.conditions.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          _conditions(c, report),
-        ],
-        const SizedBox(height: 12),
+        const SizedBox(height: 6),
         Text(
           'Observed differences between your own runs — not proof that weather '
           'caused them. Effort, route and fitness vary too.',
           key: const Key('weather-disclaimer'),
-          style: TextStyle(fontSize: 11, color: c.textFaint, height: 1.3),
+          style: TextStyle(fontSize: 12, color: p.label, height: 1.4),
         ),
       ],
-    );
+    ];
   }
 
   // ── Chart ─────────────────────────────────────────────────────────────────
@@ -193,12 +226,13 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
 
   Widget _chart(
     AppColors c,
+    StatsPalette p,
     List<WeatherBandStat> all,
     List<WeatherBandStat> plotted,
     _WeatherView view,
   ) {
     final hr = _isHr(view);
-    final color = hr ? c.hrAccent : c.chartAccent;
+    final color = hr ? p.hr : p.chart;
     final plottedKeys = {for (final s in plotted) s.key};
 
     final ys = [
@@ -252,11 +286,7 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
                   child: Text(
                     '${all[i].label}\nn=${hr ? all[i].hrRuns : all[i].runCount}',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: c.textTertiary,
-                      height: 1.2,
-                    ),
+                    style: TextStyle(fontSize: 10, color: p.label, height: 1.2),
                   ),
                 );
               },
@@ -303,7 +333,7 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
 
   // ── Heat impact & conditions ──────────────────────────────────────────────
 
-  Widget _heatImpact(AppColors c, WeatherReport report) {
+  Widget _heatImpact(AppColors c, StatsPalette p, WeatherReport report) {
     final impact = report.heatImpact;
     if (impact == null) {
       return Text(
@@ -311,7 +341,7 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
         '${WeatherAnalytics.minHeatRuns}+ runs at 20–25° and '
         '${WeatherAnalytics.minHeatRuns}+ in a warmer band.',
         key: const Key('weather-heat-pending'),
-        style: TextStyle(fontSize: 12, color: c.textTertiary, height: 1.4),
+        style: TextStyle(fontSize: 13, color: c.textSecondary, height: 1.4),
       );
     }
 
@@ -327,19 +357,17 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
               '${impact.deltaSecondsPerKm > 0 ? 'slower' : 'faster'} than at '
               '${impact.baselineLabel} ($counts).';
 
-    return Container(
+    return KeyedSubtree(
       key: const Key('weather-heat-impact'),
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: c.chartAccent.withValues(alpha: 0.08),
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(8),
-      ),
       child: Text(
         text,
         key: const Key('weather-heat-impact-text'),
-        style: TextStyle(fontSize: 13, color: c.textPrimary, height: 1.4),
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          color: c.textPrimary,
+          height: 1.45,
+        ),
       ),
     );
   }
@@ -368,44 +396,4 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
         ),
     ],
   );
-}
-
-class _Pill extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _Pill({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected
-              ? c.chartAccent.withValues(alpha: 0.08)
-              : Colors.transparent,
-          border: Border.all(color: selected ? c.chartAccent : c.border),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? c.textPrimary : c.textTertiary,
-          ),
-        ),
-      ),
-    );
-  }
 }

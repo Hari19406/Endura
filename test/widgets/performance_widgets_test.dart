@@ -18,14 +18,17 @@ Widget _host(Widget child) => MaterialApp(
 );
 
 SplitStrategyAnalysis _analysis(List<int> secs) => SplitStrategies.analyze([
-  for (var i = 0; i < secs.length; i++) KmSplit(km: i + 1, paceSeconds: secs[i]),
+  for (var i = 0; i < secs.length; i++)
+    KmSplit(km: i + 1, paceSeconds: secs[i]),
 ])!;
 
 final _now = DateTime(2026, 10, 7);
 
 void main() {
   group('SplitStrategyCard', () {
-    testWidgets('negative split with both halves and the difference', (t) async {
+    testWidgets('negative split with both halves and the difference', (
+      t,
+    ) async {
       await t.pumpWidget(
         _host(SplitStrategyCard(analysis: _analysis([282, 282, 275, 275]))),
       );
@@ -90,7 +93,9 @@ void main() {
       expect(find.byKey(const Key('observed-row-half')), findsNothing);
       expect(find.byKey(const Key('observed-row-marathon')), findsNothing);
       expect(find.text('20:18'), findsOneWidget);
-      expect(find.text('Best 20:05'), findsOneWidget);
+      expect(find.text('20:05'), findsOneWidget); // "Your best" column
+      expect(find.text('PREDICTED'), findsOneWidget);
+      expect(find.text('YOUR BEST'), findsOneWidget);
     });
 
     testWidgets('insufficient data shows an empty message, not predictions', (
@@ -106,7 +111,10 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      expect(find.byKey(const Key('observed-performance-empty')), findsOneWidget);
+      expect(
+        find.byKey(const Key('observed-performance-empty')),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('observed-row-k5')), findsNothing);
     });
 
@@ -126,7 +134,10 @@ void main() {
         ),
       );
       await t.pump();
-      expect(find.byKey(const Key('observed-performance-card')), findsOneWidget);
+      expect(
+        find.byKey(const Key('observed-performance-card')),
+        findsOneWidget,
+      );
       expect(find.text('CURRENT PERFORMANCE'), findsOneWidget);
       expect(
         find.byKey(const Key('observed-performance-race-history')),
@@ -140,7 +151,10 @@ void main() {
       pending.complete(const []);
       await t.pumpAndSettle();
       expect(find.byKey(const Key('observed-loading-k5')), findsNothing);
-      expect(find.byKey(const Key('observed-performance-empty')), findsOneWidget);
+      expect(
+        find.byKey(const Key('observed-performance-empty')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('card height does not change when four predictions arrive', (
@@ -169,9 +183,21 @@ void main() {
           .height;
 
       pending.complete([
-        ObservedEffort(category: DistanceCategory.k5, seconds: 1205, date: when),
-        ObservedEffort(category: DistanceCategory.k10, seconds: 2520, date: when),
-        ObservedEffort(category: DistanceCategory.half, seconds: 5600, date: when),
+        ObservedEffort(
+          category: DistanceCategory.k5,
+          seconds: 1205,
+          date: when,
+        ),
+        ObservedEffort(
+          category: DistanceCategory.k10,
+          seconds: 2520,
+          date: when,
+        ),
+        ObservedEffort(
+          category: DistanceCategory.half,
+          seconds: 5600,
+          date: when,
+        ),
         ObservedEffort(
           category: DistanceCategory.marathon,
           seconds: 11800,

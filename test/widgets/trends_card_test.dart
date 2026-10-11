@@ -68,6 +68,11 @@ Future<void> _pump(
 }
 
 Future<void> _tap(WidgetTester tester, String key) async {
+  // Metrics live in a sheet behind the single metric selector.
+  if (key.startsWith('trends-metric-')) {
+    await tester.tap(find.byKey(const Key('trends-metric-button')));
+    await tester.pumpAndSettle();
+  }
   await tester.tap(find.byKey(Key(key)));
   await tester.pumpAndSettle();
 }

@@ -4,6 +4,7 @@ import '../screens/race_history_screen.dart';
 import '../services/best_efforts_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/observed_performance.dart';
+import 'stats/stats_card.dart';
 
 /// You-tab "Current Performance" card: what the athlete's recent measured Best
 /// Efforts suggest they could run at 5K / 10K / half / marathon, next to their
@@ -61,41 +62,36 @@ class _ObservedPerformanceCardState extends State<ObservedPerformanceCard> {
     // While loading, the card still renders at its usual size (placeholder
     // rows) so it doesn't pop in and push the sections below it down.
     final preds = _predictions;
-    final c = Theme.of(context).extension<AppColors>()!;
+    final c = context.colors;
+    final p = StatsPalette.of(context);
 
-    return Container(
+    return StatsCard(
       key: const Key('observed-performance-card'),
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'CURRENT PERFORMANCE',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: c.textTertiary,
-              letterSpacing: 1.2,
+          StatsCardHeader(
+            'Current performance',
+            trailing: StatsLink(
+              key: const Key('observed-performance-race-history'),
+              label: 'Race history',
+              onTap:
+                  widget.onRaceHistory ??
+                  () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const RaceHistoryScreen(),
+                    ),
+                  ),
             ),
           ),
-          const SizedBox(height: 4),
           Text(
             'Observed from your recent Best Efforts — separate from your '
             'training plan paces.',
             key: const Key('observed-performance-caption'),
-            style: TextStyle(fontSize: 12, color: c.textTertiary),
+            style: TextStyle(fontSize: 12, color: p.label, height: 1.4),
           ),
           const SizedBox(height: 12),
-          if (preds == null)
-            for (final category in ObservedPerformance.targets)
-              _placeholderRow(c, category)
-          else if (preds.isEmpty)
+          if (preds != null && preds.isEmpty)
             Text(
               'Not enough recent data yet. Run a 3K or longer Best Effort '
               'to see predictions.',
@@ -103,58 +99,172 @@ class _ObservedPerformanceCardState extends State<ObservedPerformanceCard> {
               style: TextStyle(fontSize: 13, color: c.textSecondary),
             )
           else
-            for (final p in preds) _row(c, p),
-          const SizedBox(height: 8),
-          InkWell(
-            key: const Key('observed-performance-race-history'),
-            onTap:
-                widget.onRaceHistory ??
-                () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const RaceHistoryScreen()),
-                ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Race history',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: c.textPrimary,
-                      ),
+            Table(
+              columnWidths: const {
+                0: FlexColumnWidth(),
+                1: IntrinsicColumnWidth(),
+                2: IntrinsicColumnWidth(),
+              },
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              children: [
+                _legendRow(c, p),
+                if (preds == null)
+                  for (final category in ObservedPerformance.targets)
+                    _tableRow(
+                      c,
+                      p,
+                      key: Key('observed-loading-${category.name}'),
+                      label: category.label,
+                      predicted: null,
+                      best: null,
+                    )
+                else
+                  for (final pred in preds)
+                    _tableRow(
+                      c,
+                      p,
+                      key: Key('observed-row-${pred.category.name}'),
+                      label: pred.category.label,
+                      predicted: pred.predictedSeconds,
+                      best: widget.bests[pred.category],
                     ),
-                  ),
-                  Icon(Icons.chevron_right, size: 18, color: c.textTertiary),
-                ],
-              ),
+              ],
             ),
-          ),
         ],
       ),
     );
   }
 
-  /// Same height as [_row]: the distance label plus a faint "–:––" set in
-  /// the exact text style the predicted time will use.
-  Widget _placeholderRow(AppColors c, DistanceCategory category) => Padding(
-    key: Key('observed-loading-${category.name}'),
-    padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
+  /// Predicted = dashed outline (an estimate); Your best = solid (measured).
+  TableRow _legendRow(AppColors c, StatsPalette p) {
+    final style = TextStyle(
+      fontSize: 10,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.8,
+      color: p.label,
+    );
+    return TableRow(
       children: [
-        SizedBox(
-          width: 120,
+        const SizedBox.shrink(),
+        Padding(
+          padding: const EdgeInsets.only(left: 10, bottom: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              CustomPaint(
+                painter: _DashedBoxPainter(color: p.label, radius: 3),
+                child: const SizedBox(width: 10, height: 10),
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('PREDICTED', style: style),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 14, bottom: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: c.textSecondary,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('YOUR BEST', style: style),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// One distance. [predicted] null = loading placeholder ("–:––" in the
+  /// same text style, so the row height does not change when data lands).
+  TableRow _tableRow(
+    AppColors c,
+    StatsPalette p, {
+    required Key key,
+    required String label,
+    required int? predicted,
+    required int? best,
+  }) => TableRow(
+    children: [
+      KeyedSubtree(
+        key: key,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Text(
-            category.label,
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 13, color: c.textSecondary),
           ),
         ),
-        Expanded(
-          child: Text('–:––', style: _timeStyle(c.textFaint)),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(left: 10, top: 3, bottom: 3),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: CustomPaint(
+            painter: _DashedBoxPainter(color: p.label, radius: 6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '≈',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: p.label,
+                    ),
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    predicted == null
+                        ? '–:––'
+                        : BestEffortsService.formatElapsed(predicted),
+                    style: _timeStyle(
+                      predicted == null ? p.label : c.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
-      ],
-    ),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(left: 14),
+        child: Text(
+          predicted == null
+              ? ''
+              : (best == null ? '—' : BestEffortsService.formatElapsed(best)),
+          textAlign: TextAlign.right,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: best == null ? p.label : c.textSecondary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    ],
   );
 
   TextStyle _timeStyle(Color color) => TextStyle(
@@ -163,38 +273,38 @@ class _ObservedPerformanceCardState extends State<ObservedPerformanceCard> {
     color: color,
     fontFeatures: const [FontFeature.tabularFigures()],
   );
+}
 
-  Widget _row(AppColors c, RacePrediction p) {
-    final best = widget.bests[p.category];
-    return Padding(
-      key: Key('observed-row-${p.category.name}'),
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 120,
-            child: Text(
-              p.category.label,
-              style: TextStyle(fontSize: 13, color: c.textSecondary),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              BestEffortsService.formatElapsed(p.predictedSeconds),
-              style: _timeStyle(c.textPrimary),
-            ),
-          ),
-          if (best != null)
-            Text(
-              'Best ${BestEffortsService.formatElapsed(best)}',
-              style: TextStyle(
-                fontSize: 11,
-                color: c.textTertiary,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-        ],
-      ),
-    );
+/// Dashed rounded-rect outline: the "estimate" mark for predicted times.
+class _DashedBoxPainter extends CustomPainter {
+  final Color color;
+  final double radius;
+
+  const _DashedBoxPainter({required this.color, required this.radius});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          (Offset.zero & size).deflate(0.75),
+          Radius.circular(radius),
+        ),
+      );
+    for (final metric in path.computeMetrics()) {
+      var d = 0.0;
+      while (d < metric.length) {
+        canvas.drawPath(metric.extractPath(d, d + 3), paint);
+        d += 6;
+      }
+    }
   }
+
+  @override
+  bool shouldRepaint(_DashedBoxPainter old) =>
+      old.color != color || old.radius != radius;
 }

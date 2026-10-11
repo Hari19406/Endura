@@ -57,6 +57,15 @@ Future<void> _pump(
     ),
   );
   await tester.pumpAndSettle();
+  // The card starts collapsed: open the analytics and the "About this data"
+  // notes so every section can be asserted on.
+  final toggle = find.byKey(const Key('weather-toggle'));
+  if (toggle.evaluate().isNotEmpty) {
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('weather-about')));
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> _tap(WidgetTester tester, String key) async {
