@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../models/athlete_profile.dart';
 import '../services/profile_service.dart';
+import '../services/user_name_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/image_compress.dart';
 
@@ -148,6 +149,8 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
     final ok = await ProfileService.instance.updateAthleteFields(updated);
     if (!mounted) return;
     if (ok) {
+      // Home greeting / paywall / welcome follow the saved name immediately.
+      UserNameService.set(updated.displayName);
       Navigator.pop(context, updated);
     } else {
       setState(() {

@@ -13,6 +13,7 @@ import '../../models/race_plan.dart';
 import '../../models/plan_config_state.dart';
 import '../../engines/core/vdot_calculator.dart';
 import '../../services/profile_service.dart';
+import '../../services/user_name_service.dart';
 import '../../services/analytics_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/ambient_scaffold.dart';
@@ -279,6 +280,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     if (widget.shortenedMode) {
       _prefillFromExistingProfile();
     }
+
+    // Welcome page greets by the athlete's current name.
+    UserNameService.refresh().then((_) {
+      if (mounted) setState(() {});
+    });
 
     Analytics.onboardingStepViewed(_sequence.first.name, 0);
   }
@@ -1415,7 +1421,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       ),
 
       OPage.welcome => OPageWelcome(
-        firstName: 'Runner',
+        firstName: UserNameService.displayOrFallback,
         goal: _goal ?? '5k',
         vdot: previewVdot.$1,
         planWeeks: _planDurationWeeks,

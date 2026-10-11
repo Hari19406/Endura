@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_colors.dart';
 import '../utils/stats.dart';
 import '../engines/coach_engine_v2.dart';
@@ -8,6 +7,7 @@ import '../engines/plan/plan_store.dart';
 import '../engines/plan/plan_materialization_coordinator.dart';
 import '../engines/plan/materialized_plan.dart';
 import '../services/plan_adaptation_coordinator.dart';
+import '../services/user_name_service.dart';
 import '../services/workout_compliance_coordinator.dart';
 import '../services/workout_compliance_matcher.dart';
 import '../widgets/ambient_scaffold.dart';
@@ -740,6 +740,12 @@ class _HomeScreenState extends State<HomeScreen>
     _coachEngine = CoachEngine();
     _distanceUnit = UnitUtils.useMilesNotifier.value ? 'miles' : 'km';
     UnitUtils.useMilesNotifier.addListener(_onUnitPrefChanged);
+    _userName = UserNameService.nameNotifier.value;
+    UserNameService.nameNotifier.addListener(_onNameChanged);
+  }
+
+  void _onNameChanged() {
+    if (mounted) setState(() => _userName = UserNameService.nameNotifier.value);
   }
 
   @override
@@ -762,28 +768,16 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void dispose() {
     UnitUtils.useMilesNotifier.removeListener(_onUnitPrefChanged);
+    UserNameService.nameNotifier.removeListener(_onNameChanged);
     super.dispose();
   }
 
   Future<void> _loadSettings() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      // Resolve display name — first word only to avoid overflow.
-      String name = prefs.getString('user_name') ?? '';
-      if (name.isEmpty) {
-        final user = Supabase.instance.client.auth.currentUser;
-        final meta = user?.userMetadata;
-        name =
-            (meta?['name'] as String?) ?? (meta?['full_name'] as String?) ?? '';
-        if (name.isEmpty) {
-          name = user?.email?.split('@').first ?? '';
-        }
-      }
-      if (mounted) {
-        setState(() {
-          _userName = name.split(' ').first;
-        });
-      }
+      // First word of the profile name; also listened to via nameNotifier so
+      // an Edit Profile save updates the greeting without a reload.
+      final name = await UserNameService.refresh();
+      if (mounted) setState(() => _userName = name);
     } catch (e) {
       debugPrint('Error loading settings: $e');
     }

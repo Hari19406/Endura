@@ -4,10 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/revenue_cat_service.dart';
+import '../services/user_name_service.dart';
 import '../services/analytics_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/ambient_scaffold.dart';
@@ -70,18 +70,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
   Future<void> _loadUserName() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      String name = prefs.getString('user_name') ?? '';
-      if (name.isEmpty) {
-        final user = Supabase.instance.client.auth.currentUser;
-        final meta = user?.userMetadata;
-        name =
-            (meta?['name'] as String?) ?? (meta?['full_name'] as String?) ?? '';
-        if (name.isEmpty) {
-          name = user?.email?.split('@').first ?? '';
-        }
-      }
-      if (mounted) setState(() => _userName = name.split(' ').first);
+      final name = await UserNameService.refresh();
+      if (mounted) setState(() => _userName = name);
     } catch (e) {
       debugPrint('[Paywall] load name error: $e');
     }
