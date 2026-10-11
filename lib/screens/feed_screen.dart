@@ -32,7 +32,13 @@ class FeedScreen extends StatefulWidget {
   final Future<List<FeedRun>> Function({DateTime? before, int limit})?
   feedLoader;
 
-  const FeedScreen({super.key, this.feedLoader});
+  /// Test / dev-preview seam: handed to every [RunFeedCard] so mock feeds
+  /// never call the real reaction service. Defaults to the real one.
+  @visibleForTesting
+  final Future<bool?> Function(int runId, {required bool currentlyReacted})?
+  reactionToggler;
+
+  const FeedScreen({super.key, this.feedLoader, this.reactionToggler});
 
   @override
   State<FeedScreen> createState() => _FeedScreenState();
@@ -230,6 +236,7 @@ class _FeedScreenState extends State<FeedScreen>
           padding: const EdgeInsets.only(bottom: 12),
           child: RunFeedCard(
             run: _runs[i],
+            reactionToggler: widget.reactionToggler,
             onTapAthlete: () {
               HapticFeedback.lightImpact();
               Navigator.push(
@@ -385,7 +392,7 @@ class _RunFeedCardState extends State<RunFeedCard> {
         child: InkWell(
           onTap: _openActivity,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+            padding: const EdgeInsets.fromLTRB(16, 14, 8, 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -602,28 +609,7 @@ class _RunFeedCardState extends State<RunFeedCard> {
             palette: p,
           ),
         ];
-        return LayoutBuilder(
-          builder: (context, box) {
-            // 320dp phones: distance gets its own row, the rest a 3-up grid.
-            if (box.maxWidth < 290) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  distance,
-                  const SizedBox(height: 10),
-                  Row(children: [for (final s in rest) Expanded(child: s)]),
-                ],
-              );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(flex: 5, child: distance),
-                for (final s in rest) Expanded(flex: 4, child: s),
-              ],
-            );
-          },
-        );
+        return _StatsRow(distance: distance, rest: rest);
       },
     );
   }
@@ -700,37 +686,29 @@ class _RunFeedCardState extends State<RunFeedCard> {
     final p = StatsPalette.of(context);
     return Row(
       children: [
-        // The left 8px of the 48dp button overhangs into the card padding so
-        // the heart lines up with the content edge.
-        Transform.translate(
-          offset: const Offset(-12, 0),
-          child: IconButton(
-            key: const Key('feed-card-react'),
-            tooltip: _kudosed ? 'Remove reaction' : 'React',
-            isSelected: _kudosed,
-            icon: Icon(
-              _kudosed ? Icons.favorite : Icons.favorite_border,
-              size: 20,
-              color: _kudosed ? p.chart : c.textSecondary,
-            ),
-            onPressed: _toggleReaction,
+        IconButton(
+          key: const Key('feed-card-react'),
+          tooltip: _kudosed ? 'Remove reaction' : 'React',
+          isSelected: _kudosed,
+          icon: Icon(
+            _kudosed ? Icons.favorite : Icons.favorite_border,
+            size: 20,
+            color: _kudosed ? p.chart : c.textSecondary,
           ),
+          onPressed: _toggleReaction,
         ),
         Expanded(
-          child: Transform.translate(
-            offset: const Offset(-14, 0),
-            child: Text(
-              _kudosed
-                  ? (_reactionCount > 1
-                        ? 'You + ${_reactionCount - 1} reacted'
-                        : 'You reacted')
-                  : (_reactionCount > 0
-                        ? '$_reactionCount reacted'
-                        : 'Be the first to react'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: c.textSecondary),
-            ),
+          child: Text(
+            _kudosed
+                ? (_reactionCount > 1
+                      ? 'You + ${_reactionCount - 1} reacted'
+                      : 'You reacted')
+                : (_reactionCount > 0
+                      ? '$_reactionCount reacted'
+                      : 'Be the first to react'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: c.textSecondary),
           ),
         ),
         Semantics(
@@ -809,57 +787,148 @@ class _StatCell extends StatelessWidget {
     this.hero = false,
   });
 
+  TextStyle get _labelStyle => TextStyle(
+    fontSize: 10,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.7,
+    color: palette.label,
+  );
+
+  TextStyle _valueStyle(Color color) => TextStyle(
+    fontSize: hero ? 28 : 15,
+    fontWeight: hero ? FontWeight.w800 : FontWeight.w700,
+    letterSpacing: hero ? -1 : -0.2,
+    height: hero ? 1.0 : null,
+    color: color,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
+  TextStyle get _unitStyle => TextStyle(
+    fontSize: hero ? 13 : 11,
+    fontWeight: hero ? FontWeight.w600 : FontWeight.w500,
+    color: palette.label,
+  );
+
+  double get _unitGap => hero ? 3 : 2;
+
+  /// Natural width at [scaler] — what [_StatsRow] lays out by, so the text
+  /// is never shrunk to fit.
+  double naturalWidth(TextScaler scaler) {
+    double measure(String text, TextStyle style) => (TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout()).width;
+    final labelW = measure(label.toUpperCase(), _labelStyle);
+    var valueW = measure(value, _valueStyle(const Color(0xFF000000)));
+    if (unit != null) valueW += _unitGap + measure(unit!, _unitStyle);
+    return (labelW > valueW ? labelW : valueW).ceilToDouble();
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label.toUpperCase(),
-          maxLines: 1,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.7,
-            color: palette.label,
-          ),
-        ),
-        SizedBox(height: hero ? 2 : 3),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: hero ? 28 : 15,
-                  fontWeight: hero ? FontWeight.w800 : FontWeight.w700,
-                  letterSpacing: hero ? -1 : -0.2,
-                  height: hero ? 1.0 : null,
-                  color: c.textPrimary,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+    final scaler = MediaQuery.textScalerOf(context);
+    final valueText = Text(value, style: _valueStyle(c.textPrimary));
+    final unitText = unit == null ? null : Text(unit!, style: _unitStyle);
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Normally value + unit sit on one baseline. Only when even this
+        // cell's own row is too narrow (very large text on a small phone) do
+        // they wrap — the text is never scaled down.
+        final fits = naturalWidth(scaler) <= box.maxWidth;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.clip,
+              softWrap: false,
+              style: _labelStyle,
+            ),
+            SizedBox(height: hero ? 2 : 3),
+            if (fits)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  valueText,
+                  if (unitText != null) ...[
+                    SizedBox(width: _unitGap),
+                    unitText,
+                  ],
+                ],
+              )
+            else
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.end,
+                spacing: _unitGap,
+                children: [valueText, ?unitText],
               ),
-              if (unit != null) ...[
-                SizedBox(width: hero ? 3 : 2),
-                Text(
-                  unit!,
-                  style: TextStyle(
-                    fontSize: hero ? 13 : 11,
-                    fontWeight: hero ? FontWeight.w600 : FontWeight.w500,
-                    color: palette.label,
-                  ),
-                ),
-              ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Pace / time / elevation beside a content-sized distance when they fit at
+/// the current width and text scale; otherwise distance on its own row with
+/// the other three below (wrapping if even three-up won't fit). Text is never
+/// shrunk to fit.
+class _StatsRow extends StatelessWidget {
+  final _StatCell distance;
+  final List<_StatCell> rest;
+
+  const _StatsRow({required this.distance, required this.rest});
+
+  static const double _gap = 12;
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final maxW = box.maxWidth;
+        final distanceW = distance.naturalWidth(scaler);
+        final restW = rest
+            .map((s) => s.naturalWidth(scaler))
+            .fold<double>(0, (m, w) => w > m ? w : m);
+
+        // Distance column: its content, but at least 28% of the row so the
+        // columns line up from card to card for everyday distances.
+        final distanceCol = distanceW > maxW * 0.28 ? distanceW : maxW * 0.28;
+        final perRest = (maxW - distanceCol - _gap) / rest.length;
+        if (perRest >= restW + 4) {
+          return Row(
+            key: const Key('feed-stats-inline'),
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              SizedBox(width: distanceCol, child: distance),
+              const SizedBox(width: _gap),
+              for (final s in rest) Expanded(child: s),
             ],
-          ),
-        ),
-      ],
+          );
+        }
+
+        final threeUp = maxW / rest.length >= restW + 4;
+        return Column(
+          key: const Key('feed-stats-stacked'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            distance,
+            const SizedBox(height: 10),
+            if (threeUp)
+              Row(children: [for (final s in rest) Expanded(child: s)])
+            else
+              Wrap(spacing: 16, runSpacing: 8, children: rest),
+          ],
+        );
+      },
     );
   }
 }

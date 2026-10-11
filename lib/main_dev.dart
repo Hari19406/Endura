@@ -42,6 +42,7 @@ import 'screens/milestones_screen.dart';
 import 'screens/reset_password_screen.dart';
 import 'screens/device_pairing_screen.dart';
 
+import 'dev/feed_previews.dart';
 import 'widgets/rpe_input_widget.dart';
 import 'widgets/target_pace_indicator.dart';
 
@@ -131,37 +132,43 @@ final List<_DevSection> _menu = [
     _DevEntry(
       'Test Half Marathon Onboarding',
       (_) => OnboardingScreen(shortenedMode: true, onComplete: () {}),
-      subtitle: 'Straight into the race path — pick "Half Marathon" at the '
+      subtitle:
+          'Straight into the race path — pick "Half Marathon" at the '
           'picker, then every screen through to the Reveal',
     ),
     _DevEntry(
       'Preview Reveal Screen (Half Marathon 12-wk)',
       (_) => const _PlanRevealStage(),
-      subtitle: '12-wk HM · 4 runs/wk · 25 km base · Sat long run — jumps '
+      subtitle:
+          '12-wk HM · 4 runs/wk · 25 km base · Sat long run — jumps '
           'straight to OPagePlanReveal for tuning',
     ),
     _DevEntry(
       'Preview Reveal Screen (5K 8-wk)',
       (_) => const _PlanRevealStage.fiveK(),
-      subtitle: '8-wk 5K · 5 runs/wk · 22 km base · Sat long run — inspect the '
+      subtitle:
+          '8-wk 5K · 5 runs/wk · 22 km base · Sat long run — inspect the '
           '5K volume wave, long-run cap and VO2/threshold session mix',
     ),
     _DevEntry(
       'Preview Reveal Screen (5K 12-wk)',
       (_) => const _PlanRevealStage.fiveK12(),
-      subtitle: '12-wk 5K · 5 runs/wk · 24 km base · Sat long run — inspect the '
+      subtitle:
+          '12-wk 5K · 5 runs/wk · 24 km base · Sat long run — inspect the '
           '3:1 wave (deloads W4/W8), build/peak W9–11 and the W12 taper',
     ),
     _DevEntry(
       'Preview Reveal Screen (10K 10-wk)',
       (_) => const _PlanRevealStage.tenK(),
-      subtitle: '10-wk 10K · 5 runs/wk · 28 km base · Sun long run — inspect the '
+      subtitle:
+          '10-wk 10K · 5 runs/wk · 28 km base · Sun long run — inspect the '
           '10K volume wave, ≤16 km long-run cap and threshold-led session mix',
     ),
     _DevEntry(
       'Preview Reveal Screen (Marathon 16-wk)',
       (_) => const _PlanRevealStage.marathon(),
-      subtitle: '16-wk FM · 5 runs/wk · 45 km base · Sun long run — inspect the '
+      subtitle:
+          '16-wk FM · 5 runs/wk · 45 km base · Sun long run — inspect the '
           'marathon volume wave, ≤34 km long-run ceiling, 3-week taper and '
           'MP / sub-threshold session mix',
     ),
@@ -172,9 +179,24 @@ final List<_DevSection> _menu = [
     _DevEntry('Run', (_) => const RunScreen()),
     _DevEntry('You', (_) => const YouScreen()),
     _DevEntry(
+      'Feed · mock',
+      (_) => const FeedMockPreview(),
+      subtitle:
+          'Real FeedScreen on mock data — populated + pagination → end, '
+          'empty, loading; theme / text size / units / reaction failure',
+    ),
+    _DevEntry(
+      'Feed cards · gallery',
+      (_) => const FeedCardsGallery(),
+      subtitle:
+          'Every card variation — plan, verified, route / no route, '
+          'extreme stats, comments, reactions + rollback. No backend writes',
+    ),
+    _DevEntry(
       'Activity Detail (telemetry)',
       (_) => ActivityDetailScreen(activity: ActivityDetail.mock()),
-      subtitle: '11.73 km progression run — summary grid, route, training '
+      subtitle:
+          '11.73 km progression run — summary grid, route, training '
           'impact, km splits, scrubbable pace/elevation/HR-zones/cadence charts',
     ),
     _DevEntry('Paywall', (_) => const PaywallScreen()),
@@ -200,9 +222,7 @@ final List<_DevSection> _menu = [
   _DevSection('Components', [
     _DevEntry(
       'RpeInputWidget',
-      (_) => _ComponentStage(
-        child: RpeInputWidget(onRpeSelected: (_) {}),
-      ),
+      (_) => _ComponentStage(child: RpeInputWidget(onRpeSelected: (_) {})),
     ),
     _DevEntry(
       'TargetPaceIndicator',
@@ -226,7 +246,8 @@ class DevLauncherScreen extends StatelessWidget {
   void _open(BuildContext context, _DevEntry entry) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (ctx) => _DevHost(title: entry.title, child: entry.builder(ctx)),
+        builder: (ctx) =>
+            _DevHost(title: entry.title, child: entry.builder(ctx)),
       ),
     );
   }
@@ -351,157 +372,157 @@ class _PlanRevealStage extends StatefulWidget {
 class _PlanRevealStageState extends State<_PlanRevealStage> {
   late final OnboardingAnswers _answers = switch (widget.variant) {
     _RevealVariant.fiveK12 => OnboardingAnswers(
-        goal: '5k',
-        raceName: 'Dev 5K (12-wk)',
-        raceDate: DateTime.now().add(const Duration(days: 12 * 7)),
-        experienceRaw: 'regular',
-        experienceBridged: 'intermediate',
-        raceGoalRaw: 'target_time',
-        targetFinishSec: 21 * 60, // 21:00
-        baselineWeeklyKm: 24,
-        runsPerWeek: 5,
-        selectedDays: const [0, 1, 3, 4, 5], // Mon/Tue/Thu/Fri/Sat
-        longRunDayIndex: 5, // Saturday
-        paceDistance: '5k',
-        paceDistanceKm: 5.0,
-        currentTimeSec: 23 * 60, // 23:00 now → 21:00 goal
-        startDate: DateTime.now(),
-        planWeeks: 12,
-        vdot: 47,
-        vdotProvisional: false,
-      ),
+      goal: '5k',
+      raceName: 'Dev 5K (12-wk)',
+      raceDate: DateTime.now().add(const Duration(days: 12 * 7)),
+      experienceRaw: 'regular',
+      experienceBridged: 'intermediate',
+      raceGoalRaw: 'target_time',
+      targetFinishSec: 21 * 60, // 21:00
+      baselineWeeklyKm: 24,
+      runsPerWeek: 5,
+      selectedDays: const [0, 1, 3, 4, 5], // Mon/Tue/Thu/Fri/Sat
+      longRunDayIndex: 5, // Saturday
+      paceDistance: '5k',
+      paceDistanceKm: 5.0,
+      currentTimeSec: 23 * 60, // 23:00 now → 21:00 goal
+      startDate: DateTime.now(),
+      planWeeks: 12,
+      vdot: 47,
+      vdotProvisional: false,
+    ),
     _RevealVariant.fiveK8 => OnboardingAnswers(
-        goal: '5k',
-        raceName: 'Dev 5K',
-        raceDate: DateTime.now().add(const Duration(days: 8 * 7)),
-        experienceRaw: 'regular',
-        experienceBridged: 'intermediate',
-        raceGoalRaw: 'target_time',
-        targetFinishSec: 22 * 60, // 22:00
-        baselineWeeklyKm: 22,
-        runsPerWeek: 5,
-        selectedDays: const [0, 1, 3, 4, 5], // Mon/Tue/Thu/Fri/Sat
-        longRunDayIndex: 5, // Saturday
-        paceDistance: '5k',
-        paceDistanceKm: 5.0,
-        currentTimeSec: 24 * 60, // 24:00 now → 22:00 goal
-        startDate: DateTime.now(),
-        planWeeks: 8,
-        vdot: 46,
-        vdotProvisional: false,
-      ),
+      goal: '5k',
+      raceName: 'Dev 5K',
+      raceDate: DateTime.now().add(const Duration(days: 8 * 7)),
+      experienceRaw: 'regular',
+      experienceBridged: 'intermediate',
+      raceGoalRaw: 'target_time',
+      targetFinishSec: 22 * 60, // 22:00
+      baselineWeeklyKm: 22,
+      runsPerWeek: 5,
+      selectedDays: const [0, 1, 3, 4, 5], // Mon/Tue/Thu/Fri/Sat
+      longRunDayIndex: 5, // Saturday
+      paceDistance: '5k',
+      paceDistanceKm: 5.0,
+      currentTimeSec: 24 * 60, // 24:00 now → 22:00 goal
+      startDate: DateTime.now(),
+      planWeeks: 8,
+      vdot: 46,
+      vdotProvisional: false,
+    ),
     _RevealVariant.tenK10 => OnboardingAnswers(
-        goal: '10k',
-        raceName: 'Dev 10K',
-        raceDate: DateTime.now().add(const Duration(days: 10 * 7)),
-        experienceRaw: 'regular',
-        experienceBridged: 'intermediate',
-        raceGoalRaw: 'target_time',
-        targetFinishSec: 46 * 60, // 46:00
-        baselineWeeklyKm: 28,
-        runsPerWeek: 5,
-        selectedDays: const [0, 2, 3, 5, 6], // Mon/Wed/Thu/Sat/Sun
-        longRunDayIndex: 6, // Sunday
-        paceDistance: '10k',
-        paceDistanceKm: 10.0,
-        currentTimeSec: 50 * 60, // 50:00 now → 46:00 goal
-        startDate: DateTime.now(),
-        planWeeks: 10,
-        vdot: 45,
-        vdotProvisional: false,
-      ),
+      goal: '10k',
+      raceName: 'Dev 10K',
+      raceDate: DateTime.now().add(const Duration(days: 10 * 7)),
+      experienceRaw: 'regular',
+      experienceBridged: 'intermediate',
+      raceGoalRaw: 'target_time',
+      targetFinishSec: 46 * 60, // 46:00
+      baselineWeeklyKm: 28,
+      runsPerWeek: 5,
+      selectedDays: const [0, 2, 3, 5, 6], // Mon/Wed/Thu/Sat/Sun
+      longRunDayIndex: 6, // Sunday
+      paceDistance: '10k',
+      paceDistanceKm: 10.0,
+      currentTimeSec: 50 * 60, // 50:00 now → 46:00 goal
+      startDate: DateTime.now(),
+      planWeeks: 10,
+      vdot: 45,
+      vdotProvisional: false,
+    ),
     _RevealVariant.marathon16 => OnboardingAnswers(
-        goal: 'marathon',
-        raceName: 'Dev Marathon',
-        raceDate: DateTime.now().add(const Duration(days: 16 * 7)),
-        experienceRaw: 'regular',
-        experienceBridged: 'intermediate',
-        raceGoalRaw: 'target_time',
-        targetFinishSec: 210 * 60, // 3:30:00
-        baselineWeeklyKm: 45,
-        runsPerWeek: 5,
-        selectedDays: const [0, 2, 3, 5, 6], // Mon/Wed/Thu/Sat/Sun
-        longRunDayIndex: 6, // Sunday
-        paceDistance: 'marathon',
-        paceDistanceKm: 42.195,
-        currentTimeSec: 225 * 60, // 3:45:00 now → 3:30 goal
-        startDate: DateTime.now(),
-        planWeeks: 16,
-        vdot: 44,
-        vdotProvisional: false,
-      ),
+      goal: 'marathon',
+      raceName: 'Dev Marathon',
+      raceDate: DateTime.now().add(const Duration(days: 16 * 7)),
+      experienceRaw: 'regular',
+      experienceBridged: 'intermediate',
+      raceGoalRaw: 'target_time',
+      targetFinishSec: 210 * 60, // 3:30:00
+      baselineWeeklyKm: 45,
+      runsPerWeek: 5,
+      selectedDays: const [0, 2, 3, 5, 6], // Mon/Wed/Thu/Sat/Sun
+      longRunDayIndex: 6, // Sunday
+      paceDistance: 'marathon',
+      paceDistanceKm: 42.195,
+      currentTimeSec: 225 * 60, // 3:45:00 now → 3:30 goal
+      startDate: DateTime.now(),
+      planWeeks: 16,
+      vdot: 44,
+      vdotProvisional: false,
+    ),
     _RevealVariant.halfMarathon12 => OnboardingAnswers(
-        goal: 'half_marathon',
-        raceName: 'Dev Half',
-        raceDate: DateTime.now().add(const Duration(days: 12 * 7)),
-        experienceRaw: 'regular',
-        experienceBridged: 'intermediate',
-        raceGoalRaw: 'finish',
-        baselineWeeklyKm: 25,
-        runsPerWeek: 4,
-        selectedDays: const [0, 2, 4, 5], // Mon / Wed / Fri / Sat
-        longRunDayIndex: 5, // Saturday
-        paceDistance: 'half',
-        paceDistanceKm: 21.0975,
-        currentTimeSec: 6600, // 1:50:00
-        startDate: DateTime.now(),
-        planWeeks: 12,
-        vdot: 44,
-        vdotProvisional: false,
-      ),
+      goal: 'half_marathon',
+      raceName: 'Dev Half',
+      raceDate: DateTime.now().add(const Duration(days: 12 * 7)),
+      experienceRaw: 'regular',
+      experienceBridged: 'intermediate',
+      raceGoalRaw: 'finish',
+      baselineWeeklyKm: 25,
+      runsPerWeek: 4,
+      selectedDays: const [0, 2, 4, 5], // Mon / Wed / Fri / Sat
+      longRunDayIndex: 5, // Saturday
+      paceDistance: 'half',
+      paceDistanceKm: 21.0975,
+      currentTimeSec: 6600, // 1:50:00
+      startDate: DateTime.now(),
+      planWeeks: 12,
+      vdot: 44,
+      vdotProvisional: false,
+    ),
   };
 
   late final PlanConfigState _config = switch (widget.variant) {
     _RevealVariant.fiveK12 => PlanConfigState.fromInputs(
-        goalType: PlanGoalType.fiveK,
-        experience: ExperienceLevel.intermediate,
-        vDOT: 47,
-        runsPerWeek: 5,
-        longRunDay: 6, // Saturday (1 = Mon … 7 = Sun)
-        availableDays: const {1, 2, 4, 5, 6},
-        durationWeeks: 12,
-        currentWeeklyKm: 24,
-      ),
+      goalType: PlanGoalType.fiveK,
+      experience: ExperienceLevel.intermediate,
+      vDOT: 47,
+      runsPerWeek: 5,
+      longRunDay: 6, // Saturday (1 = Mon … 7 = Sun)
+      availableDays: const {1, 2, 4, 5, 6},
+      durationWeeks: 12,
+      currentWeeklyKm: 24,
+    ),
     _RevealVariant.fiveK8 => PlanConfigState.fromInputs(
-        goalType: PlanGoalType.fiveK,
-        experience: ExperienceLevel.intermediate,
-        vDOT: 46,
-        runsPerWeek: 5,
-        longRunDay: 6, // Saturday (1 = Mon … 7 = Sun)
-        availableDays: const {1, 2, 4, 5, 6},
-        durationWeeks: 8,
-        currentWeeklyKm: 22,
-      ),
+      goalType: PlanGoalType.fiveK,
+      experience: ExperienceLevel.intermediate,
+      vDOT: 46,
+      runsPerWeek: 5,
+      longRunDay: 6, // Saturday (1 = Mon … 7 = Sun)
+      availableDays: const {1, 2, 4, 5, 6},
+      durationWeeks: 8,
+      currentWeeklyKm: 22,
+    ),
     _RevealVariant.tenK10 => PlanConfigState.fromInputs(
-        goalType: PlanGoalType.tenK,
-        experience: ExperienceLevel.intermediate,
-        vDOT: 45,
-        runsPerWeek: 5,
-        longRunDay: 7, // Sunday
-        availableDays: const {1, 3, 4, 6, 7},
-        durationWeeks: 10,
-        currentWeeklyKm: 28,
-      ),
+      goalType: PlanGoalType.tenK,
+      experience: ExperienceLevel.intermediate,
+      vDOT: 45,
+      runsPerWeek: 5,
+      longRunDay: 7, // Sunday
+      availableDays: const {1, 3, 4, 6, 7},
+      durationWeeks: 10,
+      currentWeeklyKm: 28,
+    ),
     _RevealVariant.marathon16 => PlanConfigState.fromInputs(
-        goalType: PlanGoalType.marathon,
-        experience: ExperienceLevel.intermediate,
-        vDOT: 44,
-        runsPerWeek: 5,
-        longRunDay: 7, // Sunday
-        availableDays: const {1, 3, 4, 6, 7},
-        durationWeeks: 16,
-        currentWeeklyKm: 45,
-      ),
+      goalType: PlanGoalType.marathon,
+      experience: ExperienceLevel.intermediate,
+      vDOT: 44,
+      runsPerWeek: 5,
+      longRunDay: 7, // Sunday
+      availableDays: const {1, 3, 4, 6, 7},
+      durationWeeks: 16,
+      currentWeeklyKm: 45,
+    ),
     _RevealVariant.halfMarathon12 => PlanConfigState.fromInputs(
-        goalType: PlanGoalType.half,
-        experience: ExperienceLevel.intermediate,
-        vDOT: 44,
-        runsPerWeek: 4,
-        longRunDay: 6, // Saturday (1 = Mon … 7 = Sun)
-        availableDays: const {1, 3, 5, 6},
-        durationWeeks: 12,
-        currentWeeklyKm: 25,
-      ),
+      goalType: PlanGoalType.half,
+      experience: ExperienceLevel.intermediate,
+      vDOT: 44,
+      runsPerWeek: 4,
+      longRunDay: 6, // Saturday (1 = Mon … 7 = Sun)
+      availableDays: const {1, 3, 5, 6},
+      durationWeeks: 12,
+      currentWeeklyKm: 25,
+    ),
   };
 
   late final PlanProjection? _projection = _safeBuild();
@@ -523,11 +544,13 @@ class _PlanRevealStageState extends State<_PlanRevealStage> {
           answers: _answers,
           projection: _projection,
           initialConfig: _config,
-          onEdit: (t) => ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('onEdit: ${t.name}')),
-          ),
+          onEdit: (t) => ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('onEdit: ${t.name}'))),
           onGenerate: () => ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('onGenerate — would materialise here')),
+            const SnackBar(
+              content: Text('onGenerate — would materialise here'),
+            ),
           ),
           onConfigChanged: (c) => debugPrint('[DevLauncher] tuned: $c'),
         ),
@@ -547,10 +570,7 @@ class _ComponentStage extends StatelessWidget {
     return Scaffold(
       backgroundColor: c.background,
       body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: child,
-        ),
+        child: Padding(padding: const EdgeInsets.all(24), child: child),
       ),
     );
   }

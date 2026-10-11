@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:run_app/models/feed_run.dart';
 import 'package:run_app/screens/feed_screen.dart';
@@ -58,8 +59,15 @@ Widget _cardHost(
   AppColors colors = AppColors.dark,
   Brightness brightness = Brightness.dark,
   VoidCallback? onTapAthlete,
+  double textScale = 1.0,
 }) => MaterialApp(
   theme: ThemeData(brightness: brightness, extensions: [colors]),
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(
+      context,
+    ).copyWith(textScaler: TextScaler.linear(textScale)),
+    child: child!,
+  ),
   home: Scaffold(
     body: SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -68,8 +76,61 @@ Widget _cardHost(
   ),
 );
 
+/// The 28px distance is laid out at its natural width (no FittedBox scaling)
+/// with the device text scale applied.
+void _expectDistanceUnshrunk(WidgetTester t, String value, double scale) {
+  final text = find.descendant(
+    of: find.byKey(const Key('feed-stat-distance')),
+    matching: find.text(value),
+  );
+  expect(t.widget<Text>(text).style!.fontSize, 28);
+  expect(
+    find.ancestor(of: text, matching: find.byType(FittedBox)),
+    findsNothing,
+  );
+  final p = t.renderObject<RenderParagraph>(text);
+  expect(p.textScaler, TextScaler.linear(scale));
+  final natural = p.getMaxIntrinsicWidth(double.infinity);
+  if (natural <= p.constraints.maxWidth) {
+    // Fits: drawn at its full natural width on one line.
+    expect(p.size.width, closeTo(natural, 0.5));
+  } else {
+    // Wider than the whole card (only with the test font at 2x on 320dp):
+    // still full size, wrapped onto a second line rather than scaled down.
+    expect(p.size.height, greaterThan(28 * scale * 1.5));
+  }
+}
+
 void main() {
   tearDown(() => UnitUtils.useMilesNotifier.value = false);
+
+  group('distance hierarchy', () {
+    // The test font draws every glyph a full em wide (far wider than
+    // Roboto), so the inline case is exercised at a width where it fits.
+    testWidgets('wide row, normal text: distance sits inline, content-sized', (
+      t,
+    ) async {
+      await _size(t, 560);
+      await t.pumpWidget(_cardHost(_run()));
+      expect(find.byKey(const Key('feed-stats-inline')), findsOneWidget);
+      final d = t.getRect(find.byKey(const Key('feed-stat-distance')));
+      final pace = t.getRect(find.byKey(const Key('feed-stat-pace')));
+      expect(pace.left, greaterThan(d.left));
+      expect((pace.bottom - d.bottom).abs(), lessThan(1)); // baseline row
+      _expectDistanceUnshrunk(t, '10.2', 1.0);
+    });
+
+    for (final (width, scale) in [(320.0, 1.0), (375.0, 1.3), (375.0, 2.0)]) {
+      testWidgets('${width.toInt()}dp, text ${scale}x: distance moves to its '
+          'own row instead of shrinking', (t) async {
+        await _size(t, width, 1400);
+        await t.pumpWidget(_cardHost(_run(), textScale: scale));
+        expect(t.takeException(), isNull);
+        expect(find.byKey(const Key('feed-stats-stacked')), findsOneWidget);
+        _expectDistanceUnshrunk(t, '10.2', scale);
+      });
+    }
+  });
 
   group('card content', () {
     testWidgets('distance is the 28px hero with one decimal; others carry '
@@ -275,13 +336,20 @@ void main() {
         ('dark', AppColors.dark, Brightness.dark),
         ('light', AppColors.light, Brightness.light),
       ]) {
-        for (final miles in [false, true]) {
-          testWidgets('${width.toInt()}dp $name ${miles ? 'mi' : 'km'}: '
-              'no overflow with long names, titles and places', (t) async {
-            await _size(t, width);
+        for (final (miles, scale) in [
+          (false, 1.0),
+          (true, 1.0),
+          (false, 1.3),
+          (false, 2.0),
+        ]) {
+          testWidgets('${width.toInt()}dp $name ${miles ? 'mi' : 'km'} '
+              'text ${scale}x: no overflow with long names, titles and '
+              'places; distance never shrinks', (t) async {
+            await _size(t, width, 1400);
             UnitUtils.useMilesNotifier.value = miles;
             await t.pumpWidget(
               _cardHost(
+                textScale: scale,
                 FeedRun(
                   runId: 9,
                   athleteId: 'a9',
@@ -309,12 +377,12 @@ void main() {
               ),
             );
             expect(t.takeException(), isNull);
-            if (width == 320) {
-              // Distance gets its own row above the other three stats.
-              final d = t.getRect(find.byKey(const Key('feed-stat-distance')));
-              final pace = t.getRect(find.byKey(const Key('feed-stat-pace')));
-              expect(pace.top, greaterThan(d.bottom));
-            }
+            // These extreme stats never fit beside distance: it gets its
+            // own row above the other three.
+            final d = t.getRect(find.byKey(const Key('feed-stat-distance')));
+            final pace = t.getRect(find.byKey(const Key('feed-stat-pace')));
+            expect(pace.top, greaterThan(d.bottom));
+            _expectDistanceUnshrunk(t, miles ? '88.5' : '142.4', scale);
           });
         }
       }
@@ -384,10 +452,18 @@ void main() {
       expect(calls, [null]);
       expect(find.byKey(const Key('feed-end')), findsNothing);
 
+      // Scroll to the bottom until the next page is requested, let it land,
+      // then scroll on to the end-of-feed note.
+      final list = find.byType(Scrollable).first;
+      for (var i = 0; i < 200 && calls.length < 2; i++) {
+        await t.drag(list, const Offset(0, -600));
+        await t.pump();
+      }
+      await t.pumpAndSettle();
       await t.scrollUntilVisible(
         find.byKey(const Key('feed-end')),
         600,
-        maxScrolls: 200,
+        maxScrolls: 50,
       );
       await t.pumpAndSettle();
       expect(calls, hasLength(2));
