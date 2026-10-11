@@ -125,8 +125,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .unit { font-size: .5em; font-weight: 500; color: var(--text-tertiary); letter-spacing: 0; margin-left: 4px; }
 
 /* ① THIS WEEK — the hero */
-.week .nav { display: flex; align-items: center; margin-right: -12px; }
-.week .nav .icon-btn { width: 40px; height: 40px; color: var(--text-tertiary); }
+.week .nav { display: flex; align-items: center; margin: -10px -14px -10px 0; }
+.week .nav .icon-btn { width: 48px; height: 48px; color: var(--text-tertiary); }
 .week .nav .icon-btn:disabled { color: var(--text-faint); cursor: default; }
 .week .range { font-size: 13px; font-weight: 500; color: var(--text-secondary); min-width: 92px; text-align: center; }
 .week .back-now { font-size: 11px; font-weight: 600; color: var(--text-primary); border: 1px solid var(--border); border-radius: 999px; padding: 3px 9px; margin-top: 10px; display: inline-block; }
@@ -155,6 +155,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .rangeseg button { min-width: 36px; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--text-tertiary); }
 .rangeseg button.on { background: rgb(var(--chart-accent-rgb) / .08); box-shadow: inset 0 0 0 1px var(--chart-accent); color: var(--text-primary); font-weight: 700; }
 .metric-btn { display: inline-flex; align-items: center; gap: 4px; margin-top: 14px; height: 32px; padding: 0 10px 0 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.rangeseg button, .metric-btn, .link, .chip { position: relative; }
+.rangeseg button::after, .metric-btn::after, .chip::after { content: ""; position: absolute; inset: -8px -2px; }
+.link::after { content: ""; position: absolute; inset: -6px -4px; }
 .metric-btn svg { width: 16px; height: 16px; color: var(--text-tertiary); }
 .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 10px -20px 0; padding: 0 20px; }
 .chips::-webkit-scrollbar { display: none; }
@@ -191,10 +194,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .perf-table .th { font-size: 10px; font-weight: 600; letter-spacing: .8px; text-transform: uppercase; color: var(--text-tertiary); padding-bottom: 6px; display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
 .perf-table .th:first-child { justify-content: flex-start; }
 .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-.sw.pred { border: 1.5px dashed var(--text-secondary); }
+.sw.pred { border: 1.5px dashed var(--text-tertiary); }
 .sw.meas { background: var(--text-secondary); }
 .perf-table .dist { font-size: 13px; color: var(--text-secondary); padding: 6px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pred-v { justify-self: end; font-size: 16px; font-weight: 800; padding: 4px 8px; border: 1.5px dashed var(--border); border-radius: 6px; white-space: nowrap; }
+.pred-v { justify-self: end; font-size: 16px; font-weight: 800; padding: 4px 8px; border: 1.5px dashed var(--text-tertiary); border-radius: 6px; white-space: nowrap; }
 .pred-v .approx { color: var(--text-tertiary); font-weight: 500; margin-right: 2px; }
 .meas-v { justify-self: end; font-size: 13px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; min-width: 58px; text-align: right; }
 .meas-v.none { color: var(--text-faint); }
@@ -312,7 +315,7 @@ body.solo .scroll { position: relative; overflow: visible; }
         <li><b>Feedback & support is a quiet text link</b> at the end of the tab rather than a full card.</li>
         <li><b>Consistent cards:</b> 10px radius, 20px padding, 1px <code>border</code>, no shadows; section gap 12px, screen gutter 16px; links use <code>textSecondary</code>; selected states use <code>chartAccent</code> + 8% tint.</li>
         <li><b>No new colours.</b> Every value is an existing AppColors token (dark and light); the medal colours are the existing AchievementTile hues.</li>
-        <li><b>320dp:</b> type never scales below 11px, chips scroll or wrap, and the hero steps down to 52px. Every tap target is 40px or larger.</li>
+        <li><b>320dp:</b> text never scales below 11px (chart axis labels stay at the app's existing 10px), chips scroll or wrap, and the hero steps down to 52px. Week arrows are 48dp; smaller controls (range, metric, chips, links) get an invisible hit area of about 44dp.</li>
       </ol>
     </aside>
   </section>
@@ -372,7 +375,7 @@ function makeBuckets(range) {
 }
 function bucket(start, dist, r, monthly) {
   const runs = dist === 0 ? 0 : Math.max(1, Math.round(dist / (monthly ? 7.6 : 7.4)));
-  const pace = dist === 0 ? null : 342 - (start - new Date(2025, 0, 1)) / 864e5 * 0.06 + (r() - 0.5) * 9;
+  const pace = dist === 0 ? null : 336 - (start - new Date(2025, 0, 1)) / 864e5 * 0.012 + (r() - 0.5) * 8;
   const hasHr = dist > 0 && r() > 0.12;
   return {
     start, monthly, runs,
@@ -814,7 +817,7 @@ class StatsScreen {
     vals.forEach((v, i) => { const x = i * slot + slot / 2;
       if (v != null) svg += `<circle cx="${x}" cy="${Y(v)}" r="3.5" fill="${col}"/>`;
       svg += t(x, H - 15, rows[i][0], 'middle', v == null ? C('--text-faint') : C('--text-tertiary'));
-      svg += t(x, H - 3, `${rows[i][1]} runs`, 'middle', C('--text-faint'), 9); });
+      svg += t(x, H - 3, `n=${rows[i][1]}`, 'middle', C('--text-tertiary'), 10); });
     const f = v => hr ? `${Math.round(v)}` : clock(v);
     svg += t(W, Y(hr ? hi : lo) + 3, f(hr ? hi : lo), 'end') + t(W, Y(hr ? lo : hi) + 3, f(hr ? lo : hi), 'end');
     host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weather chart">${svg}</svg>`;
