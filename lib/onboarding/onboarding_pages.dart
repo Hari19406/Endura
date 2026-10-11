@@ -5004,44 +5004,6 @@ class OPageRunsPerWeek extends StatelessWidget {
                         height: 1.45,
                       ),
                     ),
-                    if (!isRecommended) ...[
-                      const SizedBox(height: 14),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          onChanged(rec);
-                        },
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.star_rounded,
-                              size: 14,
-                              color: EC.teal,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'We recommend $rec days',
-                                style: const TextStyle(
-                                  color: EC.teal,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              'Use $rec',
-                              style: const TextStyle(
-                                color: EC.teal,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
