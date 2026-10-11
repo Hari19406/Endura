@@ -268,6 +268,14 @@ class _TrendsCardState extends State<TrendsCard> {
       context: context,
       backgroundColor: c.surface,
       showDragHandle: true,
+      // Size to the content (not the default 9/16-of-screen cap), keep it
+      // clear of the status bar / notch, and never taller than 85% of the
+      // screen — the list scrolls inside that on short phones.
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
       builder: (sheetContext) {
         Widget group(String title, List<TrendMetric> metrics) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -314,25 +322,29 @@ class _TrendsCardState extends State<TrendsCard> {
           ],
         );
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Text(
-                  'Show trend for',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: c.textPrimary,
+          top: false,
+          child: SingleChildScrollView(
+            key: const Key('trends-metric-sheet'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Text(
+                    'Show trend for',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: c.textPrimary,
+                    ),
                   ),
                 ),
-              ),
-              group('Volume', _volumeMetrics),
-              group('Performance', _performanceMetrics),
-              const SizedBox(height: 12),
-            ],
+                group('Volume', _volumeMetrics),
+                group('Performance', _performanceMetrics),
+                const SizedBox(height: 12),
+              ],
+            ),
           ),
         );
       },
