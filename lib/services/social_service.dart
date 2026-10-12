@@ -1,8 +1,9 @@
 // lib/services/social_service.dart
 //
-// Athlete discovery + the follow graph. Backed by the `profiles` and `follows`
-// tables (see supabase/migrations/2026090600000{0,1}_*). All reads rely on the
-// public-read RLS policies, so they work for any signed-in user.
+// Athlete discovery + the follow graph. Backed by the `follows` table and the
+// `public_profiles` view (see supabase/migrations/20261012120000_*). The base
+// `profiles` table is owner-only; other athletes are always read through the
+// view, which exposes only the public column allowlist below.
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -11,6 +12,14 @@ import '../models/activity_comment.dart';
 import '../models/athlete_profile.dart';
 import '../models/feed_run.dart';
 import 'analytics_service.dart';
+
+/// Every column of the `public_profiles` view — the only profile fields readable
+/// for other athletes. Keep in sync with the view and [AthleteProfile.fromMap].
+const kPublicProfileColumns =
+    'id, display_name, avatar_url, bio, city, country, is_public, is_pro, '
+    'total_distance_meters, total_runs, total_moving_seconds, '
+    'total_elevation_meters, best_5k_seconds, best_10k_seconds, '
+    'best_half_marathon_seconds';
 
 /// The raw `follows`-table primitives, behind an interface so the follow-graph
 /// logic in [SocialService] can be unit-tested with an in-memory fake.
@@ -90,7 +99,7 @@ abstract class FeedStore {
     required int limit,
   });
 
-  /// `profiles` rows for [ids], keyed by `id`.
+  /// `public_profiles` rows for [ids], keyed by `id`.
   Future<Map<String, Map<String, dynamic>>> profilesByIds(List<String> ids);
 
   /// Comment count per run id in [runIds] (missing key ⇒ 0).
@@ -138,7 +147,7 @@ class SupabaseFeedStore implements FeedStore {
   ) async {
     if (ids.isEmpty) return {};
     final rows = await _c
-        .from('profiles')
+        .from('public_profiles')
         .select('id, display_name, avatar_url, city, country, is_pro')
         .inFilter('id', ids);
     return {
@@ -245,8 +254,8 @@ class SocialService {
       // are none. Exclude yourself server-side so a full page of *other*
       // athletes comes back even when you'd have matched.
       var filter = _client
-          .from('profiles')
-          .select()
+          .from('public_profiles')
+          .select(kPublicProfileColumns)
           .eq('is_public', true)
           .ilike('display_name', '%$safe%');
       if (me != null) filter = filter.neq('id', me);
@@ -267,8 +276,8 @@ class SocialService {
     try {
       final me = _uid;
       var filter = _client
-          .from('profiles')
-          .select()
+          .from('public_profiles')
+          .select(kPublicProfileColumns)
           .eq('is_public', true)
           .not('display_name', 'is', null);
       if (me != null) filter = filter.neq('id', me);
@@ -289,8 +298,8 @@ class SocialService {
   Future<AthleteProfile?> getAthlete(String userId) async {
     try {
       final row = await _client
-          .from('profiles')
-          .select()
+          .from('public_profiles')
+          .select(kPublicProfileColumns)
           .eq('id', userId)
           .maybeSingle();
       return row == null ? null : AthleteProfile.fromMap(row);
@@ -431,8 +440,8 @@ class SocialService {
           .toList();
       if (ids.isEmpty) return [];
       final rows = await _client
-          .from('profiles')
-          .select()
+          .from('public_profiles')
+          .select(kPublicProfileColumns)
           .inFilter('id', ids);
       return (rows as List)
           .map((r) => AthleteProfile.fromMap(r as Map<String, dynamic>))
