@@ -650,7 +650,13 @@ class _HomeScreenState extends State<HomeScreen>
   CoachMessage? _coachMessage;
   WorkoutDisplayModel? _workoutModel;
   bool _isLoading = true;
-  bool _isFetching = false;
+  /// Serialises loads: never two at once, and a refresh requested mid-load
+  /// (e.g. a run completing) runs once more afterwards instead of being lost.
+  late final SerialRefresh _refresh = SerialRefresh(_loadDataOnce);
+
+  /// Sticky until the next load consumes it, so a forced cloud restore that
+  /// arrives mid-load is honoured by the follow-up.
+  bool _forceCloudRestorePending = false;
   String _distanceUnit = 'km';
   List<RunHistory> _runHistory = [];
   bool _isLoaded = false;
@@ -750,7 +756,9 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_isLoaded || _isLoading) {
+    // A dependency change during an in-flight load needs no extra load —
+    // that load already reads fresh state.
+    if ((!_isLoaded || _isLoading) && !_refresh.isRunning) {
       loadData();
       _isLoaded = true;
     }
@@ -813,19 +821,16 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   @override
-  Future<void> loadData({bool forceCloudRestore = false}) async {
+  Future<void> loadData({bool forceCloudRestore = false}) {
+    if (forceCloudRestore) _forceCloudRestorePending = true;
+    return _refresh.request();
+  }
+
+  Future<void> _loadDataOnce() async {
     debugPrint('HomeScreen loadData() started');
-    if (_isFetching) {
-      Future.delayed(const Duration(milliseconds: 500), () {
-        if (mounted && !_isFetching) loadData();
-      });
-      return;
-    }
-    _isFetching = true;
-    if (!mounted) {
-      _isFetching = false;
-      return;
-    }
+    if (!mounted) return;
+    final forceCloudRestore = _forceCloudRestorePending;
+    _forceCloudRestorePending = false;
     setState(() => _isLoading = true);
 
     try {
@@ -905,7 +910,6 @@ class _HomeScreenState extends State<HomeScreen>
             _showPlanComplete = true;
             _isLoading = false;
           });
-          _isFetching = false;
           return;
         }
       }
@@ -1097,7 +1101,6 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (e) {
       debugPrint('Error loading data: $e');
     } finally {
-      _isFetching = false;
       if (mounted) setState(() => _isLoading = false);
     }
 
@@ -1733,6 +1736,13 @@ class _HomeScreenState extends State<HomeScreen>
                                             onGoToRun: () =>
                                                 widget.onNavigateToRun?.call(),
                                             scheduledContext: _scheduledContext,
+                                            // Link Activity / Skip changed the
+                                            // plan — refresh THIS WEEK and
+                                            // Coaching Insights (same as the
+                                            // day-tap path).
+                                            onPlanChanged: () {
+                                              if (mounted) loadData();
+                                            },
                                           ),
                                         ),
                                       ),
