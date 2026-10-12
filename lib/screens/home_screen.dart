@@ -13,6 +13,7 @@ import '../services/workout_compliance_matcher.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/build_plan_hero_card.dart';
 import '../widgets/plan_adaptation_card.dart';
+import '../widgets/coaching_insight_card.dart';
 import '../widgets/previous_plans_section.dart';
 import '../widgets/unlock_training_bottom_sheet.dart';
 import '../models/scheduled_workout_context.dart';
@@ -698,6 +699,10 @@ class _HomeScreenState extends State<HomeScreen>
   /// dismissed. Null when there is nothing to review.
   AdaptationPrompt? _adaptationPrompt;
 
+  /// The plan as loaded for this refresh, handed to the read-only Coaching
+  /// Insights card. Never written from here.
+  MaterializedPlan? _insightsPlan;
+
   /// The `rangeKey` the athlete last accepted or dismissed — persisted so the
   /// same gap never re-prompts (a longer gap gets a new key and still can).
   String? _adaptationHandledKey;
@@ -1056,6 +1061,7 @@ class _HomeScreenState extends State<HomeScreen>
       try {
         _adaptationHandledKey = prefs.getString(_adaptationHandledKeyPref);
         final materialized = await PlanStore.instance.load();
+        _insightsPlan = materialized;
         if (materialized != null && !_showPlanComplete) {
           final now = DateTime.now();
           final weeksToRace = _raceDate != null
@@ -1780,6 +1786,16 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 const SizedBox(height: 10),
                 _buildBottomCarousel(),
+                // ── Coaching Insights V1 (read-only) ─────────────────────
+                if (!_showPlanComplete && _insightsPlan != null) ...[
+                  const SizedBox(height: 20),
+                  _buildSectionLabel('COACH INSIGHT'),
+                  const SizedBox(height: 10),
+                  CoachingInsightCard(
+                    plan: _insightsPlan!,
+                    useMiles: _distanceUnit == 'miles',
+                  ),
+                ],
               ],
             ],
           ),
@@ -2019,6 +2035,7 @@ class _HomeScreenState extends State<HomeScreen>
         _coachMessage = null;
         _scheduledContext = null;
         _thisWeekMaterialized = null;
+        _insightsPlan = null;
         _thisWeekPlanId = null;
         _thisWeekPlanBuiltAt = null;
         _thisWeekPlanStartDate = null;
