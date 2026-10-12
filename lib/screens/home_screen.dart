@@ -13,6 +13,7 @@ import '../services/workout_compliance_matcher.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/build_plan_hero_card.dart';
 import '../widgets/plan_adaptation_card.dart';
+import '../widgets/coaching_insight_card.dart';
 import '../widgets/previous_plans_section.dart';
 import '../widgets/unlock_training_bottom_sheet.dart';
 import '../models/scheduled_workout_context.dart';
@@ -649,9 +650,15 @@ class _HomeScreenState extends State<HomeScreen>
   CoachMessage? _coachMessage;
   WorkoutDisplayModel? _workoutModel;
   bool _isLoading = true;
-  bool _isFetching = false;
+  /// Serialises loads: never two at once, and a refresh requested mid-load
+  /// (e.g. a run completing) runs once more afterwards instead of being lost.
+  late final SerialRefresh _refresh = SerialRefresh(_loadDataOnce);
 
-  /// Set once the first loadData() finishes. After that, reloads (pull to
+  /// Sticky until the next load consumes it, so a forced cloud restore that
+  /// arrives mid-load is honoured by the follow-up.
+  bool _forceCloudRestorePending = false;
+
+  /// Set once the first load finishes. After that, reloads (pull to
   /// refresh, plan changes) keep the dashboard on screen — the full-screen
   /// spinner is for the initial load only.
   bool _hasLoadedOnce = false;
@@ -702,6 +709,10 @@ class _HomeScreenState extends State<HomeScreen>
   /// A missed-block recalibration the athlete has not yet accepted or
   /// dismissed. Null when there is nothing to review.
   AdaptationPrompt? _adaptationPrompt;
+
+  /// The plan as loaded for this refresh, handed to the read-only Coaching
+  /// Insights card. Never written from here.
+  MaterializedPlan? _insightsPlan;
 
   /// The `rangeKey` the athlete last accepted or dismissed — persisted so the
   /// same gap never re-prompts (a longer gap gets a new key and still can).
@@ -756,7 +767,9 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_isLoaded || _isLoading) {
+    // A dependency change during an in-flight load needs no extra load —
+    // that load already reads fresh state.
+    if ((!_isLoaded || _isLoading) && !_refresh.isRunning) {
       loadData();
       _isLoaded = true;
     }
@@ -807,19 +820,16 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   @override
-  Future<void> loadData({bool forceCloudRestore = false}) async {
+  Future<void> loadData({bool forceCloudRestore = false}) {
+    if (forceCloudRestore) _forceCloudRestorePending = true;
+    return _refresh.request();
+  }
+
+  Future<void> _loadDataOnce() async {
     debugPrint('HomeScreen loadData() started');
-    if (_isFetching) {
-      Future.delayed(const Duration(milliseconds: 500), () {
-        if (mounted && !_isFetching) loadData();
-      });
-      return;
-    }
-    _isFetching = true;
-    if (!mounted) {
-      _isFetching = false;
-      return;
-    }
+    if (!mounted) return;
+    final forceCloudRestore = _forceCloudRestorePending;
+    _forceCloudRestorePending = false;
     if (!_hasLoadedOnce) setState(() => _isLoading = true);
 
     try {
@@ -899,7 +909,6 @@ class _HomeScreenState extends State<HomeScreen>
             _showPlanComplete = true;
             _isLoading = false;
           });
-          _isFetching = false;
           return;
         }
       }
@@ -1055,6 +1064,7 @@ class _HomeScreenState extends State<HomeScreen>
       try {
         _adaptationHandledKey = prefs.getString(_adaptationHandledKeyPref);
         final materialized = await PlanStore.instance.load();
+        _insightsPlan = materialized;
         if (materialized != null && !_showPlanComplete) {
           final now = DateTime.now();
           final weeksToRace = _raceDate != null
@@ -1090,7 +1100,6 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (e) {
       debugPrint('Error loading data: $e');
     } finally {
-      _isFetching = false;
       _hasLoadedOnce = true;
       if (mounted) setState(() => _isLoading = false);
     }
@@ -1728,6 +1737,13 @@ class _HomeScreenState extends State<HomeScreen>
                                             onGoToRun: () =>
                                                 widget.onNavigateToRun?.call(),
                                             scheduledContext: _scheduledContext,
+                                            // Link Activity / Skip changed the
+                                            // plan — refresh THIS WEEK and
+                                            // Coaching Insights (same as the
+                                            // day-tap path).
+                                            onPlanChanged: () {
+                                              if (mounted) loadData();
+                                            },
                                           ),
                                         ),
                                       ),
@@ -1781,6 +1797,16 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 const SizedBox(height: 10),
                 _buildBottomCarousel(),
+                // ── Coaching Insights V1 (read-only) ─────────────────────
+                if (!_showPlanComplete && _insightsPlan != null) ...[
+                  const SizedBox(height: 20),
+                  _buildSectionLabel('COACH INSIGHT'),
+                  const SizedBox(height: 10),
+                  CoachingInsightCard(
+                    plan: _insightsPlan!,
+                    useMiles: _distanceUnit == 'miles',
+                  ),
+                ],
               ],
             ],
           ),
@@ -2020,6 +2046,7 @@ class _HomeScreenState extends State<HomeScreen>
         _coachMessage = null;
         _scheduledContext = null;
         _thisWeekMaterialized = null;
+        _insightsPlan = null;
         _thisWeekPlanId = null;
         _thisWeekPlanBuiltAt = null;
         _thisWeekPlanStartDate = null;
