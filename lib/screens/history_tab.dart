@@ -150,7 +150,7 @@ class _HistoryTabState extends State<HistoryTab> {
             pinned: true,
             delegate: _PinnedHeaderDelegate(
               height: 60,
-              color: c.background,
+              scrolledUnderColor: c.background,
               child: _buildFilterRow(),
             ),
           ),
@@ -830,16 +830,18 @@ class _HistoryTabState extends State<HistoryTab> {
   String _monthAbbr(int month) => _months[month - 1].substring(0, 3);
 }
 
-/// Fixed-height pinned sliver header painted on an opaque background so list
-/// content never bleeds through while it is stuck to the top.
+/// Fixed-height pinned sliver header. Transparent at rest so the ambient
+/// glow shows behind the filter chips (like the screen headers); once it is
+/// stuck to the top with list content scrolling underneath it turns
+/// [scrolledUnderColor] so that content never bleeds through the chips.
 class _PinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
   final double height;
-  final Color color;
+  final Color scrolledUnderColor;
   final Widget child;
 
   const _PinnedHeaderDelegate({
     required this.height,
-    required this.color,
+    required this.scrolledUnderColor,
     required this.child,
   });
 
@@ -849,14 +851,30 @@ class _PinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
   @override
   double get maxExtent => height;
 
+  /// Pinned at the top with content passing beneath it. For a fixed-height
+  /// pinned header [shrinkOffset] is how far it has scrolled past its
+  /// resting place (0 while the list is at rest).
+  static bool isScrolledUnder(double shrinkOffset, bool overlapsContent) =>
+      shrinkOffset > 0 || overlapsContent;
+
   @override
   Widget build(
     BuildContext context,
     double shrinkOffset,
     bool overlapsContent,
-  ) => Container(color: color, height: height, child: child);
+  ) => AnimatedContainer(
+    key: const Key('history-filter-header'),
+    duration: const Duration(milliseconds: 200),
+    color: isScrolledUnder(shrinkOffset, overlapsContent)
+        ? scrolledUnderColor
+        : scrolledUnderColor.withValues(alpha: 0),
+    height: height,
+    child: child,
+  );
 
   @override
   bool shouldRebuild(_PinnedHeaderDelegate old) =>
-      old.height != height || old.color != color || old.child != child;
+      old.height != height ||
+      old.scrolledUnderColor != scrolledUnderColor ||
+      old.child != child;
 }

@@ -202,11 +202,69 @@ class SupabaseFeedStore implements FeedStore {
   }
 }
 
+/// The follower / following list reads, behind an interface so
+/// [SocialService.followers] / [SocialService.following] can be unit-tested
+/// with an in-memory fake.
+abstract class PeopleStore {
+  /// Ids at the other end of [userId]'s follow edges: who follows them when
+  /// [followers] is true, otherwise whom they follow. At most [limit].
+  Future<List<String>> relatedIds(
+    String userId, {
+    required bool followers,
+    required int limit,
+  });
+
+  /// `public_profiles` rows for [ids] — never the owner-only base table.
+  Future<List<Map<String, dynamic>>> publicProfiles(List<String> ids);
+}
+
+class SupabasePeopleStore implements PeopleStore {
+  SupabaseClient get _c => Supabase.instance.client;
+
+  @override
+  Future<List<String>> relatedIds(
+    String userId, {
+    required bool followers,
+    required int limit,
+  }) async {
+    final column = followers ? 'follower_id' : 'following_id';
+    final matchColumn = followers ? 'following_id' : 'follower_id';
+    final edges = await _c
+        .from('follows')
+        .select(column)
+        .eq(matchColumn, userId)
+        .limit(limit);
+    return (edges as List)
+        .map((e) => (e as Map<String, dynamic>)[column] as String)
+        .toList();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> publicProfiles(List<String> ids) async {
+    if (ids.isEmpty) return [];
+    final rows = await _c
+        .from('public_profiles')
+        .select(kPublicProfileColumns)
+        .inFilter('id', ids);
+    return (rows as List).cast<Map<String, dynamic>>();
+  }
+}
+
+/// A follower / following list failed to load (network, PostgREST, RLS…).
+/// Distinct from an empty list, which means the athlete genuinely has none.
+class SocialLoadException implements Exception {
+  final Object cause;
+  const SocialLoadException(this.cause);
+  @override
+  String toString() => 'SocialLoadException: $cause';
+}
+
 class SocialService {
   static final SocialService instance = SocialService._();
   SocialService._()
     : _store = SupabaseFollowStore(),
       _feedStore = SupabaseFeedStore(),
+      _peopleStore = SupabasePeopleStore(),
       _uidOverride = null;
 
   /// Test seam: inject a fake [FollowStore] / [FeedStore] and a fixed
@@ -217,12 +275,15 @@ class SocialService {
     required FollowStore store,
     required String uid,
     FeedStore? feedStore,
+    PeopleStore? peopleStore,
   }) : _store = store,
        _feedStore = feedStore ?? SupabaseFeedStore(),
+       _peopleStore = peopleStore ?? SupabasePeopleStore(),
        _uidOverride = uid;
 
   final FollowStore _store;
   final FeedStore _feedStore;
+  final PeopleStore _peopleStore;
   final String? _uidOverride;
 
   SupabaseClient get _client => Supabase.instance.client;
@@ -405,50 +466,38 @@ class SocialService {
     }
   }
 
-  /// Athletes who follow [userId].
+  /// Athletes who follow [userId]. Throws [SocialLoadException] on failure so
+  /// callers can tell an error from a genuinely empty list.
   Future<List<AthleteProfile>> followers(String userId, {int limit = 100}) =>
-      _peopleVia(
-        column: 'follower_id',
-        matchColumn: 'following_id',
-        userId: userId,
-        limit: limit,
-      );
+      _peopleVia(userId: userId, followers: true, limit: limit);
 
-  /// Athletes [userId] follows.
+  /// Athletes [userId] follows. Throws [SocialLoadException] on failure.
   Future<List<AthleteProfile>> following(String userId, {int limit = 100}) =>
-      _peopleVia(
-        column: 'following_id',
-        matchColumn: 'follower_id',
-        userId: userId,
-        limit: limit,
-      );
+      _peopleVia(userId: userId, followers: false, limit: limit);
 
   Future<List<AthleteProfile>> _peopleVia({
-    required String column,
-    required String matchColumn,
     required String userId,
+    required bool followers,
     required int limit,
   }) async {
     try {
-      final edges = await _client
-          .from('follows')
-          .select(column)
-          .eq(matchColumn, userId)
-          .limit(limit);
-      final ids = (edges as List)
-          .map((e) => (e as Map<String, dynamic>)[column] as String)
-          .toList();
+      final ids = await _peopleStore.relatedIds(
+        userId,
+        followers: followers,
+        limit: limit,
+      );
       if (ids.isEmpty) return [];
-      final rows = await _client
-          .from('public_profiles')
-          .select(kPublicProfileColumns)
-          .inFilter('id', ids);
-      return (rows as List)
-          .map((r) => AthleteProfile.fromMap(r as Map<String, dynamic>))
+      final me = _uid;
+      final rows = await _peopleStore.publicProfiles(ids);
+      return rows
+          .map(AthleteProfile.fromMap)
+          // Defence in depth: the view already hides private athletes (except
+          // the caller's own row); never list one even if it ever returns it.
+          .where((p) => p.isPublic || p.id == me)
           .toList();
     } catch (e) {
       debugPrint('[SocialService] _peopleVia error: $e');
-      return [];
+      throw SocialLoadException(e);
     }
   }
 
@@ -490,7 +539,15 @@ class SocialService {
       final runIds = visibleRows
           .map((r) => (r['id'] as num).toInt())
           .toList();
-      final profiles = await _feedStore.profilesByIds(authorIds);
+      // Author names/avatars are enrichment only: if the lookup fails, still
+      // show the runs (FeedRun falls back to "Runner" with no avatar).
+      Map<String, Map<String, dynamic>> profiles;
+      try {
+        profiles = await _feedStore.profilesByIds(authorIds);
+      } catch (e) {
+        debugPrint('[SocialService] fetchFriendsFeed profiles error: $e');
+        profiles = const {};
+      }
       final commentCounts = await _feedStore.commentCountsFor(runIds);
       final reactionCounts = await _feedStore.reactionCountsFor(runIds);
       final reactedIds = await _feedStore.reactedRunIdsFor(me, runIds);

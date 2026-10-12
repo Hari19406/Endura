@@ -120,7 +120,9 @@ void main() {
     testWidgets('offers a way out of an empty filtered state', (tester) async {
       await _pump(
         tester,
-        records: [_run(id: 1, km: 10, date: DateTime(2026, 9, 1), type: 'easy')],
+        records: [
+          _run(id: 1, km: 10, date: DateTime(2026, 9, 1), type: 'easy'),
+        ],
       );
 
       await tester.tap(find.text('Intervals'));
@@ -214,6 +216,98 @@ void main() {
       expect(find.text('Your first run will show here'), findsOneWidget);
       expect(find.text('LIFETIME'), findsNothing);
       expect(find.text('Tempo'), findsNothing);
+    });
+  });
+
+  // The pinned filter row used to paint an opaque c.background strip across
+  // the ambient glow. It is now transparent at rest and only turns solid
+  // once runs scroll underneath it (so they never show through the chips).
+  group('filter row background', () {
+    Color headerColor(WidgetTester tester) =>
+        ((tester
+                    .widget<AnimatedContainer>(
+                      find.byKey(const Key('history-filter-header')),
+                    )
+                    .decoration
+                as BoxDecoration?)
+            ?.color) ??
+        Colors.transparent;
+
+    Future<void> pumpPhone(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: Scaffold(
+            backgroundColor: Colors.transparent,
+            body: HistoryTab(
+              records: [
+                for (var i = 0; i < 30; i++)
+                  _run(
+                    id: i + 1,
+                    km: 5 + i % 7,
+                    date: DateTime(2026, 9, 28).subtract(Duration(days: i * 3)),
+                    type: i.isEven ? 'easy' : 'tempo',
+                  ),
+              ],
+              onRefresh: () async {},
+              onOpenRun: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('transparent at rest, so the glow shows behind the chips', (
+      tester,
+    ) async {
+      await pumpPhone(tester);
+      expect(headerColor(tester).a, 0);
+      // Height and chips unchanged.
+      expect(
+        tester.getSize(find.byKey(const Key('history-filter-header'))).height,
+        60,
+      );
+      expect(find.text('All'), findsOneWidget);
+      expect(find.text('Tempo'), findsOneWidget);
+    });
+
+    testWidgets('solid once runs scroll underneath, transparent again at '
+        'rest', (tester) async {
+      await pumpPhone(tester);
+      final background = AppTheme.dark.scaffoldBackgroundColor;
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+      await tester.pumpAndSettle();
+      // Still pinned at the top of the list, now opaque.
+      expect(
+        tester.getTopLeft(find.byKey(const Key('history-filter-header'))).dy,
+        0,
+      );
+      expect(headerColor(tester).a, 1);
+      expect(headerColor(tester).toARGB32(), background.toARGB32());
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 2000));
+      await tester.pumpAndSettle();
+      expect(headerColor(tester).a, 0);
+    });
+
+    testWidgets('chips still filter while pinned and solid', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpPhone(tester);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(headerColor(tester).a, 1);
+      expect(find.bySemanticsLabel(RegExp(r'^Easy Run')), findsWidgets);
+
+      await tester.tap(find.text('Tempo'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp(r'^Easy Run')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp(r'^Tempo run')), findsWidgets);
+      semantics.dispose();
     });
   });
 }

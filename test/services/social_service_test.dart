@@ -143,6 +143,52 @@ class InMemoryFeedStore implements FeedStore {
   }
 }
 
+/// [InMemoryFeedStore] whose author-profile lookup fails, as when the
+/// `public_profiles` view is missing (PostgREST 404).
+class ProfileFailingFeedStore extends InMemoryFeedStore {
+  @override
+  Future<Map<String, Map<String, dynamic>>> profilesByIds(
+    List<String> ids,
+  ) async => throw Exception('PGRST205: relation public_profiles not found');
+}
+
+/// In-memory [PeopleStore]: follow edges + profile rows, with the
+/// `public_profiles` view's row rule (public, or the caller's own row) applied
+/// server-side like the real view. Set [fail] to simulate a request failure.
+class InMemoryPeopleStore implements PeopleStore {
+  InMemoryPeopleStore(this.caller);
+  final String caller;
+  final Set<FollowEdge> follows = {};
+  final Map<String, Map<String, dynamic>> profiles = {};
+  bool fail = false;
+
+  @override
+  Future<List<String>> relatedIds(
+    String userId, {
+    required bool followers,
+    required int limit,
+  }) async {
+    if (fail) throw Exception('network down');
+    return (followers
+            ? follows.where((e) => e.following == userId).map((e) => e.follower)
+            : follows.where((e) => e.follower == userId).map((e) => e.following))
+        .take(limit)
+        .toList();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> publicProfiles(List<String> ids) async {
+    if (fail) throw Exception('network down');
+    final set = ids.toSet();
+    return [
+      for (final e in profiles.entries)
+        if (set.contains(e.key) &&
+            (e.value['is_public'] == true || e.key == caller))
+          {'id': e.key, ...e.value},
+    ];
+  }
+}
+
 int _runSeq = 0;
 
 Map<String, dynamic> _runRow(String userId, DateTime date, {double km = 5}) => {
@@ -344,5 +390,138 @@ void main() {
       );
       expect(page2.map((r) => r.distanceKm), [1]); // day 0 only
     });
+
+    test('runs survive a failed profile lookup — "Runner", no avatar',
+        () async {
+      final failing = ProfileFailingFeedStore();
+      final svc = SocialService.forTest(
+        store: InMemoryFollowStore(),
+        uid: me,
+        feedStore: failing,
+      );
+      failing.follows.add(const FollowEdge(me, other));
+      failing.runs.add(_runRow(other, DateTime.utc(2026, 9, 1), km: 7));
+      failing.commentCounts[_runSeq] = 2;
+
+      final result = await svc.fetchFriendsFeed();
+
+      expect(result, hasLength(1));
+      expect(result.single.athleteId, other);
+      expect(result.single.distanceKm, 7);
+      expect(result.single.displayName, 'Runner');
+      expect(result.single.avatarUrl, isNull);
+      expect(result.single.commentCount, 2);
+    });
   });
+
+  group('followers / following', () {
+    late InMemoryPeopleStore people;
+    late SocialService svc;
+
+    Map<String, dynamic> profile(String name, {bool isPublic = true}) => {
+      'display_name': name,
+      'is_public': isPublic,
+    };
+
+    setUp(() {
+      people = InMemoryPeopleStore(me);
+      svc = SocialService.forTest(
+        store: InMemoryFollowStore(),
+        uid: me,
+        peopleStore: people,
+      );
+      people.profiles.addAll({
+        other: profile('Bee'),
+        'user-C': profile('Cee'),
+        'user-D': profile('Dee'),
+      });
+    });
+
+    test('followers lists who follows the user, not whom they follow',
+        () async {
+      people.follows.addAll(const [
+        FollowEdge(other, me),
+        FollowEdge('user-C', me),
+        FollowEdge(me, 'user-D'),
+      ]);
+
+      final result = await svc.followers(me);
+
+      expect(result.map((p) => p.name).toSet(), {'Bee', 'Cee'});
+    });
+
+    test('following lists whom the user follows, not their followers',
+        () async {
+      people.follows.addAll(const [
+        FollowEdge(me, other),
+        FollowEdge(me, 'user-D'),
+        FollowEdge('user-C', me),
+      ]);
+
+      final result = await svc.following(me);
+
+      expect(result.map((p) => p.name).toSet(), {'Bee', 'Dee'});
+    });
+
+    test('private athletes stay excluded from the list', () async {
+      people.profiles['user-P'] = profile('Private Pat', isPublic: false);
+      people.follows.addAll(const [
+        FollowEdge(other, me),
+        FollowEdge('user-P', me),
+      ]);
+
+      final result = await svc.followers(me);
+
+      expect(result.map((p) => p.id), [other]);
+    });
+
+    test('private rows are dropped even if the backend returns them',
+        () async {
+      final leaky = _LeakyPeopleStore();
+      final svc = SocialService.forTest(
+        store: InMemoryFollowStore(),
+        uid: me,
+        peopleStore: leaky,
+      );
+
+      final result = await svc.followers(me);
+
+      expect(result.map((p) => p.id), [other]);
+    });
+
+    test('no edges → genuinely empty list, not an error', () async {
+      expect(await svc.followers(me), isEmpty);
+      expect(await svc.following(me), isEmpty);
+    });
+
+    test('a failed request throws SocialLoadException, not []', () async {
+      people.follows.add(const FollowEdge(other, me));
+      people.fail = true;
+
+      await expectLater(
+        svc.followers(me),
+        throwsA(isA<SocialLoadException>()),
+      );
+      await expectLater(
+        svc.following(me),
+        throwsA(isA<SocialLoadException>()),
+      );
+    });
+  });
+}
+
+/// Returns a private row as if the view's filter regressed.
+class _LeakyPeopleStore implements PeopleStore {
+  @override
+  Future<List<String>> relatedIds(
+    String userId, {
+    required bool followers,
+    required int limit,
+  }) async => ['user-B', 'user-P'];
+
+  @override
+  Future<List<Map<String, dynamic>>> publicProfiles(List<String> ids) async => [
+    {'id': 'user-B', 'display_name': 'Bee', 'is_public': true},
+    {'id': 'user-P', 'display_name': 'Private Pat', 'is_public': false},
+  ];
 }

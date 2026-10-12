@@ -16,10 +16,17 @@ enum AthleteListMode { followers, following }
 class AthleteListScreen extends StatefulWidget {
   final String userId;
   final AthleteListMode mode;
+
+  /// Test seam: replaces [SocialService.followers] / [SocialService.following]
+  /// so widget tests can drive the loading / empty / error / populated states.
+  @visibleForTesting
+  final Future<List<AthleteProfile>> Function()? peopleLoader;
+
   const AthleteListScreen({
     super.key,
     required this.userId,
     required this.mode,
+    this.peopleLoader,
   });
 
   @override
@@ -28,6 +35,7 @@ class AthleteListScreen extends StatefulWidget {
 
 class _AthleteListScreenState extends State<AthleteListScreen> {
   List<AthleteProfile>? _people;
+  bool _failed = false;
 
   @override
   void initState() {
@@ -36,11 +44,18 @@ class _AthleteListScreenState extends State<AthleteListScreen> {
   }
 
   Future<void> _load() async {
+    if (_failed) setState(() => _failed = false);
     final s = SocialService.instance;
-    final people = widget.mode == AthleteListMode.followers
-        ? await s.followers(widget.userId)
-        : await s.following(widget.userId);
-    if (mounted) setState(() => _people = people);
+    try {
+      final people = widget.peopleLoader != null
+          ? await widget.peopleLoader!()
+          : widget.mode == AthleteListMode.followers
+          ? await s.followers(widget.userId)
+          : await s.following(widget.userId);
+      if (mounted) setState(() => _people = people);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
   }
 
   @override
@@ -65,7 +80,30 @@ class _AthleteListScreenState extends State<AthleteListScreen> {
           ),
         ),
       ),
-      body: _people == null
+      body: _failed
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    "Couldn't load ${title.toLowerCase()}.",
+                    style: TextStyle(color: c.textTertiary),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: _load,
+                    child: Text(
+                      'Retry',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : _people == null
           ? const Center(child: CircularProgressIndicator())
           : _people!.isEmpty
           ? Center(
