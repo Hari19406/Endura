@@ -1,6 +1,7 @@
-/// CoachingInsightCard — renders the read-only insight with its evidence,
-/// always states the plan is unchanged, and does not present an unchanged
-/// insight as new (or report it twice).
+/// CoachingInsightCard — renders the read-only insight with its evidence;
+/// the "plan not changed" note is contextual (pace-review recommendations
+/// only); the "New" badge is reserved for genuinely new findings and is never
+/// repeated for an unchanged insight.
 library;
 
 import 'dart:convert';
@@ -18,6 +19,9 @@ import 'package:run_app/widgets/coaching_insight_card.dart';
 
 final _now = DateTime(2026, 10, 12, 20);
 
+const _disclaimer = 'Suggestion only — your plan and paces have not changed.';
+const _newBadge = Key('coaching-insight-new');
+
 ResolvedWorkout _tempo() => ResolvedWorkout(
   templateId: 'tempo',
   name: 'Tempo Run',
@@ -33,20 +37,9 @@ ResolvedWorkout _tempo() => ResolvedWorkout(
   ],
 );
 
-MaterializedDay _q(int weekday, String runId) => MaterializedDay(
-  weekday: weekday,
-  slot: MaterializedSlot.quality1,
-  intent: WorkoutIntent.threshold,
-  templateId: 'tempo',
-  workout: _tempo(),
-  completion: DayCompletion(
-    completedAt: DateTime(2026, 10, 5 + weekday, 7),
-    actualKm: 8,
-    runId: runId,
-  ),
-);
-
-MaterializedPlan _plan() => MaterializedPlan(
+/// Week-2 quality days (weekday 0–6 → 5–11 Oct), each linked to run id
+/// `weekday + 1`.
+MaterializedPlan _plan(List<int> weekdays) => MaterializedPlan(
   planId: 'p1',
   builtAt: DateTime(2026, 9, 28),
   builtFromVdot: 45,
@@ -58,144 +51,239 @@ MaterializedPlan _plan() => MaterializedPlan(
       targetKm: 40,
       isCutback: false,
       isFrozen: false,
-      days: [_q(1, '1'), _q(4, '2')],
+      days: [
+        for (final wd in weekdays)
+          MaterializedDay(
+            weekday: wd,
+            slot: MaterializedSlot.quality1,
+            intent: WorkoutIntent.threshold,
+            templateId: 'tempo',
+            workout: _tempo(),
+            completion: DayCompletion(
+              completedAt: DateTime(2026, 10, 5 + wd, 7),
+              actualKm: 8,
+              runId: '${wd + 1}',
+            ),
+          ),
+      ],
     ),
   ],
 );
 
-/// Two tempo runs at 4:45/km (15 s/km under a 5:00 target), rated 4.
-RunRecord _run(int id) => RunRecord(
-  id: id,
-  distanceKm: 8,
-  averagePace: '4:45',
-  durationSeconds: 2280,
-  date: DateTime(2026, 10, id == 1 ? 6 : 9, 7),
-  routePolyline: '',
-  rpe: 4,
+/// 8 km tempo runs against a 5:00/km target: 4:45 (fast, RPE 4) by default.
+RunLookup _runs({Map<int, (int, int)> overrides = const {}}) => (id) async {
+  final (secs, rpe) = overrides[id] ?? (2280, 4);
+  return RunRecord(
+    id: id,
+    distanceKm: 8,
+    averagePace: '',
+    durationSeconds: secs,
+    date: DateTime(2026, 10, 4 + id, 7),
+    routePolyline: '',
+    rpe: rpe,
+  );
+};
+
+class _Harness {
+  String? seen;
+  final written = <String>[];
+  final reported = <InsightKind>[];
+}
+
+Widget _card(
+  _Harness h,
+  MaterializedPlan plan, {
+  RunLookup? lookup,
+  bool useMiles = false,
+}) => MaterialApp(
+  theme: ThemeData(extensions: const [AppColors.dark]),
+  home: Scaffold(
+    body: SingleChildScrollView(
+      child: CoachingInsightCard(
+        plan: plan,
+        useMiles: useMiles,
+        now: _now,
+        loader: CoachingInsightsLoader(lookupRun: lookup ?? _runs()),
+        readSeenFingerprint: () async => h.seen,
+        writeSeenFingerprint: (fp) async {
+          h.seen = fp;
+          h.written.add(fp);
+        },
+        onNewInsightShown: h.reported.add,
+      ),
+    ),
+  ),
 );
 
-Future<void> _pump(
-  WidgetTester tester, {
-  required MaterializedPlan plan,
-  required String? seen,
-  required List<String> written,
-  required List<InsightKind> reported,
-  bool useMiles = false,
-}) async {
+Future<void> _pump(WidgetTester tester, Widget w) async {
   tester.view.devicePixelRatio = 1.0;
   tester.view.physicalSize = const Size(800, 2000);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(
-    MaterialApp(
-      theme: ThemeData(extensions: const [AppColors.dark]),
-      home: Scaffold(
-        body: SingleChildScrollView(
-          child: CoachingInsightCard(
-            plan: plan,
-            useMiles: useMiles,
-            now: _now,
-            loader: CoachingInsightsLoader(lookupRun: (id) async => _run(id)),
-            readSeenFingerprint: () async => seen,
-            writeSeenFingerprint: (fp) async => written.add(fp),
-            onNewInsightShown: reported.add,
-          ),
-        ),
-      ),
-    ),
-  );
+  await tester.pumpWidget(w);
   await tester.pumpAndSettle();
 }
 
 void main() {
-  testWidgets('shows insight, evidence, recommendation and unchanged-plan '
-      'footer; first sighting is New and reported once (kind only)', (
-    tester,
-  ) async {
-    final written = <String>[];
-    final reported = <InsightKind>[];
-    final plan = _plan();
-    final before = jsonEncode(plan.toJson());
-
-    await _pump(
+  group('initial state (insufficient history)', () {
+    testWidgets('empty-state copy, no New badge, no permanent disclaimer', (
       tester,
-      plan: plan,
-      seen: null,
-      written: written,
-      reported: reported,
-    );
+    ) async {
+      final h = _Harness();
+      await _pump(tester, _card(h, _plan(const [])));
 
-    expect(find.text('Ahead of your target paces'), findsOneWidget);
-    expect(find.byKey(const Key('coaching-insight-new')), findsOneWidget);
-    expect(find.text('RECOMMENDATION'), findsOneWidget);
-    expect(find.textContaining('may be worth reviewing'), findsOneWidget);
-    expect(
-      find.text('Your training plan and paces have not changed.'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('4:45/km vs 5:00/km target'), findsNWidgets(2));
-    expect(find.textContaining('15s faster'), findsNWidgets(2));
+      expect(find.text('Building your picture'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'Complete a tempo or interval workout from your plan and rate your '
+          'effort afterward.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('NEXT'), findsOneWidget);
+      expect(
+        find.text(
+          'Complete and rate at least 2 tempo or interval sessions from your '
+          'plan within 3 weeks to unlock your first coaching insight.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(_newBadge), findsNothing);
+      expect(find.textContaining('have not changed'), findsNothing);
+      expect(h.reported, isEmpty);
+      expect(h.written, isEmpty);
+    });
 
-    expect(reported, [InsightKind.aheadOfTargets]);
-    expect(written, hasLength(1));
-    expect(jsonEncode(plan.toJson()), before, reason: 'plan untouched');
+    testWidgets('one session is still the initial state, never New', (
+      tester,
+    ) async {
+      final h = _Harness();
+      await _pump(tester, _card(h, _plan(const [1])));
+      expect(find.text('Building your picture'), findsOneWidget);
+      expect(find.byKey(_newBadge), findsNothing);
+      expect(h.reported, isEmpty);
+    });
+
+    testWidgets('the copy matches the rule: 2 rated sessions always unlock', (
+      tester,
+    ) async {
+      // On-target pace, rated — no pattern, but no longer "insufficient".
+      final h = _Harness();
+      await _pump(
+        tester,
+        _card(
+          h,
+          _plan(const [1, 4]),
+          lookup: _runs(overrides: {2: (2400, 6), 5: (2400, 6)}),
+        ),
+      );
+      expect(find.text('Building your picture'), findsNothing);
+    });
   });
 
-  testWidgets('an unchanged insight is not presented as new', (tester) async {
-    final first = <String>[];
-    await _pump(
-      tester,
-      plan: _plan(),
-      seen: null,
-      written: first,
-      reported: [],
-    );
+  group('pace-review recommendation', () {
+    testWidgets('marked New once, reported once (kind only), with a '
+        'contextual "plan not changed" note', (tester) async {
+      final h = _Harness();
+      final plan = _plan(const [1, 4]);
+      final before = jsonEncode(plan.toJson());
+      await _pump(tester, _card(h, plan));
 
-    // A fresh card (e.g. next app open) — not the same widget state.
-    await tester.pumpWidget(const SizedBox());
+      expect(find.text('Ahead of your target paces'), findsOneWidget);
+      expect(find.byKey(_newBadge), findsOneWidget);
+      expect(find.text('RECOMMENDATION'), findsOneWidget);
+      expect(find.textContaining('may be worth reviewing'), findsOneWidget);
+      expect(find.text(_disclaimer), findsOneWidget);
+      expect(
+        find.textContaining('4:45/km vs 5:00/km target'),
+        findsNWidgets(2),
+      );
+      expect(find.textContaining('15s faster'), findsNWidgets(2));
 
-    final written = <String>[];
-    final reported = <InsightKind>[];
-    await _pump(
-      tester,
-      plan: _plan(),
-      seen: first.single,
-      written: written,
-      reported: reported,
-    );
+      expect(h.reported, [InsightKind.aheadOfTargets]);
+      expect(h.written, hasLength(1));
+      expect(jsonEncode(plan.toJson()), before, reason: 'plan untouched');
+    });
 
-    expect(find.byKey(const Key('coaching-insight-new')), findsNothing);
-    expect(reported, isEmpty);
-    expect(written, isEmpty);
+    testWidgets('miles are honoured in the evidence lines', (tester) async {
+      await _pump(
+        tester,
+        _card(_Harness(), _plan(const [1, 4]), useMiles: true),
+      );
+      expect(find.textContaining('/mi vs'), findsNWidgets(2));
+    });
   });
 
-  testWidgets('miles are honoured in the evidence lines', (tester) async {
-    await _pump(
+  group('New badge lifecycle', () {
+    testWidgets('unchanged insight on a fresh card is not New again', (
       tester,
-      plan: _plan(),
-      seen: null,
-      written: [],
-      reported: [],
-      useMiles: true,
-    );
-    expect(find.textContaining('/mi vs'), findsNWidgets(2));
-  });
+    ) async {
+      final h = _Harness();
+      await _pump(tester, _card(h, _plan(const [1, 4])));
+      expect(find.byKey(_newBadge), findsOneWidget);
 
-  testWidgets('no evidence → honest "building" state, still read-only', (
-    tester,
-  ) async {
-    final empty = MaterializedPlan(
-      planId: 'p1',
-      builtAt: DateTime(2026, 9, 28),
-      builtFromVdot: 45,
-      inputsFingerprint: 'fp',
-      weeks: const [],
-    );
-    await _pump(tester, plan: empty, seen: null, written: [], reported: []);
-    expect(find.text('Building your picture'), findsOneWidget);
-    expect(
-      find.text('Your training plan and paces have not changed.'),
-      findsOneWidget,
-    );
+      await tester.pumpWidget(const SizedBox()); // e.g. next app open
+      await _pump(tester, _card(h, _plan(const [1, 4])));
+
+      expect(find.byKey(_newBadge), findsNothing);
+      expect(h.reported, hasLength(1));
+      expect(h.written, hasLength(1));
+    });
+
+    testWidgets('unchanged insight after a refresh is not re-flagged', (
+      tester,
+    ) async {
+      final h = _Harness();
+      await _pump(tester, _card(h, _plan(const [1, 4])));
+      expect(find.byKey(_newBadge), findsOneWidget);
+
+      // Home reloads the plan (new instance, same evidence).
+      await _pump(tester, _card(h, _plan(const [1, 4])));
+
+      expect(find.text('Ahead of your target paces'), findsOneWidget);
+      expect(find.byKey(_newBadge), findsNothing);
+      expect(h.reported, hasLength(1));
+    });
+
+    testWidgets('a changed interpretation updates the card and is New; '
+        'conflicting evidence gives no recommendation', (tester) async {
+      final h = _Harness();
+      await _pump(tester, _card(h, _plan(const [1, 4])));
+      expect(find.text('Ahead of your target paces'), findsOneWidget);
+
+      // A new completed run, slower than target at RPE 7 → conflicting.
+      await _pump(
+        tester,
+        _card(
+          h,
+          _plan(const [1, 4, 6]),
+          lookup: _runs(overrides: {7: (2560, 7)}),
+        ),
+      );
+
+      expect(find.text('Mixed signals'), findsOneWidget);
+      expect(find.byKey(_newBadge), findsOneWidget);
+      expect(find.text('RECOMMENDATION'), findsNothing);
+      expect(find.text(_disclaimer), findsNothing);
+      expect(h.reported, [
+        InsightKind.aheadOfTargets,
+        InsightKind.mixedSignals,
+      ]);
+    });
+
+    testWidgets('observational insights carry no disclaimer', (tester) async {
+      final h = _Harness();
+      await _pump(
+        tester,
+        _card(
+          h,
+          _plan(const [1, 4]),
+          lookup: _runs(overrides: {2: (2400, 8), 5: (2400, 9)}),
+        ),
+      );
+      expect(find.text('Quality sessions feeling hard'), findsOneWidget);
+      expect(find.text('RECOMMENDATION'), findsNothing);
+      expect(find.text(_disclaimer), findsNothing);
+    });
   });
 }

@@ -3,11 +3,14 @@
 /// READ-ONLY: interprets the athlete's recent plan quality sessions via
 /// [CoachingInsights] and explains what it sees, the evidence, the limitations
 /// and (when justified) a next step. It never changes the plan, paces or
-/// vDOT — the footer says so on every insight.
+/// vDOT. Only a pace-review recommendation — the one thing that could be
+/// mistaken for an applied change — carries a "plan not changed" note.
 ///
 /// The only thing it stores is the fingerprint of the last insight shown (a
 /// UI convenience in SharedPreferences, not coaching state), so an unchanged
 /// insight is not presented — or reported to analytics — as a new discovery.
+/// The "New" badge is reserved for real findings: never the initial
+/// "Building your picture" state or a "no clear trend" result.
 library;
 
 import 'package:flutter/material.dart';
@@ -86,11 +89,13 @@ class _CoachingInsightCardState extends State<CoachingInsightCard> {
     if (!mounted || generation != _generation) return;
 
     var isNew = false;
-    if (insight != null) {
+    if (insight != null && _isDiscovery(insight.kind)) {
       final fp = insight.fingerprint;
       final previous = _insight?.fingerprint;
       if (previous == fp) {
-        isNew = _isNew; // same insight on a refresh — keep its state
+        // Same insight re-evaluated (e.g. Home refresh after a run) — it was
+        // already presented as new once; don't flag it again.
+        isNew = false;
       } else {
         try {
           final seen = await (widget.readSeenFingerprint ?? _readSeen)();
@@ -110,6 +115,11 @@ class _CoachingInsightCardState extends State<CoachingInsightCard> {
       _isNew = isNew;
     });
   }
+
+  /// Kinds that are a finding worth flagging as new. The initial state and
+  /// "no clear trend" are not discoveries.
+  static bool _isDiscovery(InsightKind kind) =>
+      kind != InsightKind.insufficientData && kind != InsightKind.noClearTrend;
 
   static Future<String?> _readSeen() async =>
       (await SharedPreferences.getInstance()).getString(
@@ -232,21 +242,29 @@ class _CoachingInsightCardState extends State<CoachingInsightCard> {
                 color: c.textPrimary,
               ),
             ),
-          ],
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Icon(Icons.lock_outline_rounded, size: 13, color: c.textTertiary),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Your training plan and paces have not changed.',
-                  key: const Key('coaching-insight-unchanged'),
-                  style: TextStyle(fontSize: 11.5, color: c.textTertiary),
-                ),
+            // Contextual: only a pace-review recommendation could be read as
+            // an applied change.
+            if (insight.suggestsPaceReview) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 13,
+                    color: c.textTertiary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Suggestion only — your plan and paces have not changed.',
+                      key: const Key('coaching-insight-unchanged'),
+                      style: TextStyle(fontSize: 11.5, color: c.textTertiary),
+                    ),
+                  ),
+                ],
               ),
             ],
-          ),
+          ],
         ],
       ),
     );

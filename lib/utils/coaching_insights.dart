@@ -326,15 +326,17 @@ class CoachingInsights {
 
     // 1 — not enough evidence for any conclusion.
     if (pacedCount < minSessions && rated.length < minSessions) {
-      final n = sessions.length;
+      // Copy mirrors the rule above exactly: $minSessions rated qualifying
+      // sessions inside the $windowDays-day window always leave this state.
       return build(
         InsightKind.insufficientData,
-        n == 0
-            ? 'No quality sessions from your plan in the last $windowDays days yet.'
-            : 'Not enough comparable quality sessions yet to spot a pattern.',
+        'Complete a tempo or interval workout from your plan and rate your '
+        'effort afterward. As you build a training history, Endura will start '
+        'identifying meaningful patterns in your performance.',
         suggestion:
-            'Complete tempo or interval sessions from your plan and rate how '
-            'they felt — insights appear after at least $minSessions.',
+            'Complete and rate at least $minSessions tempo or interval '
+            'sessions from your plan within ${windowDays ~/ 7} weeks to unlock '
+            'your first coaching insight.',
       );
     }
 
