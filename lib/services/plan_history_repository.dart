@@ -110,6 +110,9 @@ class PlanHistoryRepository {
     '10k' => '10K Plan',
     'half_marathon' => 'Half Marathon Plan',
     'marathon' => 'Marathon Plan',
+    'fitness' => 'General Fitness Plan',
+    'run_faster' => 'Run Faster Plan',
+    'intro' => 'Intro to Running Plan',
     _ => '5K Plan',
   };
 }

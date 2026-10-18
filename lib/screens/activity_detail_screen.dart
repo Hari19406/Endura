@@ -6,9 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:fl_chart/fl_chart.dart';
 
 import '../models/activity_telemetry.dart';
+import '../models/shoe.dart';
 import '../services/analytics_service.dart';
 import '../services/best_efforts_service.dart';
 import '../services/cloud_sync_service.dart';
+import '../services/shoe_service.dart';
 import '../services/social_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/database_service.dart';
@@ -24,6 +26,7 @@ import '../widgets/matched_run_card.dart';
 import '../widgets/run_comments_sheet.dart';
 import '../widgets/run_share_card.dart';
 import '../widgets/split_strategy_card.dart';
+import '../widgets/route_map_preview.dart';
 
 /// Modern running-telemetry detail view: header + summary grid, route preview,
 /// kilometre splits, a grade-adjusted-pace block, and up to four scrubbable
@@ -98,10 +101,16 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   /// whose `workout_type` is 'race'.
   late bool _isRace = widget.activity.workoutType == 'race';
 
+  /// The viewer's shoe locker and the pair this (local) run is linked to.
+  /// Empty / null for Feed runs and until loaded.
+  List<Shoe> _shoes = const [];
+  String? _shoeId;
+
   @override
   void initState() {
     super.initState();
     _loadMatchedRuns();
+    _loadShoe();
     if (kDebugMode) {
       final a = widget.activity;
       final paceN = a.telemetrySeries
@@ -178,6 +187,137 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     } catch (e) {
       if (kDebugMode) debugPrint('[ActivityDetail] matched runs failed: $e');
     }
+  }
+
+  Future<void> _loadShoe() async {
+    final id = a.runId;
+    if (id == null || a.runIdIsCloud) return;
+    try {
+      final run = await DatabaseService.instance.getRunById(id);
+      final shoes = await ShoeService.instance.locker();
+      if (!mounted) return;
+      setState(() {
+        _shoes = shoes;
+        _shoeId = run?.shoeId;
+      });
+    } catch (e) {
+      if (kDebugMode) debugPrint('[ActivityDetail] shoe load failed: $e');
+    }
+  }
+
+  /// Picker for the pair this run was done in. Moving the run between pairs
+  /// moves its distance between their mileage (ShoeService.assignRun).
+  Future<void> _pickShoe() async {
+    final id = a.runId;
+    if (id == null) return;
+    HapticFeedback.lightImpact();
+    final c = context.colors;
+    // Active pairs, plus the current one even if it has since been retired.
+    final options = [
+      for (final s in _shoes)
+        if (!s.isRetired || s.id == _shoeId) s,
+    ];
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: c.background,
+      builder: (sheetCtx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
+              child: Text(
+                'Shoes for this run',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: c.textPrimary,
+                ),
+              ),
+            ),
+            for (final s in options)
+              ListTile(
+                key: Key('shoe-option-${s.id}'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                title: Text(s.label, style: TextStyle(color: c.textPrimary)),
+                subtitle: Text(
+                  '${UnitUtils.displayDistance(s.distanceKm, _useMiles).toStringAsFixed(0)} '
+                  '${UnitUtils.unitLabel(_useMiles)}',
+                  style: TextStyle(color: c.textTertiary, fontSize: 12),
+                ),
+                trailing: s.id == _shoeId
+                    ? Icon(Icons.check, color: c.chartAccent)
+                    : null,
+                onTap: () => Navigator.pop(sheetCtx, s.id),
+              ),
+            ListTile(
+              key: const Key('shoe-option-none'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              title: Text('No shoes', style: TextStyle(color: c.textPrimary)),
+              trailing: _shoeId == null
+                  ? Icon(Icons.check, color: c.chartAccent)
+                  : null,
+              onTap: () => Navigator.pop(sheetCtx, ''),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    final newId = picked.isEmpty ? null : picked;
+    if (newId == _shoeId) return;
+    final ok = await ShoeService.instance.assignRun(id, newId);
+    if (!ok || !mounted) return;
+    final shoes = await ShoeService.instance.locker();
+    if (!mounted) return;
+    setState(() {
+      _shoes = shoes;
+      _shoeId = newId;
+    });
+  }
+
+  Widget _shoeCard(AppColors c) {
+    Shoe? shoe;
+    for (final s in _shoes) {
+      if (s.id == _shoeId) shoe = s;
+    }
+    final unit = UnitUtils.unitLabel(_useMiles);
+    return GestureDetector(
+      key: const Key('activity-shoe-card'),
+      behavior: HitTestBehavior.opaque,
+      onTap: _pickShoe,
+      child: _card(
+        c,
+        title: 'SHOES',
+        trailing: Icon(Icons.chevron_right, color: c.textTertiary, size: 20),
+        child: shoe == null
+            ? Text(
+                'Add the shoes you ran in',
+                style: TextStyle(fontSize: 14, color: c.textSecondary),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    shoe.label,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${UnitUtils.displayDistance(shoe.distanceKm, _useMiles).toStringAsFixed(0)} '
+                    '/ ${UnitUtils.displayDistance(shoe.maxDistanceKm, _useMiles).toStringAsFixed(0)} '
+                    '$unit on this pair',
+                    style: TextStyle(fontSize: 12, color: c.textSecondary),
+                  ),
+                ],
+              ),
+      ),
+    );
   }
 
   /// Local runs only — a Feed run isn't the viewer's to classify.
@@ -387,6 +527,20 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         workoutType: a.workoutType,
         gpsPoints: a.routePoints,
         useMiles: _useMiles,
+        elevationGainM: a.elevationGainM,
+        splits: [
+          for (final s in a.splits)
+            ShareSplit(
+              distanceKm: s.distanceKm,
+              // Partial splits store a per-km pace; scale back to real time.
+              seconds: (s.paceSeconds * s.distanceKm).round(),
+            ),
+        ],
+        elevationProfileM: [
+          for (final s in a.telemetrySeries)
+            if (s.elevationM != null) s.elevationM!,
+        ],
+        isPersonalBest: a.bestEfforts.any((e) => e.isPr),
       ),
       source: 'activity_detail',
     );
@@ -500,6 +654,10 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   const SizedBox(height: 20),
                   _summaryGrid(c),
                   const SizedBox(height: 16),
+                  if (_shoes.isNotEmpty) ...[
+                    _shoeCard(c),
+                    const SizedBox(height: 16),
+                  ],
                   _routeCard(c),
                   const SizedBox(height: 16),
                   if (_matched != null) ...[
@@ -783,13 +941,18 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             height: 190,
             width: double.infinity,
             child: a.routePoints.length > 1
-                ? CustomPaint(
-                    painter: _RoutePreviewPainter(
-                      points: a.routePoints,
-                      lineColor: c.chartAccent,
-                      backgroundColor: c.background,
-                      routeColor: c.textPrimary,
-                      startColor: c.success,
+                // Real map tiles, with the plain trace underneath as the
+                // offline / still-loading fallback.
+                ? RouteMapPreview(
+                    points: a.routePoints,
+                    fallback: CustomPaint(
+                      painter: _RoutePreviewPainter(
+                        points: a.routePoints,
+                        lineColor: c.chartAccent,
+                        backgroundColor: c.background,
+                        routeColor: c.textPrimary,
+                        startColor: c.success,
+                      ),
                     ),
                   )
                 : Container(

@@ -19,13 +19,41 @@ class RouteTracePainter extends CustomPainter {
   /// Soft black shadow under the line so it stays readable on bright photos.
   final bool dropShadow;
 
+  /// Filled dot marking where the run started.
+  final bool startDot;
+
   const RouteTracePainter({
     required this.points,
     this.color = Colors.white,
     this.strokeWidth = 3,
     this.padding = 24,
     this.dropShadow = false,
+    this.startDot = false,
   });
+
+  /// Real-world metres covered by one logical pixel when [points] are fitted
+  /// into [size] with [padding] — used for map scale bars. Null when the
+  /// route has no extent.
+  static double? metersPerPixel(
+    List<Map<String, double>> points,
+    Size size, {
+    double padding = 24,
+  }) {
+    if (points.length < 2) return null;
+    final lats = points.map((p) => p['lat']!);
+    final lngs = points.map((p) => p['lng']!);
+    final latRange = lats.reduce(math.max) - lats.reduce(math.min);
+    final lngRange = lngs.reduce(math.max) - lngs.reduce(math.min);
+    if (latRange == 0 || lngRange == 0) return null;
+    final scale = math.min(
+      (size.width - padding * 2) / lngRange,
+      (size.height - padding * 2) / latRange,
+    );
+    if (scale <= 0) return null;
+    // The trace scales both axes by the same factor, so a pixel spans the
+    // same number of degrees either way; read it on the latitude axis.
+    return 111320 / scale;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -89,6 +117,14 @@ class RouteTracePainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
     canvas.drawPath(path, linePaint);
+
+    if (startDot) {
+      canvas.drawCircle(
+        toOffset(points.first),
+        strokeWidth * 0.9,
+        Paint()..color = color,
+      );
+    }
   }
 
   @override
@@ -97,5 +133,6 @@ class RouteTracePainter extends CustomPainter {
       oldDelegate.color != color ||
       oldDelegate.strokeWidth != strokeWidth ||
       oldDelegate.padding != padding ||
-      oldDelegate.dropShadow != dropShadow;
+      oldDelegate.dropShadow != dropShadow ||
+      oldDelegate.startDot != startDot;
 }

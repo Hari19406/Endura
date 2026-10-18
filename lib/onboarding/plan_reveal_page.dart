@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 
 import '../engines/config/volume_model.dart';
 import '../engines/config/workout_template_library.dart' show WorkoutIntent;
+import '../engines/plan/run_faster_targets.dart';
 import '../engines/plan/week_resolver.dart' show DaySlot;
 import '../models/plan_config_state.dart';
 import '../services/analytics_service.dart';
@@ -22,6 +23,7 @@ import '../utils/unit_utils.dart';
 import '../utils/workout_type_style.dart';
 import 'onboarding_screen.dart' show EC, ET;
 import 'plan_reveal_data.dart';
+import 'run_capability.dart';
 
 // ============================================================================
 // RECEIPT ROW MODEL
@@ -322,28 +324,31 @@ class _OPagePlanRevealState extends State<OPagePlanReveal> {
                         ],
                         // The fine-tune controls stand on their own — they only need
                         // the config + VolumeModel bounds — so they render even when
-                        // the projection failed to build.
-                        const SizedBox(height: 14),
-                        _TuneControlsCard(
-                          config: _config,
-                          weeklyBounds: _clampRange(
-                            _config.weeklyVolumeRange,
-                            _weeklyBounds.min,
-                            _weeklyBounds.max,
+                        // the projection failed to build. An Intro walk/run plan
+                        // is time based, so it has no volume to tune.
+                        if (!widget.answers.isIntro) ...[
+                          const SizedBox(height: 14),
+                          _TuneControlsCard(
+                            config: _config,
+                            weeklyBounds: _clampRange(
+                              _config.weeklyVolumeRange,
+                              _weeklyBounds.min,
+                              _weeklyBounds.max,
+                            ),
+                            weeklyMin: _weeklyBounds.min,
+                            weeklyMax: _weeklyBounds.max,
+                            longRunBounds: _clampRange(
+                              _config.longRunRange,
+                              _longRunBounds.min,
+                              _longRunBounds.max,
+                            ),
+                            longRunMin: _longRunBounds.min,
+                            longRunMax: _longRunBounds.max,
+                            useMiles: useMiles,
+                            onDraft: _onConfigDraft,
+                            onCommitted: _onConfigCommitted,
                           ),
-                          weeklyMin: _weeklyBounds.min,
-                          weeklyMax: _weeklyBounds.max,
-                          longRunBounds: _clampRange(
-                            _config.longRunRange,
-                            _longRunBounds.min,
-                            _longRunBounds.max,
-                          ),
-                          longRunMin: _longRunBounds.min,
-                          longRunMax: _longRunBounds.max,
-                          useMiles: useMiles,
-                          onDraft: _onConfigDraft,
-                          onCommitted: _onConfigCommitted,
-                        ),
+                        ],
                         if (p != null) ...[
                           const SizedBox(height: 14),
                           // Rebuilds in place when the projection changes (edit
@@ -1042,14 +1047,47 @@ List<PlanReceiptRow> buildReceiptRows(
   PlanProjection? p, {
   required bool useMiles,
 }) {
+  if (a.isIntro) return _introReceiptRows(a, p, useMiles: useMiles);
   final unit = UnitUtils.unitLabel(useMiles);
   final rows = <PlanReceiptRow>[
-    PlanReceiptRow(
-      icon: Icons.flag_outlined,
-      label: 'Goal',
-      value: goalLabel(a.raceGoalRaw),
-      editTarget: PlanEditTarget.goal,
-    ),
+    // The race itself, so a wrong distance or date can be fixed from here
+    // instead of backing out through every page.
+    if (a.isRace)
+      PlanReceiptRow(
+        icon: Icons.emoji_events_outlined,
+        label: 'Race',
+        value: raceRowLabel(a),
+        editTarget: PlanEditTarget.race,
+      ),
+    // A first-timer's goal is fixed to finishing — the race-goal page is not
+    // part of their funnel, so the row is read-only (editing it used to let
+    // them pick "PR" and break the finish-only plan).
+    // General fitness has no race goal to pick, so the row is read-only too
+    // (the race-goal page is not part of that funnel).
+    a.isGeneralFitness
+        ? const PlanReceiptRow(
+            icon: Icons.flag_outlined,
+            label: 'Goal',
+            value: 'General fitness',
+          )
+        : a.isRunFaster
+        ? const PlanReceiptRow(
+            icon: Icons.flag_outlined,
+            label: 'Goal',
+            value: 'Run faster',
+          )
+        : a.isFirstTimer
+        ? PlanReceiptRow(
+            icon: Icons.flag_outlined,
+            label: 'Goal',
+            value: 'Finish my first ${_goalDistanceLabel(a.goal)}',
+          )
+        : PlanReceiptRow(
+            icon: Icons.flag_outlined,
+            label: 'Goal',
+            value: goalLabel(a.raceGoalRaw),
+            editTarget: PlanEditTarget.goal,
+          ),
     PlanReceiptRow(
       icon: Icons.directions_run_rounded,
       label: 'Runs per week',
@@ -1071,10 +1109,27 @@ List<PlanReceiptRow> buildReceiptRows(
     rows.add(
       PlanReceiptRow(
         icon: Icons.bolt_rounded,
-        label: 'Speed workouts',
+        // A fitness plan's only quality day is a controlled threshold run.
+        label: a.isGeneralFitness ? 'Steady sessions' : 'Speed workouts',
         value: p.minQuality == p.maxQuality
             ? '${p.maxQuality} per week'
             : '${p.minQuality}–${p.maxQuality} per week',
+      ),
+    );
+  }
+
+  // Run faster: the tempo and interval paces the plan prescribes, scaled
+  // from the athlete's baseline time.
+  if (a.isRunFaster) {
+    final t = RunFasterTargets.forVdot(a.vdot);
+    rows.add(
+      PlanReceiptRow(
+        icon: Icons.speed_rounded,
+        label: 'Session paces',
+        value:
+            'Tempo ${_paceWindow(t.tempo.minSecondsPerKm, t.tempo.maxSecondsPerKm, useMiles)}'
+            ' · Intervals ${_paceWindow(t.interval.minSecondsPerKm, t.interval.maxSecondsPerKm, useMiles)}',
+        editTarget: PlanEditTarget.currentTime,
       ),
     );
   }
@@ -1121,6 +1176,63 @@ List<PlanReceiptRow> buildReceiptRows(
   return rows;
 }
 
+/// Intro to running: a time-based walk/run program. Only the training days
+/// and plan length are the athlete's to change; volume, quality and long-run
+/// rows don't apply.
+List<PlanReceiptRow> _introReceiptRows(
+  OnboardingAnswers a,
+  PlanProjection? p, {
+  required bool useMiles,
+}) {
+  final unit = UnitUtils.unitLabel(useMiles);
+  return [
+    const PlanReceiptRow(
+      icon: Icons.flag_outlined,
+      label: 'Goal',
+      value: 'Run 30 minutes',
+    ),
+    PlanReceiptRow(
+      icon: Icons.directions_walk,
+      label: 'Sessions',
+      value: '${a.runsPerWeek} walk/runs a week',
+    ),
+    PlanReceiptRow(
+      icon: Icons.calendar_today_rounded,
+      label: 'Available days',
+      value: dayListLabel(a.selectedDays),
+      editTarget: PlanEditTarget.trainingDays,
+    ),
+    if (p != null)
+      PlanReceiptRow(
+        icon: Icons.show_chart_rounded,
+        label: 'Weekly distance',
+        value:
+            '~${_km(p.minWeeklyKm, useMiles)}–${_km(p.peakWeeklyKm, useMiles)} $unit',
+      ),
+    PlanReceiptRow(
+      icon: Icons.event_repeat_rounded,
+      label: 'Plan length',
+      value: '${a.planWeeks} weeks',
+      editTarget: PlanEditTarget.planStart,
+    ),
+    const PlanReceiptRow(
+      icon: Icons.speed_rounded,
+      label: 'Current fitness',
+      value: 'Starting from walk/run',
+    ),
+  ];
+}
+
+/// "4:35–4:45 /km" (or /mi), rounded to 5 s like the step timeline.
+String _paceWindow(int minSecPerKm, int maxSecPerKm, bool useMiles) {
+  String f(int s) => UnitUtils.formatSeconds(
+    (UnitUtils.displayPaceSeconds((s / 5).round() * 5.0, useMiles)).round(),
+  );
+  final lo = f(minSecPerKm), hi = f(maxSecPerKm);
+  final unit = UnitUtils.perUnitLabel(useMiles);
+  return lo == hi ? '$lo $unit' : '$lo–$hi $unit';
+}
+
 /// Reads the raw race goal, not the bridged intent. The bridge collapses five
 /// answers into two, which is what made the old summary label fall through to
 /// "Finish comfortably" for anyone who picked "enjoy" or "finish".
@@ -1153,8 +1265,36 @@ String dayListLabel(List<int> days) {
   return sorted.map((d) => _shortDayNames[d.clamp(0, 6)]).join(' · ');
 }
 
+const _raceRowMonths = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+/// "Half · 14 Mar · March Half Marathon" for the receipt's Race row.
+String raceRowLabel(OnboardingAnswers a) {
+  final d = a.raceDate;
+  final dist = switch (a.goal) {
+    'half_marathon' => 'Half',
+    'marathon' => 'Marathon',
+    '10k' => '10K',
+    _ => '5K',
+  };
+  final date = '${d.day} ${_raceRowMonths[d.month - 1]}';
+  return [dist, date, ?a.raceName].join(' · ');
+}
+
+String _goalDistanceLabel(String goal) => switch (goal) {
+  '10k' => '10K',
+  'half_marathon' => 'half',
+  'marathon' => 'marathon',
+  _ => '5K',
+};
+
 /// "vDOT 44 · 1:50:00 half" — real provenance, not "your last 2 activities".
+/// A first-timer without a time shows their run-time answer instead.
 String fitnessLabel(OnboardingAnswers a) {
+  final capability = RunCapability.fromKey(a.runCapability);
+  if (capability != null && a.currentTimeSec <= 0) return capability.summary;
   final distance = switch (a.paceDistance) {
     '10k' => '10K',
     'half' => 'half',

@@ -24,6 +24,10 @@ class _ShoeEditSheetState extends State<ShoeEditSheet> {
   late final TextEditingController _model;
   late final TextEditingController _nickname;
   late final TextEditingController _startKm;
+
+  /// Prefilled distance text — when unchanged on save, the stored mileage
+  /// (which includes run distance, unrounded) is kept as-is.
+  late final String _initialKmText;
   late final TextEditingController _maxKm;
   late bool _isDefault;
   late bool _isRetired;
@@ -38,9 +42,8 @@ class _ShoeEditSheetState extends State<ShoeEditSheet> {
     _brand = TextEditingController(text: s?.brand ?? '');
     _model = TextEditingController(text: s?.model ?? '');
     _nickname = TextEditingController(text: s?.nickname ?? '');
-    _startKm = TextEditingController(
-      text: s == null ? '' : s.distanceKm.toStringAsFixed(0),
-    );
+    _initialKmText = s == null ? '' : s.distanceKm.toStringAsFixed(1);
+    _startKm = TextEditingController(text: _initialKmText);
     _maxKm = TextEditingController(
       text: (s?.maxDistanceKm ?? 800).toStringAsFixed(0),
     );
@@ -64,7 +67,10 @@ class _ShoeEditSheetState extends State<ShoeEditSheet> {
 
     final svc = ShoeService.instance;
     final uid = Supabase.instance.client.auth.currentUser?.id ?? '';
-    final startMeters = (double.tryParse(_startKm.text.trim()) ?? 0) * 1000;
+    final kmText = _startKm.text.trim();
+    final startMeters = _isEdit && kmText == _initialKmText
+        ? widget.existing!.distanceMeters
+        : (double.tryParse(kmText) ?? 0) * 1000;
     final maxMeters = (double.tryParse(_maxKm.text.trim()) ?? 800) * 1000;
 
     bool ok;
@@ -145,7 +151,12 @@ class _ShoeEditSheetState extends State<ShoeEditSheet> {
           Row(
             children: [
               Expanded(
-                child: _tf(context, 'Start dist (km)', _startKm, number: true),
+                child: _tf(
+                  context,
+                  _isEdit ? 'Distance (km)' : 'Start dist (km)',
+                  _startKm,
+                  number: true,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(

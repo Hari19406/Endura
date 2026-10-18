@@ -71,6 +71,7 @@ class _YouScreenState extends State<YouScreen>
   AthleteProfile? _profile;
   SocialCounts _counts = SocialCounts.zero;
   List<Shoe> _shoes = [];
+  Map<String, ShoeRunStats> _shoeStats = const {};
   int _activityCount = 0;
   String? get _myId => Supabase.instance.client.auth.currentUser?.id;
 
@@ -143,12 +144,14 @@ class _YouScreenState extends State<YouScreen>
       AthleteProfile? profile;
       SocialCounts counts = SocialCounts.zero;
       List<Shoe> shoes = const [];
+      Map<String, ShoeRunStats> shoeStats = const {};
       try {
         profile = await ProfileService.instance.fetchAthleteProfile();
         if (myId != null) {
           counts = await SocialService.instance.counts(myId);
         }
         shoes = await ShoeService.instance.locker();
+        shoeStats = await ShoeService.instance.runStats();
       } catch (e, st) {
         debugPrint('[YouScreen] identity/header load failed: $e\n$st');
       }
@@ -223,6 +226,7 @@ class _YouScreenState extends State<YouScreen>
           _profile = profile;
           _counts = counts;
           _shoes = shoes;
+          _shoeStats = shoeStats;
           _activityCount = records.length;
           _isLoading = false;
         });
@@ -312,7 +316,13 @@ class _YouScreenState extends State<YouScreen>
     );
     if (changed == true) {
       final shoes = await ShoeService.instance.locker();
-      if (mounted) setState(() => _shoes = shoes);
+      final stats = await ShoeService.instance.runStats();
+      if (mounted) {
+        setState(() {
+          _shoes = shoes;
+          _shoeStats = stats;
+        });
+      }
     }
   }
 
@@ -446,6 +456,7 @@ class _YouScreenState extends State<YouScreen>
                     ),
                     ShoeLockerView(
                       shoes: _shoes,
+                      runStats: _shoeStats,
                       editable: true,
                       onAdd: () => _addOrEditShoe(),
                       onEdit: (s) => _addOrEditShoe(s),

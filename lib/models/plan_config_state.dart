@@ -72,7 +72,7 @@ enum PlanGoalType {
     '10k' => PlanGoalType.tenK,
     'half_marathon' || 'half' => PlanGoalType.half,
     'marathon' => PlanGoalType.marathon,
-    'consistency' || 'getting_started' => PlanGoalType.consistency,
+    'consistency' || 'getting_started' || 'intro' => PlanGoalType.consistency,
     _ => PlanGoalType.fitness,
   };
 }

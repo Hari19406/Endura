@@ -5,6 +5,8 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:run_app/models/training_phase.dart';
+import 'package:run_app/services/share_context_loader.dart';
 import 'package:run_app/widgets/run_share_card.dart';
 
 final _data = ShareRunData(
@@ -18,6 +20,29 @@ final _data = ShareRunData(
     {'lat': 18.53, 'lng': 73.86},
   ],
   useMiles: true,
+  elevationGainM: 214,
+  // Marathon-length splits exercise the receipt's 5-split grouping.
+  splits: [
+    for (var i = 0; i < 42; i++) ShareSplit(distanceKm: 1, seconds: 300 + i),
+    ShareSplit(distanceKm: 0.19, seconds: 58),
+  ],
+  elevationProfileM: [for (var i = 0; i < 400; i++) 880 + (i % 37) * 1.5],
+  rpe: 9,
+  isPersonalBest: true,
+);
+
+/// Plan context so Plan Progress renders its plan (not running-log) layout.
+const _context = ShareRunContext(
+  plan: SharePlanProgress(
+    week: 12,
+    totalWeeks: 24,
+    phase: TrainingPhase.build,
+    daysToRace: 101,
+    raceLabel: 'HALF MARATHON',
+    isCutbackWeek: false,
+  ),
+  runNumber: 57,
+  runNumberThisYear: 57,
 );
 
 void main() {
@@ -34,7 +59,11 @@ void main() {
           home: Scaffold(
             body: Center(
               child: FittedBox(
-                child: RunShareCard(data: _data, template: t),
+                child: RunShareCard(
+                  data: _data,
+                  template: t,
+                  runContext: _context,
+                ),
               ),
             ),
           ),

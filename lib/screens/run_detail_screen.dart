@@ -196,8 +196,7 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
     final peakCadence = widget.record?.peakCadence as int?;
     final gapAveragePace = widget.record?.gapAveragePace as String?;
     final trackSamples =
-        (widget.record?.trackSamples as List?)
-            ?.cast<Map<String, dynamic>>() ??
+        (widget.record?.trackSamples as List?)?.cast<Map<String, dynamic>>() ??
         const <Map<String, dynamic>>[];
 
     return Scaffold(
@@ -224,6 +223,16 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
                       workoutType: workoutType,
                       gpsPoints: gpsPoints,
                       useMiles: _useMiles,
+                      elevationGainM: elevationGain > 0 ? elevationGain : null,
+                      splits: ShareSplit.fromRecordSplits(
+                        splits,
+                        totalKm: distance,
+                        totalSeconds: duration,
+                      ),
+                      elevationProfileM: ShareSplit.elevationFromTrackSamples(
+                        trackSamples,
+                      ),
+                      rpe: widget.record?.rpe as int?,
                     ),
                     source: 'run_detail',
                   );
@@ -529,7 +538,12 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
                   ],
                   if (avgCadence != null) ...[
                     const SizedBox(height: 16),
-                    _buildCadenceCard(context, avgCadence, peakCadence, trackSamples),
+                    _buildCadenceCard(
+                      context,
+                      avgCadence,
+                      peakCadence,
+                      trackSamples,
+                    ),
                   ],
                   if (splits.isNotEmpty) ...[
                     const SizedBox(height: 16),
@@ -867,13 +881,12 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
             dotData: FlDotData(
               show: true,
               checkToShowDot: (spot, bar) => spot == bar.spots.last,
-              getDotPainter: (spot, percent, bar, index) =>
-                  FlDotCirclePainter(
-                    radius: 3.5,
-                    color: color,
-                    strokeWidth: 2,
-                    strokeColor: c.surfaceAlt,
-                  ),
+              getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+                radius: 3.5,
+                color: color,
+                strokeWidth: 2,
+                strokeColor: c.surfaceAlt,
+              ),
             ),
             belowBarData: BarAreaData(
               show: true,
@@ -956,7 +969,12 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
         children: [
           Row(
             children: [
-              _buildStat(context, label: 'AVG HR', value: '$avgHr', unit: 'bpm'),
+              _buildStat(
+                context,
+                label: 'AVG HR',
+                value: '$avgHr',
+                unit: 'bpm',
+              ),
               if (peakHr != null) ...[
                 _buildDivider(context),
                 _buildStat(
@@ -1013,9 +1031,7 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
                     height: 8,
                     margin: EdgeInsets.only(right: b == bands.last ? 0 : 2),
                     decoration: BoxDecoration(
-                      color: b.$1 == activeZone
-                          ? b.$4
-                          : b.$4.withOpacity(0.25),
+                      color: b.$1 == activeZone ? b.$4 : b.$4.withOpacity(0.25),
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),

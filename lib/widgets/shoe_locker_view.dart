@@ -7,10 +7,15 @@ import 'package:flutter/material.dart';
 
 import '../models/shoe.dart';
 import '../theme/app_colors.dart';
+import '../utils/database_service.dart' show ShoeRunStats;
 import '../utils/unit_utils.dart';
 
 class ShoeLockerView extends StatelessWidget {
   final List<Shoe> shoes;
+
+  /// Runs linked to each pair, keyed by shoe id (own locker only — another
+  /// athlete's runs aren't on this device). Shown as "N runs" on the card.
+  final Map<String, ShoeRunStats> runStats;
   final bool editable;
   final Future<void> Function()? onAdd;
   final Future<void> Function(Shoe)? onEdit;
@@ -18,6 +23,7 @@ class ShoeLockerView extends StatelessWidget {
   const ShoeLockerView({
     super.key,
     required this.shoes,
+    this.runStats = const {},
     this.editable = false,
     this.onAdd,
     this.onEdit,
@@ -54,6 +60,7 @@ class ShoeLockerView extends StatelessWidget {
             ...active.map(
               (s) => _ShoeCard(
                 shoe: s,
+                stats: runStats[s.id],
                 useMiles: useMiles,
                 onTap: editable && onEdit != null ? () => onEdit!(s) : null,
               ),
@@ -65,6 +72,7 @@ class ShoeLockerView extends StatelessWidget {
             ...retired.map(
               (s) => _ShoeCard(
                 shoe: s,
+                stats: runStats[s.id],
                 useMiles: useMiles,
                 onTap: editable && onEdit != null ? () => onEdit!(s) : null,
               ),
@@ -88,10 +96,16 @@ class ShoeLockerView extends StatelessWidget {
 
 class _ShoeCard extends StatelessWidget {
   final Shoe shoe;
+  final ShoeRunStats? stats;
   final bool useMiles;
   final VoidCallback? onTap;
 
-  const _ShoeCard({required this.shoe, required this.useMiles, this.onTap});
+  const _ShoeCard({
+    required this.shoe,
+    this.stats,
+    required this.useMiles,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -99,6 +113,8 @@ class _ShoeCard extends StatelessWidget {
     final dist = UnitUtils.displayDistance(shoe.distanceKm, useMiles);
     final max = UnitUtils.displayDistance(shoe.maxDistanceKm, useMiles);
     final unit = UnitUtils.unitLabel(useMiles);
+    final runs = stats?.runCount ?? 0;
+    final runsLabel = runs == 0 ? '' : ' · $runs ${runs == 1 ? 'run' : 'runs'}';
     final barColor = shoe.isRetired
         ? c.textTertiary
         : (shoe.isPastTarget ? c.danger : c.chartAccent);
@@ -157,7 +173,8 @@ class _ShoeCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              '${dist.toStringAsFixed(0)} / ${max.toStringAsFixed(0)} $unit',
+              '${dist.toStringAsFixed(0)} / ${max.toStringAsFixed(0)} $unit'
+              '$runsLabel',
               style: TextStyle(
                 fontSize: 12,
                 color: c.textSecondary,

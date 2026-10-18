@@ -270,11 +270,19 @@ class WeekResolver {
         ? longRunDayIndex
         : sorted.last;
 
-    final qualityCount = HardDayPlanner.qualityCountFor(
+    final defaultQualityCount = HardDayPlanner.qualityCountFor(
       trainingDays: n,
       phase: phase,
       isCutback: isCutbackWeek,
     );
+    // Only Run-faster skeletons carry an override (null everywhere else, so
+    // every other plan resolves exactly as before). A cutback still keeps one
+    // quality session, and under 4 days there is no room for two hard days
+    // plus the long run, so the default applies there.
+    final override = weekTarget.qualityCountOverride;
+    final qualityCount = override == null || isCutbackWeek || n < 4
+        ? defaultQualityCount
+        : override;
 
     final placement = const HardDayPlanner().placeHardDays(
       trainingDayIndices: sorted,

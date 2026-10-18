@@ -60,6 +60,9 @@ class VolumeGuidance {
     '10k' => RaceDistance.tenK,
     'half_marathon' => RaceDistance.halfMarathon,
     'marathon' => RaceDistance.marathon,
+    // General fitness trains like a 10K block (volumeReferenceDistance), and
+    // so do Run faster and Intro to running.
+    'fitness' || 'run_faster' || 'intro' => RaceDistance.tenK,
     _ => RaceDistance.fiveK,
   };
 

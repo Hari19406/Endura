@@ -97,6 +97,14 @@ class VdotAdaptationGuard {
   /// Weeks at the end of the plan that count as taper: the final week for
   /// plans up to 8 weeks, otherwise 3 for a marathon, 2 for a half, 1 else.
   static int taperWeeks({required int planWeeks, required String goalRace}) {
+    // General fitness, Run faster and Intro plans have no race and no taper
+    // (RacePlanBuilder), so their final weeks must not freeze upward VDOT
+    // nudges.
+    if (goalRace == 'fitness' ||
+        goalRace == 'run_faster' ||
+        goalRace == 'intro') {
+      return 0;
+    }
     if (planWeeks <= 8) return 1;
     return switch (goalRace) {
       'marathon' => 3,

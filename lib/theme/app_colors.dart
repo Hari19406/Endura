@@ -51,8 +51,8 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Positive / success.
   final Color success;
 
-  /// Brand cyan used for data-viz highlights (charts, graphs). Same value as
-  /// the paywall brand color — does not invert between palettes.
+  /// Brand cyan used for data-viz highlights (charts, graphs). Neon #00E5CC
+  /// on dark; a deeper teal on light so text/icons clear AA on white.
   final Color chartAccent;
 
   /// Pace-trend chart line (run detail). Does not invert between palettes.
@@ -70,7 +70,8 @@ class AppColors extends ThemeExtension<AppColors> {
 
   /// Champagne gold — a second, deliberately rare accent reserved for
   /// "premium"/locked signifiers (paywall best-value badge, locked-workout
-  /// padlock). Does not invert between palettes; [accent] stays the action
+  /// padlock). Champagne on dark, a deeper bronze-gold on light so labels stay
+  /// readable on white; [accent] stays the action
   /// color everywhere else so it never gets confused with this cue.
   final Color premiumGold;
 
@@ -104,10 +105,8 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color workoutInterval;
   final Color workoutLong;
 
-  /// Rest-day circle fill — pure white by design (a deliberate rest reads as
-  /// a clean, empty slot, not another muted/gray status). Does not invert
-  /// between palettes; day-circle widgets pair it with a [border] ring so it
-  /// stays visible against a light-theme card background too.
+  /// Rest-day color — near-white on dark (a deliberate rest reads as a clean,
+  /// empty slot); neutral gray on light, where near-white vanished on cards.
   final Color workoutRest;
 
   const AppColors({
@@ -149,7 +148,7 @@ class AppColors extends ThemeExtension<AppColors> {
     surfaceAlt: Color(0xFFFFFFFF),
     textPrimary: Color(0xFF0A0A0A),
     textSecondary: Color(0xFF666666),
-    textTertiary: Color(0xFF999999),
+    textTertiary: Color(0xFF767676),
     textFaint: Color(0xFFBDBDBD),
     border: Color(0xFFE8E8E8),
     divider: Color(0xFFEEEEEE),
@@ -157,11 +156,11 @@ class AppColors extends ThemeExtension<AppColors> {
     onAccent: Color(0xFFFFFFFF),
     danger: Color(0xFFD32F2F),
     success: Color(0xFF388E3C),
-    chartAccent: Color(0xFF00E5CC),
+    chartAccent: Color(0xFF007F73),
     paceAccent: Color(0xFF6A4FFF),
     elevationAccent: Color(0xFFC97B1D),
     cadenceAccent: Color(0xFF1FA97A),
-    premiumGold: Color(0xFFE3C170),
+    premiumGold: Color(0xFF8A6A12),
     goldAccent: Color(0xFFA35B00),
     heroGradientStart: Color(0xFF8B1E9F),
     heroGradientEnd: Color(0xFF591A9C),
@@ -173,11 +172,11 @@ class AppColors extends ThemeExtension<AppColors> {
     chartGrid: Color(0x0F000000),
     hrAccent: Color(0xFFD6255F),
     scrim: Color(0x99000000),
-    workoutEasy: Color(0xFF00E676),
-    workoutTempo: Color(0xFFFFB300), // Warm Gold / Amber
-    workoutInterval: Color(0xFFFF007F), // Hot Magenta
-    workoutLong: Color(0xFF00B0FF), // Electric Sky Blue
-    workoutRest: Color(0xFFF4F4F6),
+    workoutEasy: Color(0xFF00873E),
+    workoutTempo: Color(0xFFA86400), // Deep Amber (AA on white)
+    workoutInterval: Color(0xFFD6006A), // Deep Magenta
+    workoutLong: Color(0xFF0072C6), // Strong Blue
+    workoutRest: Color(0xFF8E8E93), // gray dot, visible on white
   );
 
   static const AppColors dark = AppColors(

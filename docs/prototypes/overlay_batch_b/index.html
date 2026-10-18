@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Endura Overlays — Batch B</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800;900&family=Barlow+Condensed:wght@700;900&family=IBM+Plex+Mono:wght@400;500;700&family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+/* Page chrome — Night Ultra dark tokens (lib/theme/app_colors.dart). */
+:root {
+  --background: #0A0B0F; --surface: #12131A; --surface-alt: #181A24;
+  --text-primary: #F4F4F5; --text-secondary: #B4B4B8; --label: #8A8A8F;
+  --border: #202230; --chart: #00E5CC;
+  --shadow: 0 1px 4px rgba(0,0,0,.54);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--background); color: var(--text-primary);
+  font-family: Inter, system-ui, sans-serif; padding: 28px 16px 64px;
+}
+header { max-width: 1180px; margin: 0 auto 22px; }
+h1 { font-size: 22px; font-weight: 700; letter-spacing: -.2px; }
+header p { color: var(--text-secondary); font-size: 14px; margin-top: 6px; line-height: 1.5; max-width: 780px; }
+
+.controls {
+  max-width: 1180px; margin: 0 auto 26px; display: flex; flex-wrap: wrap; gap: 14px 26px;
+  padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+}
+.ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ctl > span { font-size: 11px; font-weight: 600; letter-spacing: 1.2px; color: var(--label); text-transform: uppercase; margin-right: 2px; }
+.seg { display: flex; }
+.seg button {
+  background: transparent; color: var(--text-secondary); border: 1px solid var(--border);
+  padding: 6px 11px; font: 500 13px Inter, sans-serif; cursor: pointer;
+}
+.seg button:first-child { border-radius: 8px 0 0 8px; }
+.seg button:last-child { border-radius: 0 8px 8px 0; }
+.seg button + button { border-left: none; }
+.seg button.on { background: var(--surface-alt); color: var(--text-primary); border-color: var(--chart); }
+.sw { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; }
+.sw.on { border-color: var(--text-primary); box-shadow: 0 0 0 2px var(--background) inset; }
+.sw.auto { background: conic-gradient(#fff 0 25%, #FFB300 0 50%, #00E5CC 0 75%, #FF007F 0); }
+
+.grid {
+  max-width: 1180px; margin: 0 auto; display: grid; gap: 28px 22px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.item { display: flex; flex-direction: column; gap: 12px; }
+.frame {
+  width: 100%; max-width: 340px; margin: 0 auto; aspect-ratio: 9 / 16;
+  border-radius: 14px; overflow: hidden; position: relative; border: 1px solid var(--border);
+  container-type: inline-size;
+}
+.meta { max-width: 340px; margin: 0 auto; width: 100%; }
+.meta h2 { font-size: 16px; font-weight: 700; }
+.meta dl { margin-top: 8px; display: grid; grid-template-columns: 74px 1fr; gap: 5px 10px; font-size: 12.5px; line-height: 1.45; }
+.meta dt { color: var(--label); font-weight: 600; }
+.meta dd { color: var(--text-secondary); }
+.meta .warn { color: #FFB300; }
+.meta .ok { color: #00E676; }
+
+/* ── Backdrops (same stand-ins as the app's Golden / Night / Bright) ────── */
+.bg { position: absolute; inset: 0; }
+.bg-golden {
+  background:
+    radial-gradient(60% 40% at 70% 28%, rgba(255,196,120,.85), transparent 70%),
+    linear-gradient(180deg, #F08A4B 0%, #C2556B 38%, #5B2A6E 70%, #1E1630 100%);
+}
+.bg-night {
+  background:
+    radial-gradient(6% 3.5% at 22% 30%, rgba(255,190,90,.7), transparent),
+    radial-gradient(5% 3% at 78% 22%, rgba(120,190,255,.6), transparent),
+    radial-gradient(8% 4.5% at 64% 62%, rgba(255,90,120,.45), transparent),
+    radial-gradient(5% 3% at 30% 74%, rgba(255,220,140,.5), transparent),
+    linear-gradient(180deg, #0B1630 0%, #13224A 45%, #1B1B2A 100%);
+}
+.bg-bright {
+  background:
+    radial-gradient(70% 30% at 50% 10%, #FFFFFF, transparent 70%),
+    linear-gradient(180deg, #BFE3F7 0%, #DCEFF8 48%, #EAD9B8 62%, #D9C49A 100%);
+}
+.bg-checker {
+  background-color: #2C2C2E;
+  background-image:
+    linear-gradient(45deg, #3A3A3C 25%, transparent 25%), linear-gradient(-45deg, #3A3A3C 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #3A3A3C 75%), linear-gradient(-45deg, transparent 75%, #3A3A3C 75%);
+  background-size: 20px 20px; background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+/* ── Overlay canvas: 360×640 export, sized in cqw (1cqw = 3.6 export px) ── */
+.ov {
+  position: absolute; inset: 0; color: #fff; text-shadow: var(--shadow);
+  padding: 8.9cqw 7.8cqw 7.8cqw; display: flex; flex-direction: column;
+  --accent: #fff;
+}
+.brand {
+  font: 900 4.7cqw/1 'Barlow Condensed', sans-serif; letter-spacing: 1cqw;
+  text-shadow: 0 1px 4px rgba(0,0,0,.54), 0 2px 10px rgba(0,0,0,.38);
+}
+
+/* 7 · Split Receipt — a paper slip is the sticker */
+.t-rcpt { align-items: center; justify-content: center; }
+.rcpt {
+  --paper: #F4F1EA; --ink: #1B1B1D;
+  position: relative; width: 70cqw; background: var(--paper); color: var(--ink); text-shadow: none;
+  padding: 6cqw 5.4cqw 6.4cqw; transform: rotate(-2.2deg);
+  font: 500 2.9cqw/1.5 'IBM Plex Mono', monospace;
+  filter: drop-shadow(0 2.2cqw 3cqw rgba(0,0,0,.4));
+}
+.rcpt::before, .rcpt::after {
+  content: ''; position: absolute; left: 0; right: 0; height: 2.4cqw;
+  background:
+    linear-gradient(135deg, var(--paper) 50%, transparent 50%) 0 0 / 2.4cqw 2.4cqw repeat-x,
+    linear-gradient(-135deg, var(--paper) 50%, transparent 50%) 0 0 / 2.4cqw 2.4cqw repeat-x;
+}
+.rcpt::before { top: -2.4cqw; transform: scaleY(-1); }
+.rcpt::after { bottom: -2.4cqw; }
+.rcpt .hd { text-align: center; font: 700 4.6cqw/1 'Barlow Condensed', sans-serif; letter-spacing: 1.2cqw; }
+.rcpt .sub { text-align: center; font-size: 2.5cqw; letter-spacing: .3cqw; margin-top: 1.4cqw; opacity: .75; }
+.rcpt hr { border: none; border-top: .35cqw dashed var(--ink); opacity: .55; margin: 2.6cqw 0; }
+.rcpt .ln { display: flex; gap: 1.4cqw; white-space: nowrap; }
+.rcpt .ln .dots { flex: 1; overflow: hidden; opacity: .35; }
+.rcpt .ln .dots::before { content: '..........................................................'; }
+.rcpt .ln.fast { font-weight: 700; }
+.rcpt .ln.fast .tag { background: var(--hl); color: var(--hl-ink); padding: 0 .9cqw; border-radius: .6cqw; font-size: 2.3cqw; align-self: center; line-height: 1.6; }
+.rcpt .tot { display: flex; justify-content: space-between; font: 700 3.6cqw/1.4 'IBM Plex Mono', monospace; }
+.rcpt .foot { text-align: center; font-size: 2.4cqw; letter-spacing: .4cqw; margin-top: 3cqw; opacity: .8; }
+.rcpt .bars { display: flex; justify-content: center; gap: .5cqw; margin-top: 2.4cqw; height: 4cqw; align-items: flex-end; }
+.rcpt .bars i { width: .9cqw; background: var(--ink); opacity: .85; }
+
+/* 8 · Highlighter Sentence */
+.t-hl { justify-content: center; }
+.t-hl .sent {
+  font: 400 9.4cqw/1.32 'Instrument Serif', serif; letter-spacing: -.1cqw;
+}
+.t-hl mark {
+  background: none; color: var(--hl-ink); text-shadow: none; padding: 0 1cqw; margin: 0 -.3cqw;
+  background-image: linear-gradient(transparent 12%, var(--hl) 12%, var(--hl) 90%, transparent 90%);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; border-radius: .8cqw;
+}
+.t-hl .brand { margin-top: 9cqw; }
+
+/* 9 · Max Says */
+.t-max { justify-content: center; }
+.t-max .q { font: 400 34cqw/.6 'Instrument Serif', serif; color: var(--accent); height: 15cqw; }
+.t-max .line { font: italic 400 8.6cqw/1.2 'Instrument Serif', serif; letter-spacing: -.1cqw; }
+.sel { background: transparent; color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 10px; font: 500 13px Inter, sans-serif; }
+.sel option { background: var(--surface); }
+.t-max .stats { margin-top: 9cqw; padding-top: 4cqw; border-top: 1.5px solid rgba(255,255,255,.5);
+  display: flex; justify-content: space-between; font: 700 3.6cqw/1 Archivo, sans-serif; letter-spacing: .3cqw; }
+.t-max .stats small { display: block; font: 600 2.3cqw/1 Inter, sans-serif; letter-spacing: .5cqw; opacity: .75; margin-bottom: 1.4cqw; }
+.t-max .brand { margin-top: 7cqw; align-self: center; }
+
+/* 10 · Plan Progress */
+.t-plan { justify-content: center; }
+.t-plan .wk { font: 700 3.3cqw/1 Inter, sans-serif; letter-spacing: .8cqw; opacity: .9; }
+.t-plan .big { font: 900 30cqw/.84 Archivo, sans-serif; letter-spacing: -1.4cqw; margin-top: 3cqw; }
+.t-plan .big small { font: 800 7cqw/1 Archivo, sans-serif; letter-spacing: 0; margin-left: 1.6cqw; }
+.t-plan .to { font: 800 4.6cqw/1.2 Archivo, sans-serif; letter-spacing: .4cqw; margin-top: 2.4cqw; }
+.t-plan .segs { display: flex; gap: 1cqw; margin-top: 8cqw; }
+.t-plan .segs i {
+  flex: 1; height: 3.2cqw; border-radius: .8cqw; border: 1.5px solid rgba(255,255,255,.55);
+  box-shadow: 0 1px 3px rgba(0,0,0,.35);
+}
+.t-plan .segs i.done { background: var(--accent); border-color: var(--accent); }
+.t-plan .segs i.now { background: var(--accent); border-color: #fff; height: 5.4cqw; margin-top: -1.1cqw;
+  box-shadow: 0 0 2.4cqw var(--accent), 0 1px 3px rgba(0,0,0,.35); }
+.t-plan .scale { display: flex; justify-content: space-between; font: 600 2.4cqw/1 Inter, sans-serif; letter-spacing: .4cqw; opacity: .75; margin-top: 2cqw; }
+.t-plan .today { margin-top: 9cqw; font: 600 3.2cqw/1.5 Inter, sans-serif; letter-spacing: .3cqw; }
+.t-plan .today b { font: 800 4.6cqw/1.2 Archivo, sans-serif; letter-spacing: .2cqw; display: block; }
+.t-plan .brand { margin-top: 8cqw; }
+
+/* 11 · Elevation Strip */
+.t-elev { justify-content: flex-end; }
+.t-elev .dist { font: 900 22cqw/.86 Archivo, sans-serif; letter-spacing: -1cqw; }
+.t-elev .dist small { font: 800 7cqw/1 Archivo, sans-serif; letter-spacing: 0; margin-left: 1.4cqw; }
+.t-elev .meta2 { font: 600 3.3cqw/1 Inter, sans-serif; letter-spacing: .6cqw; margin-top: 3cqw; opacity: .9; }
+.t-elev .chart { position: relative; margin-top: 8cqw; height: 34cqw; }
+.t-elev .chart svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 3px rgba(0,0,0,.5)); }
+.t-elev .chart .hi, .t-elev .chart .lo { position: absolute; font: 700 2.6cqw/1 Inter, sans-serif; letter-spacing: .4cqw; }
+.t-elev .chart .lo { left: 0; bottom: -5cqw; } .t-elev .chart .km { position: absolute; right: 0; bottom: -5cqw; font: 700 2.6cqw/1 Inter, sans-serif; letter-spacing: .4cqw; }
+.t-elev .gain { display: flex; gap: 6cqw; margin-top: 10cqw; }
+.t-elev .gain div { font: 800 5.4cqw/1 Archivo, sans-serif; }
+.t-elev .gain small { display: block; font: 600 2.4cqw/1 Inter, sans-serif; letter-spacing: .5cqw; opacity: .75; margin-bottom: 1.6cqw; }
+.t-elev .brand { margin-top: 8cqw; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Endura share overlays: Batch B</h1>
+  <p>Five overlays only Endura can make, because they use splits, the elevation profile, coach Max and the training plan. Same 360×640 export and the same controls as the app's share sheet (backdrop, units, accent). These are mockups only; nothing is wired into the app yet.</p>
+</header>
+
+<div class="controls">
+  <div class="ctl"><span>Backdrop</span>
+    <div class="seg" id="bgSeg">
+      <button data-v="checker" class="on">Transparent</button><button data-v="golden">Golden</button><button data-v="night">Night</button><button data-v="bright">Bright</button>
+    </div>
+  </div>
+  <div class="ctl"><span>Run</span>
+    <div class="seg" id="runSeg">
+      <button data-v="easy" class="on">Easy 8K</button><button data-v="fivek">5K PB</button><button data-v="mara">Marathon</button>
+    </div>
+  </div>
+  <div class="ctl"><span>Units</span>
+    <div class="seg" id="unitSeg"><button data-v="km" class="on">km</button><button data-v="mi">mi</button></div>
+  </div>
+  <div class="ctl" id="accentCtl"><span>Accent</span></div>
+  <div class="ctl"><span>Max line</span><select class="sel" id="maxSel"></select>
+    <div class="seg" id="verSeg"><button data-v="0" class="on">v1</button><button data-v="1">v2</button><button data-v="2">v3</button></div>
+  </div>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<script>
+// Deterministic pseudo-random so every reload draws the same splits/profile.
+function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+
+const RUNS = {
+  easy: {
+    km: 8.24, paceSec: 308, dur: 2541, elevM: 46, date: new Date(2026, 9, 14, 6, 12), type: 'Easy Run', city: 'Vellore',
+    seed: 7, jitter: 9, hills: 0.35, base: 212,
+    plan: { week: 6, of: 16, phase: 'Build', days: 58, race: 'Marathon' },
+  },
+  fivek: {
+    km: 5.02, paceSec: 289, dur: 1451, elevM: 12, date: new Date(2026, 9, 11, 17, 40), type: 'Time Trial', city: 'Chennai',
+    seed: 3, jitter: 6, hills: 0.12, base: 8,
+    plan: { week: 9, of: 10, phase: 'Taper', days: 6, race: '5K' },
+  },
+  mara: {
+    km: 42.31, paceSec: 295, dur: 12485, elevM: 214, date: new Date(2026, 11, 7, 5, 0), type: 'Race', city: 'Bengaluru',
+    seed: 11, jitter: 12, hills: 1, base: 880,
+    plan: { week: 16, of: 16, phase: 'Race', days: 0, race: 'Marathon' },
+  },
+};
+
+const ACCENTS = [
+  { v: 'auto', label: 'Template default' },
+  { v: '#FFFFFF' }, { v: '#00E5CC' }, { v: '#FFB300' }, { v: '#FF007F' }, { v: '#00B0FF' }, { v: '#00E676' },
+];
+const state = { bg: 'checker', run: 'easy', unit: 'km', accent: 'auto', maxSit: 'auto', maxVer: 0 };
+
+// Max's share lines: short (fits ~3 lines on the card), always positive,
+// picked from the same signals the post-run coach message already uses.
+// Situations are checked top-down; the first that matches the run wins.
+// Each has 3 versions, rotated by the runner's run count so the same person
+// doesn't see the same line every week.
+const MAX_LINES = [
+  { v: 'first', label: 'First ever run', lines: [
+    () => `First one's in the bank. Everything starts here.`,
+    () => `Run one, done. Now we build.`,
+    () => `Day one. The hardest step is already behind you.`,
+  ] },
+  { v: 'milestone', label: 'Milestone (10th / 25th / 50th run)', lines: [
+    () => `Ten runs in. That's not motivation any more, that's discipline.`,
+    () => `Ten sessions deep. The habit is forming. Protect it.`,
+    () => `Ten runs. Most people stop before this. You didn't.`,
+  ] },
+  { v: 'raceday', label: 'Race day', lines: [
+    f => `${f.plan.of} weeks of work, done in one morning. You earned every metre.`,
+    () => `Race day, done. Every early alarm led to this.`,
+    () => `You showed up trained and you ran like it. Proud of this one.`,
+  ] },
+  { v: 'raceweek', label: 'Race week', lines: [
+    () => `Six days out. The work is done. Stay loose, stay sharp.`,
+    () => `Race week. Nothing left to build, just keep the legs ticking.`,
+    () => `Final stretch. The fitness is already in the bank.`,
+  ] },
+  { v: 'pb', label: 'New personal best', lines: [
+    () => `New best. The work you've been putting in just showed up on the clock.`,
+    () => `PB. That's not luck, that's weeks of training paying out.`,
+    () => `Faster than you've ever been. Remember this feeling.`,
+  ] },
+  { v: 'longest', label: 'Longest run ever', lines: [
+    f => `New longest run: ${f.dist} ${f.ul}. Your ceiling just moved.`,
+    f => `${f.dist} ${f.ul}, the farthest you've ever run. That distance is yours now.`,
+    () => `Longest run yet. Every long run from here builds on this one.`,
+  ] },
+  { v: 'taper', label: 'Taper phase', lines: [
+    () => `Taper run done. Legs sharp, tank full.`,
+    () => `Less is more right now. You're arriving ready, not empty.`,
+    () => `Taper week. Trust the work and stay loose.`,
+  ] },
+  { v: 'cutback', label: 'Cutback week', lines: [
+    () => `Cutback week. Less volume, more absorbing. This is where the gains land.`,
+    () => `Easier week, on purpose. Recovery is part of the plan.`,
+    () => `Lighter load, stronger legs. That's what cutback weeks are for.`,
+  ] },
+  { v: 'long', label: 'Long run', lines: [
+    f => `${f.dist} ${f.ul} long run done. This is where race day gets built.`,
+    f => `${f.dist} ${f.ul} of time on feet, banked.`,
+    () => `Long run done. The engine just got bigger.`,
+  ] },
+  { v: 'tempo', label: 'Tempo / threshold', lines: [
+    () => `Comfortably hard, held all the way. That's threshold done right.`,
+    () => `Tempo done. Holding pace when it bites is the whole skill.`,
+    () => `Sustained, controlled, strong. Textbook threshold.`,
+  ] },
+  { v: 'interval', label: 'Intervals', lines: [
+    () => `Every rep landed. Speed is a skill, and you're practising it.`,
+    () => `Intervals done. Short pain, long gains.`,
+    () => `Hard reps, honest effort. That's how you get faster.`,
+  ] },
+  { v: 'easy', label: 'Easy run', lines: [
+    f => `Easy means easy. Another ${f.dist} ${f.ul} of base, banked.`,
+    () => `Kept it genuinely easy. Most runners can't. You just did.`,
+    f => `Easy runs build the engine. ${f.dist} ${f.ul} more in the tank.`,
+  ] },
+  { v: 'rough', label: 'Tough day (high effort)', lines: [
+    () => `Not every run feels good. Showing up anyway is the whole sport.`,
+    () => `Tough one today. You still finished it, and that counts.`,
+    () => `Hard days build the toughness easy days can't.`,
+  ] },
+];
+const maxSituation = () => MAX_LINES.find(m => m.v === (state.maxSit === 'auto' ? RUN_SIT[state.run] : state.maxSit));
+const RUN_SIT = { easy: 'easy', fivek: 'pb', mara: 'raceday' };
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const pad = n => String(n).padStart(2, '0');
+const mmss = s => `${Math.floor(s / 60)}:${pad(Math.round(s % 60))}`;
+const clock = d => { const h = Math.floor(d / 3600), m = Math.floor(d % 3600 / 60), s = Math.round(d % 60); return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`; };
+
+function fmt(r) {
+  const mi = state.unit === 'mi';
+  const k = mi ? 1.609344 : 1;
+  const dist = r.km / k, pace = r.paceSec * k;
+  const h = Math.floor(r.dur / 3600), m = Math.floor(r.dur % 3600 / 60), s = r.dur % 60;
+  const hr = r.date.getHours();
+  const part = hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : hr < 21 ? 'evening' : 'night';
+
+  // Splits: whole units plus a partial last split, paces jittered around avg.
+  const rand = rng(r.seed);
+  const whole = Math.floor(dist), rest = +(dist - whole).toFixed(2);
+  const splits = [];
+  for (let i = 0; i < whole; i++) splits.push({ label: pad(i + 1), d: 1, pace: pace + (rand() - .5) * 2 * r.jitter * k - i * .4 * k });
+  if (rest >= .05) splits.push({ label: dist.toFixed(2), d: rest, pace: pace - 6 * k, partial: true });
+
+  // Elevation profile: rolling sine mix scaled to the run's hilliness.
+  const prof = Array.from({ length: 64 }, (_, i) => {
+    const t = i / 63;
+    return r.base + r.hills * (18 * Math.sin(t * 7.1 + r.seed) + 11 * Math.sin(t * 17.3) + 26 * Math.sin(t * 2.4 + 1)) + rand() * 3 * r.hills;
+  });
+
+  return {
+    mi, u: mi ? 'MI' : 'KM', ul: mi ? 'mi' : 'km',
+    dist: dist.toFixed(2), pace: mmss(pace), clock: clock(r.dur),
+    words: h ? `${h}h ${m}m` : `${m}m ${s}s`,
+    elev: mi ? `${Math.round(r.elevM * 3.28084)} FT` : `${r.elevM} M`,
+    elevUnit: mi ? 'FT' : 'M', elevK: mi ? 3.28084 : 1,
+    day: DAYS[r.date.getDay()], part,
+    dateLong: `${pad(r.date.getDate())} ${MON[r.date.getMonth()]} ${r.date.getFullYear()}`,
+    time: `${pad(hr)}:${pad(r.date.getMinutes())}`,
+    type: r.type.toUpperCase(), typeLower: r.type.toLowerCase(), city: r.city,
+    splits, prof, plan: r.plan,
+  };
+}
+const acc = def => state.accent === 'auto' ? def : state.accent;
+// Ink colour on a highlighter/accent fill: dark on light accents, white on magenta.
+const inkOn = c => {
+  const n = parseInt(c.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#141416' : '#FFFFFF';
+};
+
+const TEMPLATES = [
+  {
+    name: 'Split Receipt', n: 7,
+    idea: 'An itemised thermal receipt of your run: one line per split, a total, fastest split tagged',
+    twist: 'The paper slip itself is the sticker (torn edges, slight tilt, soft shadow). Long runs group into 5-split blocks so a marathon still fits',
+    fonts: 'IBM Plex Mono, Barlow Condensed',
+    data: '<span class="ok">Splits exist</span> (activity telemetry) but need adding to ShareRunData',
+    render: (f) => {
+      const hl = acc('#FFB300');
+      let rows = f.splits;
+      let grouped = false;
+      if (rows.length > 10) {
+        grouped = true;
+        const g = [];
+        for (let i = 0; i < rows.length; i += 5) {
+          const chunk = rows.slice(i, i + 5);
+          const d = chunk.reduce((a, s) => a + s.d, 0);
+          const t = chunk.reduce((a, s) => a + s.pace * s.d, 0);
+          const last = chunk[chunk.length - 1];
+          g.push({ label: `${chunk[0].label}-${last.partial ? 'END' : last.label}`, d, pace: t / d, time: t });
+        }
+        rows = g;
+      }
+      const fastest = rows.filter(s => !s.partial).reduce((a, s) => (s.pace < a.pace ? s : a), rows[0]);
+      const lines = rows.map(s => `
+        <div class="ln ${s === fastest ? 'fast' : ''}">
+          <span>${f.u} ${s.label}</span><span class="dots"></span>
+          ${s === fastest ? '<span class="tag">FASTEST</span>' : ''}
+          <span>${grouped ? clock(s.time) : mmss(s.pace)}</span>
+        </div>`).join('');
+      const bars = Array.from({ length: 22 }, (_, i) => `<i style="height:${30 + ((i * 37) % 70)}%"></i>`).join('');
+      return `<div class="ov t-rcpt" style="--hl:${hl};--hl-ink:${inkOn(hl)}">
+        <div class="rcpt">
+          <div class="hd">ENDURA</div>
+          <div class="sub">${f.type} · ${f.city.toUpperCase()}<br>${f.dateLong} · ${f.time}</div>
+          <hr>
+          ${grouped ? `<div class="ln" style="opacity:.6"><span>SPLIT</span><span class="dots"></span><span>TIME</span></div>` : `<div class="ln" style="opacity:.6"><span>SPLIT</span><span class="dots"></span><span>PACE</span></div>`}
+          ${lines}
+          <hr>
+          <div class="tot"><span>TOTAL</span><span>${f.dist} ${f.u}</span></div>
+          <div class="ln"><span>TIME</span><span class="dots"></span><span>${f.clock}</span></div>
+          <div class="ln"><span>AVG PACE</span><span class="dots"></span><span>${f.pace} /${f.ul}</span></div>
+          <div class="ln"><span>ELEV GAIN</span><span class="dots"></span><span>${f.elev}</span></div>
+          <hr>
+          <div class="foot">COACHED BY ENDURA · NO REFUNDS ON EFFORT</div>
+          <div class="bars">${bars}</div>
+        </div>
+      </div>`;
+    },
+  },
+  {
+    name: 'Highlighter Sentence', n: 8,
+    idea: 'Your run as one sentence, with the numbers marked in highlighter',
+    twist: 'No paper card: big serif text floats on the photo and the highlighter strokes carry the accent. Ink colour flips automatically for contrast',
+    fonts: 'Instrument Serif',
+    data: '<span class="ok">City already wired</span> (geocoded in the share sheet); day/time from the run date',
+    render: (f) => {
+      const hl = acc('#FFB300');
+      const m = t => `<mark>${t}</mark>`;
+      return `<div class="ov t-hl" style="--hl:${hl};--hl-ink:${inkOn(hl)}">
+        <div class="sent">Ran ${m(`${f.dist} ${f.ul}`)} through ${m(f.city)} in ${m(f.words)}, at ${m(`${f.pace}/${f.ul}`)} on a ${f.day} ${f.part}.</div>
+        <div class="brand">ENDURA</div>
+      </div>`;
+    },
+  },
+  {
+    name: 'Max Says', n: 9,
+    idea: 'A line from coach Max about this exact run, instead of a famous quote',
+    twist: 'Big accent quote mark, italic serif line, Max "signature" with a monogram, small stat row underneath',
+    fonts: 'Instrument Serif, Inter, Archivo',
+    data: '<span class="warn">Needs a new short "share line" pool</span> picked by the same signals as the post-run coach message (see "Max line" control for all situations)',
+    render: (f) => `<div class="ov t-max" style="--accent:${acc('#00E5CC')}">
+      <div class="q">“</div>
+      <div class="line">${maxSituation().lines[+state.maxVer](f)}</div>
+      <div class="stats">
+        <div><small>DIST</small>${f.dist} ${f.u}</div>
+        <div><small>PACE</small>${f.pace} /${f.u}</div>
+        <div><small>TIME</small>${f.clock}</div>
+      </div>
+      <div class="brand">ENDURA</div>
+    </div>`,
+  },
+  {
+    name: 'Plan Progress', n: 10,
+    idea: 'Where this run sits in your training block: week X of Y and days to race day',
+    twist: 'One bar segment per plan week, the current week raised and glowing. On race day it flips to "RACE DAY" with every week filled',
+    fonts: 'Archivo 800/900, Inter',
+    data: '<span class="warn">Needs plan week, total weeks, phase and race date</span> (available on the summary screen). Free runs with no plan fall back to "RUN #N THIS YEAR"',
+    render: (f) => {
+      const p = f.plan;
+      const segs = Array.from({ length: p.of }, (_, i) =>
+        `<i class="${i + 1 < p.week || p.days === 0 ? 'done' : i + 1 === p.week ? 'now' : ''}"></i>`).join('');
+      const raceDay = p.days === 0;
+      return `<div class="ov t-plan" style="--accent:${acc('#00E5CC')}">
+        <div class="wk">WEEK ${p.week} OF ${p.of} · ${p.phase.toUpperCase()} PHASE</div>
+        ${raceDay
+          ? `<div class="big" style="font-size:22cqw">RACE<br>DAY</div><div class="to">${p.race.toUpperCase()} · DONE</div>`
+          : `<div class="big">${p.days}<small>DAYS</small></div><div class="to">TO ${p.race.toUpperCase()} DAY</div>`}
+        <div class="segs">${segs}</div>
+        <div class="scale"><span>WK 1</span><span>WK ${p.of}</span></div>
+        <div class="today">${raceDay ? 'RACE' : 'TODAY'} · ${f.type}<b>${f.dist} ${f.u} · ${f.pace} /${f.ul} · ${f.clock}</b></div>
+        <div class="brand">ENDURA</div>
+      </div>`;
+    },
+  },
+  {
+    name: 'Elevation Strip', n: 11,
+    idea: 'The run\'s elevation profile as a filled ridge line under a big distance',
+    twist: 'Fading accent fill, high-point marker, distance axis; climb and high point stats',
+    fonts: 'Archivo 800/900, Inter',
+    data: '<span class="warn">Needs altitude samples</span> (exist in activity telemetry; not on the post-run summary yet). Hidden when a run has no altitude',
+    render: (f, i) => {
+      const c = acc('#FFFFFF');
+      const pts = f.prof;
+      const lo = Math.min(...pts), hi = Math.max(...pts);
+      const span = Math.max(hi - lo, 20);
+      const xy = pts.map((v, j) => [j / (pts.length - 1) * 100, 92 - (v - lo) / span * 80]);
+      const line = xy.map((p, j) => `${j ? 'L' : 'M'}${p[0].toFixed(2)} ${p[1].toFixed(2)}`).join(' ');
+      const peak = xy[pts.indexOf(hi)];
+      const id = 'eg' + i;
+      return `<div class="ov t-elev">
+        <div class="dist">${f.dist}<small>${f.u}</small></div>
+        <div class="meta2">${f.type} · ${f.pace} /${f.ul} · ${f.clock}</div>
+        <div class="chart">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+            <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="${c}" stop-opacity="0"/>
+            </linearGradient></defs>
+            <path d="${line} L100 100 L0 100 Z" fill="url(#${id})"/>
+            <path d="${line}" fill="none" stroke="${c}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+            <line x1="${peak[0]}" y1="${peak[1]}" x2="${peak[0]}" y2="100" stroke="${c}" stroke-width="1" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>
+          </svg>
+          <div class="hi" style="left:calc(${peak[0]}% - 5cqw);top:calc(${peak[1]}% - 7cqw)">▲ ${Math.round(hi * f.elevK)} ${f.elevUnit}</div>
+          <div class="lo">0</div><div class="km">${f.dist} ${f.u}</div>
+        </div>
+        <div class="gain">
+          <div><small>CLIMB</small>${f.elev}</div>
+          <div><small>HIGH POINT</small>${Math.round(hi * f.elevK)} ${f.elevUnit}</div>
+          <div><small>LOW POINT</small>${Math.round(lo * f.elevK)} ${f.elevUnit}</div>
+        </div>
+        <div class="brand">ENDURA</div>
+      </div>`;
+    },
+  },
+];
+
+function render() {
+  const f = fmt(RUNS[state.run]);
+  document.getElementById('grid').innerHTML = TEMPLATES.map((t, i) => `
+    <div class="item">
+      <div class="frame"><div class="bg bg-${state.bg}"></div>${t.render(f, i)}</div>
+      <div class="meta">
+        <h2>${t.n}. ${t.name}</h2>
+        <dl>
+          <dt>Idea</dt><dd>${t.idea}</dd>
+          <dt>Design</dt><dd>${t.twist}</dd>
+          <dt>Fonts</dt><dd>${t.fonts}</dd>
+          <dt>Data</dt><dd>${t.data}</dd>
+          ${t.n === 9 ? `<dt>Versions</dt><dd>${maxSituation().lines.map((l, k) => `${k + 1}. ${l(f)}`).join('<br>')}</dd>` : ''}
+        </dl>
+      </div>
+    </div>`).join('');
+}
+
+function wireSeg(id, key) {
+  const seg = document.getElementById(id);
+  seg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    state[key] = b.dataset.v; render();
+  });
+}
+wireSeg('bgSeg', 'bg'); wireSeg('runSeg', 'run'); wireSeg('unitSeg', 'unit'); wireSeg('verSeg', 'maxVer');
+
+const accCtl = document.getElementById('accentCtl');
+ACCENTS.forEach(a => {
+  const el = document.createElement('button');
+  el.className = 'sw' + (a.v === 'auto' ? ' auto on' : '');
+  if (a.v !== 'auto') el.style.background = a.v;
+  el.title = a.label || a.v; el.setAttribute('aria-label', el.title);
+  el.addEventListener('click', () => {
+    accCtl.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', x === el));
+    state.accent = a.v; render();
+  });
+  accCtl.appendChild(el);
+});
+
+const maxSel = document.getElementById('maxSel');
+maxSel.innerHTML = `<option value="auto">Auto (from run)</option>` +
+  MAX_LINES.map(m => `<option value="${m.v}">${m.label}</option>`).join('');
+maxSel.addEventListener('change', () => { state.maxSit = maxSel.value; render(); });
+
+render();
+document.fonts && document.fonts.ready.then(render);
+</script>
+</body>
+</html>

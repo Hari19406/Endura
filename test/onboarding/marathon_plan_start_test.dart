@@ -24,11 +24,15 @@ void main() {
     await tester.tap(find.text('20–35 km/week'));
     await tester.pump();
 
-    // weekly volume → runs → days → long-run day → current time → plan start
-    for (var i = 0; i < 5; i++) {
+    // weekly volume → runs → days → long-run day → run-time question
+    for (var i = 0; i < 4; i++) {
       await tester.tap(find.text('Continue'));
       await _settle(tester);
     }
+    await tester.tap(find.text('20–40 minutes'));
+    await tester.pump();
+    await tester.tap(find.text('Continue'));
+    await _settle(tester);
 
     expect(find.text('When do you want\nto start?'), findsOneWidget);
     expect(find.text('16 wk'), findsOneWidget);

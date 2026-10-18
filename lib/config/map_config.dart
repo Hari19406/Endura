@@ -9,9 +9,13 @@ library;
 
 const String mapTilerKey = String.fromEnvironment('MAPTILER_KEY');
 
-/// Streets raster tile template for `flutter_map`'s `TileLayer.urlTemplate`.
-const String mapTilerStreetsUrlTemplate =
-    'https://api.maptiler.com/maps/streets/{z}/{x}/{y}.png?key=$mapTilerKey';
+/// Sent with tile requests (flutter_map's User-Agent) — the real app id, the
+/// same on every map so a MapTiler key restriction applies consistently.
+const String mapUserAgentPackageName = 'com.hari.endura';
+
+/// Credit on every map (OpenStreetMap ODbL). Kept short by design decision
+/// 2026-10-18 — MapTiler is not credited.
+const String mapAttributionText = '© OpenStreetMap';
 
 /// Theme-aware variant: the dark MapTiler style in dark mode, the standard
 /// streets style otherwise. Pass `Theme.of(context).brightness == dark`.

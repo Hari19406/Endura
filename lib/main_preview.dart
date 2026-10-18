@@ -6,8 +6,8 @@ import 'theme/app_theme.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Wire up Supabase so preview screens that read live data (e.g. the race
-  // picker via RaceService) behave like the real app. Requires:
+  // Wire up Supabase so preview screens that read live data (e.g. the
+  // welcome name via UserNameService) behave like the real app. Requires:
   //   flutter run -t lib/main_preview.dart --dart-define-from-file=dart_defines.env
   const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');

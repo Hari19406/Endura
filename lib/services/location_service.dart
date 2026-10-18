@@ -40,4 +40,27 @@ class LocationService {
       return null;
     }
   }
+
+  /// City name (locality) for a past run's coordinates — used on share
+  /// cards, which show the city only, never raw coordinates. Null on any
+  /// failure.
+  static Future<String?> cityForCoordinates(
+    double lat,
+    double lng, {
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    try {
+      final placemarks = await geocoding
+          .placemarkFromCoordinates(lat, lng)
+          .timeout(timeout);
+      if (placemarks.isEmpty) return null;
+      final place = placemarks.first;
+      final city = (place.locality?.trim().isNotEmpty ?? false)
+          ? place.locality!.trim()
+          : place.subAdministrativeArea?.trim();
+      return (city == null || city.isEmpty) ? null : city;
+    } catch (_) {
+      return null;
+    }
+  }
 }

@@ -23,6 +23,17 @@ Future<void> _settle(WidgetTester tester) async {
   );
 }
 
+/// A first-timer lands on the run-time question; the wheel is behind the
+/// "I have a recent ... time" link and only offers distances shorter than the
+/// goal (5K / 10K / Half for a first marathon).
+Future<void> _openTimeWheel(WidgetTester tester) async {
+  expect(find.text('How long can you run\nwithout stopping?'), findsOneWidget);
+  await tester.tap(find.text('I have a recent 5K, 10K or half time'));
+  await _settle(tester);
+  expect(find.text('Your recent\nshorter-race time'), findsOneWidget);
+  expect(find.text('Marathon'), findsNothing);
+}
+
 void main() {
   testWidgets('the wheels follow the distance pill, matching the summary text', (
     tester,
@@ -43,11 +54,11 @@ void main() {
       await tester.tap(find.text('Continue'));
       await _settle(tester);
     }
-    expect(find.text("What's your\ncurrent race time?"), findsOneWidget);
-
-    // Marathon default: 4h 45m 00s — label AND wheels.
-    expect(find.textContaining('04h 45m 00s', findRichText: true), findsOneWidget);
-    expect(_wheels(tester), (4, 45, 0));
+    await _openTimeWheel(tester);
+    // Opens on Half (the longest distance shorter than a marathon):
+    // 2h 18m 00s, label AND wheels.
+    expect(find.textContaining('02h 18m 00s', findRichText: true), findsOneWidget);
+    expect(_wheels(tester), (2, 18, 0));
 
     // Switching pills moves the wheels with the label.
     await tester.tap(find.text('10K'));
@@ -88,9 +99,10 @@ void main() {
       await tester.tap(find.text('Continue'));
       await _settle(tester);
     }
+    await _openTimeWheel(tester);
     expect(vdot().provisional, isTrue);
 
-    for (final pill in const ['5K', '10K', 'Marathon', 'Half']) {
+    for (final pill in const ['5K', '10K', 'Half']) {
       await tester.tap(find.text(pill));
       await _settle(tester);
       expect(vdot().provisional, isTrue, reason: 'after switching to $pill');
@@ -129,10 +141,11 @@ void main() {
       await tester.tap(find.text('Continue'));
       await _settle(tester);
     }
+    await _openTimeWheel(tester);
 
-    // Initial render: Marathon = 17100 s exactly (04h 45m 00s), not 43 min.
-    expect(seconds(), 17100);
-    expect(find.textContaining('04h 45m 00s', findRichText: true),
+    // Initial render: Half = 8280 s exactly (02h 18m 00s).
+    expect(seconds(), 8280);
+    expect(find.textContaining('02h 18m 00s', findRichText: true),
         findsOneWidget);
 
     // Enter a real 10K time.
@@ -145,18 +158,15 @@ void main() {
     expect(typed, isNot(3720));
     expect(vdot().provisional, isFalse);
 
-    // Switching to Marathon must NOT keep the 10K time.
-    await tester.tap(find.text('Marathon'));
-    await _settle(tester);
-    expect(seconds(), 17100);
-    expect(find.textContaining('04h 45m 00s', findRichText: true),
-        findsOneWidget);
-    expect(vdot().provisional, isTrue);
-
-    // Half and 5K show their exact defaults too.
+    // Switching to Half must NOT keep the 10K time.
     await tester.tap(find.text('Half'));
     await _settle(tester);
     expect(seconds(), 8280);
+    expect(find.textContaining('02h 18m 00s', findRichText: true),
+        findsOneWidget);
+    expect(vdot().provisional, isTrue);
+
+    // 5K shows its exact default too.
     await tester.tap(find.text('5K'));
     await _settle(tester);
     expect(seconds(), 1800);

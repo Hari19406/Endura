@@ -13,6 +13,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/shoe.dart';
 import '../utils/database_service.dart';
+import 'cloud_sync_service.dart';
 import '../utils/uuid.dart';
 
 class ShoeService {
@@ -60,6 +61,35 @@ class ShoeService {
     return null;
   }
 
+  /// The pair a newly recorded run is counted on: the default pair, or the
+  /// only active pair when there's no default. Null when there's no clear
+  /// choice (the athlete can still pick one on the activity screen).
+  Future<Shoe?> shoeForNewRun() async {
+    final active = (await locker()).where((s) => !s.isRetired).toList();
+    for (final s in active) {
+      if (s.isDefault) return s;
+    }
+    return active.length == 1 ? active.first : null;
+  }
+
+  /// Runs and distance per pair, from this device's runs linked to a shoe.
+  Future<Map<String, ShoeRunStats>> runStats() => _db.getShoeRunStats();
+
+  /// Sets which pair run [runId] was done in ([shoeId] null = none) and moves
+  /// its distance between the pairs' mileage. Local first; the shoe totals and
+  /// the cloud run row follow best-effort.
+  Future<bool> assignRun(int runId, String? shoeId) async {
+    final ok = await _db.setRunShoe(runId, shoeId);
+    if (!ok) return false;
+    unawaited(pushPending().catchError((_) {}));
+    unawaited(
+      CloudSyncService.instance
+          .updateRunShoe(runId, shoeId)
+          .catchError((_) => false),
+    );
+    return true;
+  }
+
   // ── Writes (local-first) ─────────────────────────────────────────────────
 
   Future<Shoe?> add(Shoe shoe) async {
@@ -103,12 +133,9 @@ class ShoeService {
         where: 'id = ?',
         whereArgs: [shoeId],
       );
+      await _db.clearRunShoe(shoeId);
       try {
-        await _client
-            .from('shoes')
-            .delete()
-            .eq('id', shoeId)
-            .eq('user_id', me);
+        await _client.from('shoes').delete().eq('id', shoeId).eq('user_id', me);
         await _db.deleteShoeRow(shoeId);
       } catch (e) {
         debugPrint('[ShoeService] delete(remote) deferred: $e');
@@ -124,8 +151,10 @@ class ShoeService {
     if (_uid == null) return false;
     try {
       final db = await _db.database;
-      await db.update('shoes', {'is_default': 0, 'synced_to_cloud': 0},
-          where: 'is_default = 1');
+      await db.update('shoes', {
+        'is_default': 0,
+        'synced_to_cloud': 0,
+      }, where: 'is_default = 1');
       await db.update(
         'shoes',
         {'is_default': 1, 'synced_to_cloud': 0},
@@ -196,13 +225,6 @@ class ShoeService {
     }
   }
 
-  /// Convenience for the run-save path: bump the active default pair, if any.
-  Future<void> addDistanceToDefaultShoe(double meters) async {
-    if (meters <= 0) return;
-    final def = await defaultShoe();
-    if (def?.id != null) await addDistanceMeters(def!.id, meters);
-  }
-
   // ── Sync ─────────────────────────────────────────────────────────────────
 
   /// Pushes every local row that isn't marked synced. Safe to call often.
@@ -244,8 +266,9 @@ class ShoeService {
       final rows = await _client.from('shoes').select().eq('user_id', me);
       final local = (rows as List)
           .map(
-            (r) => Shoe.fromMap(r as Map<String, dynamic>)
-                .toLocalMap(synced: true),
+            (r) => Shoe.fromMap(
+              r as Map<String, dynamic>,
+            ).toLocalMap(synced: true),
           )
           .toList();
       await _db.replaceAllShoeRows(local);
@@ -261,9 +284,7 @@ class ShoeService {
     await db.update(
       'shoes',
       {'is_default': 0, 'synced_to_cloud': 0},
-      where: exceptId == null
-          ? 'is_default = 1'
-          : 'is_default = 1 AND id != ?',
+      where: exceptId == null ? 'is_default = 1' : 'is_default = 1 AND id != ?',
       whereArgs: exceptId == null ? null : [exceptId],
     );
   }

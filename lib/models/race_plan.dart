@@ -10,6 +10,13 @@ class WeekTarget {
   final double longRunKm;
   final String keySession;
 
+  /// Quality sessions WeekResolver books this week instead of its default
+  /// (`HardDayPlanner.qualityCountFor`). Null for every race, General-fitness
+  /// and Intro plan, so their weeks resolve exactly as before. Set only by
+  /// Run-faster plans (two quality sessions on 4-day weeks too). The resolver
+  /// still caps it on cutback weeks and below 4 training days.
+  final int? qualityCountOverride;
+
   const WeekTarget({
     required this.week,
     required this.targetKm,
@@ -18,6 +25,7 @@ class WeekTarget {
     required this.hasLongRun,
     required this.longRunKm,
     required this.keySession,
+    this.qualityCountOverride,
   });
 
   WeekTarget copyWith({
@@ -35,6 +43,7 @@ class WeekTarget {
     hasLongRun: hasLongRun ?? this.hasLongRun,
     longRunKm: longRunKm ?? this.longRunKm,
     keySession: keySession ?? this.keySession,
+    qualityCountOverride: qualityCountOverride,
   );
 
   WeekTarget copyWithTarget(double newTargetKm) =>
@@ -48,6 +57,9 @@ class WeekTarget {
     'hasLongRun': hasLongRun,
     'longRunKm': longRunKm,
     'keySession': keySession,
+    // Written only when set, so existing plans serialise byte-identically.
+    if (qualityCountOverride != null)
+      'qualityCountOverride': qualityCountOverride,
   };
 
   factory WeekTarget.fromJson(Map<String, dynamic> j) => WeekTarget(
@@ -61,6 +73,7 @@ class WeekTarget {
     hasLongRun: j['hasLongRun'] as bool,
     longRunKm: (j['longRunKm'] as num).toDouble(),
     keySession: j['keySession'] as String,
+    qualityCountOverride: (j['qualityCountOverride'] as num?)?.toInt(),
   );
 }
 

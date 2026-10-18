@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:run_app/onboarding/onboarding_pages.dart';
 import 'package:run_app/onboarding/onboarding_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -48,18 +49,23 @@ void main() {
     );
     await _settle(tester);
 
-    // Re-plan flow starts at the race picker: add a marathon.
-    await tester.tap(find.text("Don't see your race?"));
-    await tester.pump();
+    // Re-plan opens on the goal page: Upcoming race, then a marathon.
+    await tester.tap(find.text('Upcoming race'));
+    await _settle(tester);
     await tester.enterText(find.byType(TextField), 'Regression Marathon');
     await tester.pump();
-    await tester.tap(find.text('FM'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(OPageRaceDetails),
+        matching: find.text('Marathon'),
+      ),
+    );
     await tester.pump();
     await tester.tap(find.text('Pick a date'));
     await _settle(tester);
     await tester.tap(find.text('OK'));
     await _settle(tester);
-    await tester.tap(find.text('Use this race'));
+    await tester.tap(find.text('Continue'));
     await _settle(tester);
 
     // Walk forward to the current-time page.

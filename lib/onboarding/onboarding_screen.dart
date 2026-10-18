@@ -9,6 +9,8 @@ import '../../engines/config/archetype_envelope.dart';
 import '../../engines/memory/engine_memory_service.dart';
 import '../../engines/plan/plan_materialization_coordinator.dart';
 import '../../engines/plan/plan_store.dart' show PlanSyncOutcome;
+import '../../engines/plan/run_faster_targets.dart';
+import '../../engines/plan/walk_run_program.dart';
 import '../../models/race_plan.dart';
 import '../../models/plan_config_state.dart';
 import '../../engines/core/vdot_calculator.dart';
@@ -20,9 +22,15 @@ import '../../widgets/ambient_scaffold.dart';
 import 'onboarding_pages.dart';
 import 'plan_reveal_data.dart';
 import 'plan_reveal_page.dart';
+import 'general_fitness.dart';
+import 'next_goal.dart';
+import 'open_goals.dart';
+import 'plan_length_warning.dart';
 import 'plan_runway.dart';
+import 'race_details.dart';
 import 'race_time_defaults.dart';
-import 'short_notice_sheet.dart';
+import 'replan_vdot.dart';
+import 'run_capability.dart';
 import 'volume_guidance.dart';
 import '../../models/training_phase.dart';
 
@@ -70,7 +78,7 @@ class ET {
 
 enum OPage {
   goal, // "What are you training for?" — only Upcoming race is live
-  racePicker, // pick a real race (or add one manually)
+  raceDetails, // distance + race date + optional name (athlete-entered)
   experience, // race-type experience (this flow's own 5-level vocab)
   raceGoal, // what's the goal for this race (this flow's own vocab)
   targetTime, // shown only for pr / target_time goals
@@ -118,9 +126,10 @@ String _bridgeGoalIntent(String? raceGoal) => switch (raceGoal) {
 class OnboardingScreen extends StatefulWidget {
   final VoidCallback onComplete;
 
-  /// When true, skips the goal page (drops straight into the race picker) and
-  /// carries over experience / fitness data from the existing profile.
-  /// Used for post-plan re-onboarding.
+  /// Post-plan re-onboarding (Home → "Start your next plan"): pre-fills the
+  /// goal, experience, volume, days and fitness from the finished plan, keeps
+  /// an earned VDOT, and tags a "Suggested next" goal. Still opens on the goal
+  /// page, so any goal type can be picked.
   final bool shortenedMode;
 
   const OnboardingScreen({
@@ -141,11 +150,28 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   // ── Collected data ───────────────────────────────────────────────────────
 
-  // Race (from racePicker)
-  String? _raceId;
-  String? _raceName;
-  String? _raceCity;
+  // Race (from raceDetails). The athlete enters it; there is no race id or
+  // city any more (the race list and its presets were removed).
   DateTime? _raceDate;
+
+  /// What the athlete typed in the optional name field.
+  String? _raceNameTyped;
+
+  /// Shown on the race-details page after a distance change cleared a date
+  /// that is now too close for the new distance.
+  String? _raceDateNotice;
+
+  /// The race's display name: the typed one, or "March Half Marathon" from
+  /// month + distance. Null outside the race funnel (first-timers and open
+  /// goals have no race, only a synthetic plan end date).
+  String? get _raceName {
+    final goal = _goal;
+    final date = _raceDate;
+    if (goal == null || date == null || _isOpenGoal || _isFirstTimeRunner) {
+      return null;
+    }
+    return resolvedRaceName(_raceNameTyped, goal, date);
+  }
 
   // Goal distance key: '5k' | '10k' | 'half_marathon' | 'marathon'
   String? _goal;
@@ -165,8 +191,50 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   /// Set when the athlete picks a "Train for your first …" goal. Forces the
   /// completion-focused path: experience → beginner, race goal → finish, no
   /// target-time step, baseline anchored to the distance's safe minimum, and
-  /// the race picker / experience / weekly-volume / race-goal pages skipped.
+  /// the race-details / experience / race-goal pages skipped.
   bool _isFirstTimeRunner = false;
+
+  /// Re-plan only: the goal-page row tagged "Suggested next".
+  GoalOption? _suggestedNext;
+
+  /// First-timer fitness intake. A first-timer has no race time at their goal
+  /// distance, so the current-time page asks how long they can run nonstop
+  /// ([_runCapability]) unless they opt into entering a recent shorter-race
+  /// time ([_firstTimerHasTime]).
+  RunCapability? _runCapability;
+  bool _firstTimerHasTime = false;
+
+  /// First-timer answering the run-time question rather than a time wheel.
+  bool get _firstTimerCapabilityMode =>
+      _isFirstTimeRunner && !_firstTimerHasTime;
+
+  /// General fitness goal: no race, no race date — the athlete picks a block
+  /// length instead. Race picker, race goal and target time are skipped.
+  bool get _isFitness => isGeneralFitnessGoal(_goal);
+
+  /// Run faster: no race, a mandatory baseline time, Q1 tempo + Q2 intervals.
+  bool get _isRunFaster => isRunFasterGoal(_goal);
+
+  /// Intro to running: a fixed 3-day walk/run program. Experience, weekly
+  /// volume, runs per week, long-run day and current time are all skipped.
+  bool get _isIntro => isIntroGoal(_goal);
+
+  /// Any open-ended goal (no race, no race date, a chosen block length).
+  bool get _isOpenGoal => isOpenGoal(_goal);
+
+  /// Re-plan only: engine memory holds a VDOT earned from real evidence and the
+  /// athlete has not typed a new time on this pass, so that VDOT wins over any
+  /// capability estimate or restored/placeholder time. See [keepsEarnedVdot].
+  bool get _keepEarnedVdot => keepsEarnedVdot(
+    replanning: widget.shortenedMode,
+    storedVdotProvisional: _vdotProvisional,
+    newTimeEntered: _newTimeEntered,
+  );
+
+  /// The first-timer run-time answer actually seeds the VDOT (it never does
+  /// when an earned VDOT is being kept).
+  bool get _capabilityDrivesVdot =>
+      _firstTimerCapabilityMode && !_keepEarnedVdot;
 
   // Training days
   int _runsPerWeek = 4;
@@ -182,6 +250,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   /// True once the athlete changes the time on the current-time page. Until
   /// then the distance's placeholder time is not evidence of fitness.
   bool _paceTouched = false;
+
+  /// True once the athlete moves a time wheel on THIS pass. Unlike
+  /// [_paceTouched] it is not set by a time restored from the last onboarding,
+  /// which is older than the VDOT the engine has earned since.
+  bool _newTimeEntered = false;
 
   /// Times the athlete really entered (or that came from a real stored
   /// result), per pace-distance key. A race time only means something at the
@@ -212,6 +285,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   /// Records a wheel edit as a real time for the current distance.
   void _paceEdited() {
     _paceTouched = true;
+    _newTimeEntered = true;
     _enteredTimes[_paceDistance] = (
       h: _paceHours,
       m: _paceMinutes,
@@ -313,7 +387,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       _vdotProvisional = memory.vdotIsProvisional;
       // A stored time only counts as evidence if it produced a real VDOT; a
       // stored placeholder is not restored (the distance default replaces it).
-      if (paceMin != null && !memory.vdotIsProvisional) {
+      // `vdot_is_provisional` is written only by onboarding, so it says whether
+      // the time saved with it was real. Engine memory alone is not enough: a
+      // first-timer's memory turns non-provisional from their runs while the
+      // saved pace fields still hold the wheel's placeholder.
+      final storedTimeWasReal = prefs.getBool('vdot_is_provisional') != true;
+      if (paceMin != null && !memory.vdotIsProvisional && storedTimeWasReal) {
         final dist = prefs.getString('pace_distance') ?? '5k';
         _enteredTimes[dist] = (
           h: prefs.getInt('pace_hours') ?? 0,
@@ -340,6 +419,25 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       }
 
       _isFirstTimeRunner = prefs.getBool('is_first_time_runner') ?? false;
+      // Re-plan opens on the goal page: highlight the goal just finished and
+      // tag the natural next one. Race distances also pre-select the race
+      // details distance (the date stays blank: it is a new race).
+      final lastGoal = prefs.getString('goal_race');
+      if (lastGoal != null &&
+          (kRaceDistances.contains(lastGoal) || isOpenGoal(lastGoal))) {
+        _goal = lastGoal;
+      }
+      _suggestedNext = suggestedNextGoal(lastGoal);
+      _runCapability = RunCapability.fromKey(prefs.getString('run_capability'));
+      // A first-timer who last gave a real time (no run-time answer) lands
+      // back on the time wheel showing it. So does one whose VDOT has since
+      // been earned from real runs: asking "how long can you run?" from
+      // scratch would pretend Max knows nothing, and the answer could no
+      // longer change the VDOT anyway (see _keepEarnedVdot).
+      _firstTimerHasTime =
+          _isFirstTimeRunner &&
+          (!memory.vdotIsProvisional ||
+              (_runCapability == null && _enteredTimes.isNotEmpty));
 
       if (mounted) setState(() {});
     } catch (e) {
@@ -349,26 +447,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   // ── Navigation ───────────────────────────────────────────────────────────
 
-  static const _fullSequence = OPage.values;
-
-  static const _shortSequence = [
-    OPage.racePicker,
-    OPage.experience,
-    OPage.raceGoal,
-    OPage.targetTime,
-    OPage.weeklyVolume,
-    OPage.runsPerWeek,
-    OPage.dayPicker,
-    OPage.longRunDay,
-    OPage.currentTime,
-    OPage.planStart,
-    OPage.review,
-    OPage.buildPlan,
-    OPage.welcome,
-  ];
-
-  List<OPage> get _sequence =>
-      widget.shortenedMode ? _shortSequence : _fullSequence;
+  /// Every run, first-time or re-plan, starts on the goal page. A re-plan
+  /// used to open on race details, which forced Intro graduates, General
+  /// fitness and Run faster athletes into a race; it now keeps every answer
+  /// pre-filled and lets the athlete pick any goal (see [_suggestedNext]).
+  static const _sequence = OPage.values;
 
   int get _total => _sequence.length;
   OPage get _currentPage => _sequence[_current];
@@ -377,12 +460,31 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   /// Pages the wizard walks past without stopping. `targetTime` is skipped
   /// unless the race goal needs it; a first-time runner has already answered
-  /// (implicitly) the race-picker, experience, weekly-volume and race-goal
+  /// (implicitly) the race-details, experience, weekly-volume and race-goal
   /// questions, so those are skipped too.
   bool _isSkipped(OPage p) {
     if (p == OPage.targetTime && !_needsTargetTime) return true;
+    // Open-ended goals (General fitness, Run faster, Intro) have no race: no
+    // race to pick, no race goal, no target.
+    if (_isOpenGoal &&
+        (p == OPage.raceDetails ||
+            p == OPage.raceGoal ||
+            p == OPage.targetTime)) {
+      return true;
+    }
+    // Intro to running is a fixed walk/run program for absolute beginners:
+    // no experience or volume to ask about, a set 3 sessions a week, no long
+    // run and no time to enter.
+    if (_isIntro &&
+        (p == OPage.experience ||
+            p == OPage.weeklyVolume ||
+            p == OPage.runsPerWeek ||
+            p == OPage.longRunDay ||
+            p == OPage.currentTime)) {
+      return true;
+    }
     if (_isFirstTimeRunner &&
-        (p == OPage.racePicker ||
+        (p == OPage.raceDetails ||
             p == OPage.experience ||
             p == OPage.raceGoal)) {
       return true;
@@ -391,13 +493,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   bool get _showTopBar =>
-      _currentPage != OPage.racePicker &&
-      _currentPage != OPage.buildPlan &&
-      _currentPage != OPage.welcome;
+      _currentPage != OPage.buildPlan && _currentPage != OPage.welcome;
 
   bool get _showBottom =>
       _currentPage != OPage.goal &&
-      _currentPage != OPage.racePicker &&
       _currentPage != OPage.review &&
       _currentPage != OPage.buildPlan &&
       _currentPage != OPage.welcome;
@@ -519,7 +618,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   OPage _pageForEditTarget(PlanEditTarget target) => switch (target) {
-    // Distance is edited through the race picker, not the goal page.
+    // Distance, date and name are all edited on the race-details page.
+    PlanEditTarget.race => OPage.raceDetails,
     PlanEditTarget.goal => OPage.raceGoal,
     PlanEditTarget.runsPerWeek => OPage.runsPerWeek,
     PlanEditTarget.trainingDays => OPage.dayPicker,
@@ -532,6 +632,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     PlanEditFollowUp.targetTime => OPage.targetTime,
     PlanEditFollowUp.trainingDays => OPage.dayPicker,
     PlanEditFollowUp.longRunDay => OPage.longRunDay,
+    PlanEditFollowUp.planStart => OPage.planStart,
   };
 
   /// Returns to the reveal, unless the edit invalidated a downstream answer
@@ -552,6 +653,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       needsTargetTime: _needsTargetTime,
       longRunDayIndex: _longRunDayIndex,
       daysNeedConfirming: _daysResetDuringEdit,
+      planStartNeedsConfirming: _planWeeks == null,
     );
 
     if (followUp != null) {
@@ -581,6 +683,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   /// Which edit a given page represents, so the chain can be evaluated against
   /// the page the athlete actually just finished rather than where they began.
   PlanEditTarget? _editTargetForPage(OPage page) => switch (page) {
+    OPage.raceDetails => PlanEditTarget.race,
     OPage.raceGoal => PlanEditTarget.goal,
     OPage.runsPerWeek => PlanEditTarget.runsPerWeek,
     OPage.dayPicker => PlanEditTarget.trainingDays,
@@ -604,9 +707,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   /// The athlete tapped a "Train for your first …" option on the goal page.
   /// Lock in the completion-focused path and advance — `_isSkipped` then walks
-  /// the wizard past race-picker / experience / weekly-volume / race-goal.
+  /// the wizard past race-details / experience / race-goal.
   void _selectFirstTimer(String distanceKey) {
     setState(() {
+      // An open-goal block length (8/12/16 …) is not a first-timer runway.
+      if (_isOpenGoal) _planWeeks = null;
       _goal = distanceKey;
       _isFirstTimeRunner = true;
       // First timer ⇒ new to the distance. Force the beginner archetype (the
@@ -623,18 +728,106 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       _targetFinishSec = null;
       // No specific race — the plan builder falls back to a synthetic race
       // date from the chosen start + plan length.
-      _raceId = null;
-      _raceName = null;
-      _raceCity = null;
+      _raceNameTyped = null;
+      _raceDateNotice = null;
       _raceDate = null;
-      _setPaceDistance(_paceDistFor(distanceKey));
+      // A first-timer can only give a time for a distance shorter than the
+      // goal, so point the wheel at the longest of those.
+      final allowed = firstTimerTimeDistances(distanceKey);
+      final paceDist = _paceDistFor(distanceKey);
+      _setPaceDistance(allowed.contains(paceDist) ? paceDist : allowed.last);
       _clampBaselineToGoal();
     });
     Analytics.onboardingStepViewed('goal_first_timer_$distanceKey', _current);
     _next();
   }
 
+  /// The athlete tapped "General fitness" on the goal page. No race and no race
+  /// date: `_isSkipped` walks past race details, race goal and target time,
+  /// and the plan-start page offers block lengths instead of a race runway.
+  void _selectGeneralFitness() {
+    setState(() {
+      _goal = kGeneralFitnessGoal;
+      _isFirstTimeRunner = false;
+      _firstTimerHasTime = false;
+      _raceGoal = null;
+      _timeToBeatSec = null;
+      _targetFinishSec = null;
+      _raceNameTyped = null;
+      _raceDateNotice = null;
+      _raceDate = null;
+      // A length picked for another goal (e.g. an 18-week first marathon) is
+      // not one of the fitness options — make the athlete choose again.
+      _planWeeks = null;
+      _clampBaselineToGoal();
+    });
+    Analytics.onboardingStepViewed('goal_general_fitness', _current);
+    _next();
+  }
+
+  /// The athlete tapped "Run faster". Same no-race path as General fitness,
+  /// but the current-time page is mandatory (every session pace scales from
+  /// it) and the plan books Q1 tempo + Q2 intervals.
+  void _selectRunFaster() {
+    setState(() {
+      _goal = kRunFasterGoalKey;
+      _isFirstTimeRunner = false;
+      _firstTimerHasTime = false;
+      _raceGoal = null;
+      _timeToBeatSec = null;
+      _targetFinishSec = null;
+      _raceNameTyped = null;
+      _raceDateNotice = null;
+      _raceDate = null;
+      _planWeeks = null;
+      _clampBaselineToGoal();
+    });
+    Analytics.onboardingStepViewed('goal_run_faster', _current);
+    _next();
+  }
+
+  /// The athlete tapped "Intro to running": an absolute beginner on a fixed
+  /// walk/run program, three sessions a week.
+  void _selectIntro() {
+    setState(() {
+      _goal = kIntroGoalKey;
+      _isFirstTimeRunner = false;
+      _firstTimerHasTime = false;
+      _experience = 'just_starting';
+      _weeklyVolumeTier = null;
+      _weeklyBaselineKm = 0;
+      _raceGoal = null;
+      _timeToBeatSec = null;
+      _targetFinishSec = null;
+      _raceNameTyped = null;
+      _raceDateNotice = null;
+      _raceDate = null;
+      _planWeeks = null;
+      _runsPerWeek = kIntroRunsPerWeek;
+      _selectedDays = TrainingDaysService.defaultsFor(kIntroRunsPerWeek);
+      _longRunDayIndex = _defaultLongRunDay(_selectedDays);
+    });
+    Analytics.onboardingStepViewed('goal_intro', _current);
+    _next();
+  }
+
   void _next() {
+    final race = _raceDate;
+    if (_currentPage == OPage.raceDetails && race != null && _goal != null) {
+      Analytics.onboardingRaceDetails(
+        distance: _goal!,
+        weeksOut: weeksAway(race, _today),
+        hasName: (_raceNameTyped?.trim() ?? '').isNotEmpty,
+      );
+    }
+    if (_currentPage == OPage.currentTime && _isFirstTimeRunner) {
+      Analytics.onboardingFirstTimerFitness(
+        goal: _goal ?? '5k',
+        answer: _firstTimerCapabilityMode
+            ? (_runCapability?.key ?? 'none')
+            : 'time_$_paceDistance',
+      );
+    }
     if (_editReturn) {
       _resumeFromEdit();
       return;
@@ -647,17 +840,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     // flashes its skeleton.
     if (next < _total && _sequence[next] == OPage.review) _ensureProjection();
     _animateTo(next);
-  }
-
-  /// The race picker's ✕. In the full flow it steps back to the goal screen;
-  /// in the shortened (re-plan) flow the picker is the first page, so there is
-  /// nothing to step back to and it leaves the wizard entirely.
-  void _closeRacePicker() {
-    if (!_editReturn && _current == 0) {
-      Navigator.of(context).maybePop();
-      return;
-    }
-    _prev();
   }
 
   void _prev() {
@@ -693,6 +875,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   /// anchored to the safe minimum of the distance's [RaceArchetypeEnvelope] —
   /// the gentlest honest starting point for the ramp.
   double get _baselineWeeklyKm {
+    // Intro to running starts from zero; the walk/run program sets the load.
+    if (_isIntro) return 0;
     if (_isFirstTimeRunner && _weeklyVolumeTier == null) {
       final dist = PlanMaterializationCoordinator.raceDistanceFrom(
         _goal ?? '5k',
@@ -708,12 +892,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     return OnboardingAnswers(
       goal: goalRace,
       raceName: _raceName,
-      raceCity: _raceCity,
       raceDate:
           _raceDate ?? _startDate.add(Duration(days: _effectivePlanWeeks * 7)),
       experienceRaw: _experience ?? 'regular',
       experienceBridged: _bridgeExperience(_experience),
-      raceGoalRaw: _raceGoal,
+      raceGoalRaw: _isOpenGoal ? null : _raceGoal,
       timeToBeatSec: _timeToBeatSec,
       targetFinishSec: _targetFinishSec,
       baselineWeeklyKm: _baselineWeeklyKm,
@@ -727,6 +910,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       planWeeks: _planDurationWeeks,
       vdot: vdot,
       vdotProvisional: provisional,
+      isFirstTimer: _isFirstTimeRunner,
+      runCapability: _capabilityDrivesVdot ? _runCapability?.key : null,
     );
   }
 
@@ -767,8 +952,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     switch (_currentPage) {
       case OPage.goal:
         return false; // auto-advances on tap; no Continue button
-      case OPage.racePicker:
-        return _raceDate != null && _goal != null;
+      case OPage.raceDetails:
+        final goal = _goal;
+        final date = _raceDate;
+        return goal != null &&
+            kRaceDistances.contains(goal) &&
+            date != null &&
+            raceDateInWindow(goal, date, _today);
       case OPage.experience:
         return _experience != null;
       case OPage.weeklyVolume:
@@ -786,6 +976,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       case OPage.longRunDay:
         return _longRunDayIndex != null;
       case OPage.currentTime:
+        if (_firstTimerCapabilityMode) return _runCapability != null;
+        // Run faster: the wheel's placeholder is not a time. Continue stays
+        // off until the athlete has moved a wheel for the current distance
+        // (switching distance resets this, see _setPaceDistance).
+        if (_isRunFaster && !_paceTouched) return false;
         return _paceMinutes > 0 || _paceHours > 0;
       case OPage.planStart:
         return _planWeeks != null;
@@ -815,6 +1010,25 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   int get _currentTimeSec =>
       _paceHours * 3600 + _paceMinutes * 60 + _paceSeconds;
+
+  /// Welcome-summary line for a first-timer: their run-time answer, or the
+  /// shorter-race time they entered ("From your 28:30 5K").
+  String? get _firstTimerFitnessSummary {
+    if (!_isFirstTimeRunner) return null;
+    if (_keepEarnedVdot) return 'vDOT $_vdot from your training';
+    if (_firstTimerCapabilityMode) return _runCapability?.summary;
+    if (!_paceTouched) return null;
+    final h = _paceHours, m = _paceMinutes.toString().padLeft(2, '0');
+    final s = _paceSeconds.toString().padLeft(2, '0');
+    final time = h > 0 ? '$h:$m:$s' : '$_paceMinutes:$s';
+    final dist = switch (_paceDistance) {
+      '10k' => '10K',
+      'half' => 'half',
+      'marathon' => 'marathon',
+      _ => '5K',
+    };
+    return 'From your $time $dist';
+  }
 
   // ── Plan-start options ───────────────────────────────────────────────────
 
@@ -848,44 +1062,51 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   PlanRunway get _runway =>
       PlanRunway.resolve(goal: _goal ?? '5k', weeksAvailable: _weeksToRace);
 
-  /// Race picked. If it is too close to build real fitness for, say so before
-  /// the athlete invests ten more screens in it — and offer a better path
-  /// rather than a wall.
-  Future<void> _advanceFromRacePicker() async {
-    final runway = _runway;
-    if (_raceDate == null || !runway.isShortNotice) {
-      _next();
-      return;
-    }
-
-    Analytics.shortNoticeShown(
-      goal: _goal ?? '5k',
-      weeksAvailable: runway.weeksAvailable,
-    );
-
-    final choice = await showShortNoticeSheet(
-      context,
-      raceName: _raceName ?? 'that race',
-      goal: _goal ?? '5k',
-      runway: runway,
-    );
-    if (!mounted) return;
-
-    // Dismissing the sheet is the same as backing out — never silently
-    // continue with a race we just said was too close.
-    if (choice != ShortNoticeChoice.continueAnyway) {
-      Analytics.shortNoticeChoice('pick_another');
-      setState(() {
-        _raceId = null;
-        _raceName = null;
-        _raceCity = null;
+  /// Race-details page: the athlete picked a distance. A date that is now too
+  /// close for the new distance (a marathon needs 8 weeks, a 5K 4) is cleared
+  /// with a note rather than kept as an impossible plan.
+  void _setRaceDistance(String distance) {
+    setState(() {
+      final changed = _goal != distance;
+      // Entering a race makes this a race plan. Matters on a re-plan, where
+      // this is the first page and a former first-timer's saved flag would
+      // otherwise skip the experience / race-goal questions and re-apply
+      // their old run-time estimate.
+      _isFirstTimeRunner = false;
+      _firstTimerHasTime = false;
+      _goal = distance;
+      _raceDateNotice = dateClearedNotice(distance, _raceDate, _today);
+      if (_raceDateNotice != null) {
         _raceDate = null;
-      });
-      return;
-    }
+        _planWeeks = null;
+      }
+      if (changed) {
+        // A target time belongs to one distance.
+        _timeToBeatSec = null;
+        _targetFinishSec = null;
+      }
+      _clampBaselineToGoal();
+      // Point the current-time wheel at the race distance, unless the athlete
+      // typed a time on this pass (an edit from the reveal must not throw
+      // away their 10K time because the race became a half). A time merely
+      // restored on a re-plan does not count; the wheel still moves, and
+      // the restored time stays on its own distance's pill.
+      if (!_newTimeEntered) _setPaceDistance(_paceDistFor(distance));
+    });
+  }
 
-    Analytics.shortNoticeChoice('continue_anyway');
-    _next();
+  /// Race-details page: the athlete picked a date (always inside the window;
+  /// the date picker offers nothing else). A new date changes the plan-start
+  /// options, so any earlier start pick is dropped.
+  void _setRaceDate(DateTime date) {
+    setState(() {
+      _isFirstTimeRunner = false;
+      _firstTimerHasTime = false;
+      final day = DateTime(date.year, date.month, date.day);
+      if (_raceDate != day) _planWeeks = null;
+      _raceDate = day;
+      _raceDateNotice = null;
+    });
   }
 
   List<PlanStartOption> _planStartOptions() {
@@ -894,6 +1115,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       DateTime.now().month,
       DateTime.now().day,
     );
+    // Open-ended goals (no race at all): the block length is the choice.
+    final openGoal = openGoalFor(_goal);
+    if (openGoal != null) {
+      return [
+        for (final w in openGoal.planWeeks)
+          PlanStartOption(startDate: today, weeks: w, isToday: true),
+      ];
+    }
     // First marathon (no race date): the runway itself is the choice — 16, 18
     // or 20 weeks from today.
     if (_raceDate == null && _goal == 'marathon') {
@@ -904,8 +1133,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     }
     final race = _raceDate ?? today.add(Duration(days: _defaultPlanWeeks * 7));
 
+    // Real week counts. The old `max(4, …)` floor showed "4 wk" for a closer
+    // race; the race-details date window now keeps today's option at or above
+    // the distance minimum.
     int weeksBetween(DateTime from) =>
-        max(4, race.difference(from).inDays ~/ 7);
+        max(1, race.difference(from).inDays ~/ 7);
 
     // Next Monday strictly after today.
     final daysToMon = (8 - today.weekday) % 7 == 0
@@ -915,11 +1147,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
     final wToday = weeksBetween(today);
     var wMon = weeksBetween(nextMon);
-    if (wMon >= wToday) wMon = max(4, wToday - 1);
+    if (wMon >= wToday) wMon = wToday - 1;
 
     return [
       PlanStartOption(startDate: today, weeks: wToday, isToday: true),
-      PlanStartOption(startDate: nextMon, weeks: wMon, isToday: false),
+      // Starting next Monday must still leave the distance's minimum build.
+      if (wMon >= PlanRunway.minimumFor(_goal ?? '5k'))
+        PlanStartOption(startDate: nextMon, weeks: wMon, isToday: false),
     ];
   }
 
@@ -927,7 +1161,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   /// Current-time input that counts as evidence. Anyone who never touched the
   /// page is still on the placeholder, so it counts as 0 — in every funnel.
-  int get _effectiveCurrentTimeSec => _paceTouched ? _currentTimeSec : 0;
+  /// A first-timer on the run-time question has no time at all, even if they
+  /// touched the wheel before switching back.
+  int get _effectiveCurrentTimeSec =>
+      _paceTouched && !_firstTimerCapabilityMode ? _currentTimeSec : 0;
 
   /// The VDOT the reveal/plan will use right now, and whether it is only a
   /// placeholder estimate. Exposed so tests can assert the provisional flag.
@@ -938,8 +1175,18 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   (int, bool) _computeVdot() {
-    if (widget.shortenedMode && !_vdotProvisional && !_paceTouched) {
-      return (_vdot, false);
+    // Re-plan with an earned VDOT and no new time typed: keep it. Checked
+    // FIRST — the capability branch below used to run before it and reset a
+    // first-timer who had climbed to vDOT 36 back to their old 30–34 estimate.
+    if (_keepEarnedVdot) return (_vdot, false);
+    // Intro to running: no time to derive one from. Engine memory keeps the
+    // global floor (30, provisional); the walk/run program paces from its own
+    // sub-30 beginner VDOT (IntroPacing), so the floor is untouched.
+    if (_isIntro) return (IntroPacing.globalFloor, true);
+    // First-timer without a time: a conservative estimate from how long they
+    // can run nonstop, always provisional so their first runs correct it.
+    if (_firstTimerCapabilityMode) {
+      return (_runCapability?.vdot ?? RunCapability.under10.vdot, true);
     }
     final totalSec = _effectiveCurrentTimeSec;
     if (totalSec == 0 && !_paceTouched) {
@@ -971,6 +1218,28 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     sliderWeeks: _effectivePlanWeeks,
   );
 
+  /// A racer's PR / target time that needs far more fitness gain than this
+  /// plan length typically delivers. Shown on the plan-start page, before the
+  /// reveal and build. Null for open goals, "finish" goals and placeholder
+  /// fitness (nothing real to compare against).
+  PlanLengthWarning? get _targetGapWarning {
+    if (_isOpenGoal) return null;
+    final targetSec = switch (_raceGoal) {
+      'pr' => _timeToBeatSec,
+      'target_time' => _targetFinishSec,
+      _ => null,
+    };
+    final (vdot, provisional) = _computeVdot();
+    return targetGapWarning(
+      goal: _goal ?? '5k',
+      targetSec: targetSec,
+      currentVdot: vdot,
+      currentVdotProvisional: provisional,
+      experienceBridged: _bridgeExperience(_experience),
+      weeks: _planDurationWeeks,
+    );
+  }
+
   // ── Save & complete ──────────────────────────────────────────────────────
 
   Future<void> _saveAll() async {
@@ -981,7 +1250,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     // Apply the plan-reveal fine-tune sliders, if the athlete touched them.
     // runsPerWeek can move off the day set they picked — regenerate an evenly
     // spread set so the schedule still lines up.
-    final tuned = _tunedConfig;
+    // Intro plans have no tunable volume (the reveal hides the controls).
+    final tuned = _isIntro ? null : _tunedConfig;
     if (tuned != null && tuned.runsPerWeek != _runsPerWeek) {
       _runsPerWeek = tuned.runsPerWeek;
       _selectedDays = spreadTrainingDays(tuned.runsPerWeek, _longRunDayIndex);
@@ -994,7 +1264,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
     final goalRace = _goal ?? '5k';
     final exp = _bridgeExperience(_experience);
-    final intent = _bridgeGoalIntent(_raceGoal);
+    // General fitness and Intro are the "light" intent; Run faster is
+    // structured (tempo + intervals).
+    final intent = _isFitness || _isIntro
+        ? 'steady'
+        : _isRunFaster
+        ? 'structured'
+        : _bridgeGoalIntent(_raceGoal);
     final raceDate =
         _raceDate ?? _startDate.add(Duration(days: _effectivePlanWeeks * 7));
 
@@ -1010,23 +1286,45 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       if (_experience != null) {
         await prefs.setString('race_experience', _experience!);
       }
-      if (_raceGoal != null) await prefs.setString('race_goal', _raceGoal!);
-      if (_raceName != null) await prefs.setString('race_name', _raceName!);
-      if (_raceId != null) {
-        await prefs.setString('race_id', _raceId!);
+      // Every race answer is written OR cleared, so a re-plan never inherits
+      // the previous plan's race, race goal or target (ManagePlan still reads
+      // target_finish_seconds / time_to_beat_seconds for its fingerprint).
+      final raceGoal = _isOpenGoal ? null : _raceGoal;
+      if (raceGoal != null) {
+        await prefs.setString('race_goal', raceGoal);
       } else {
-        await prefs.remove('race_id');
+        await prefs.remove('race_goal');
       }
-      if (_raceCity != null) await prefs.setString('race_city', _raceCity!);
+      if (_raceName != null) {
+        await prefs.setString('race_name', _raceName!);
+      } else {
+        await prefs.remove('race_name');
+      }
+      // Races are athlete-entered now: there is no listed-race id or city.
+      // Clear any left over from a plan built on the old race list. Racer vs
+      // first-timer copy keys off `is_first_time_runner` (false here).
+      await prefs.remove('race_id');
+      await prefs.remove('race_city');
       if (_timeToBeatSec != null) {
         await prefs.setInt('time_to_beat_seconds', _timeToBeatSec!);
+      } else {
+        await prefs.remove('time_to_beat_seconds');
       }
       if (_targetFinishSec != null) {
         await prefs.setInt('target_finish_seconds', _targetFinishSec!);
+      } else {
+        await prefs.remove('target_finish_seconds');
       }
       await prefs.setString('weekly_volume_tier', _weeklyVolumeTier ?? '');
       await prefs.setDouble('weekly_baseline_km', _weeklyBaselineKm);
       await prefs.setBool('is_first_time_runner', _isFirstTimeRunner);
+      // Only an answer that actually seeded this plan's VDOT is kept; an
+      // estimate overridden by an earned VDOT must not resurface next re-plan.
+      if (_capabilityDrivesVdot && _runCapability != null) {
+        await prefs.setString('run_capability', _runCapability!.key);
+      } else {
+        await prefs.remove('run_capability');
+      }
 
       // ── Schedule ───────────────────────────────────────────────────────
       await prefs.setInt('runs_per_week', _runsPerWeek);
@@ -1257,31 +1555,36 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       OPage.goal => OPageGoal(
         selected: _goal,
         isFirstTimer: _isFirstTimeRunner,
+        suggested: _suggestedNext,
         onOpenRaceFunnel: () {
-          // Re-entering the race funnel abandons a prior first-timer pick.
+          // Re-entering the race funnel abandons a prior first-timer or
+          // General-fitness pick (race details sets the distance).
           if (_isFirstTimeRunner) setState(() => _isFirstTimeRunner = false);
+          if (_isOpenGoal) {
+            setState(() {
+              _goal = null;
+              _planWeeks = null;
+            });
+          }
           _next();
         },
         onSelectFirstTimer: _selectFirstTimer,
+        onSelectGeneralFitness: _selectGeneralFitness,
+        onSelectRunFaster: _selectRunFaster,
+        onSelectIntro: _selectIntro,
       ),
 
-      OPage.racePicker => OPageRacePicker(
-        raceName: _raceName,
+      OPage.raceDetails => OPageRaceDetails(
+        // A first-timer's or open goal's distance is not a race pick.
+        distance: kRaceDistances.contains(_goal) && !_isFirstTimeRunner
+            ? _goal
+            : null,
         raceDate: _raceDate,
-        goal: _goal,
-        onSelect: ({id, required name, city, required date, distanceKey}) {
-          setState(() {
-            _raceId = id;
-            _raceName = name;
-            _raceCity = city;
-            _raceDate = date;
-            _goal = distanceKey ?? _goal;
-            _clampBaselineToGoal();
-            _setPaceDistance(_paceDistFor(_goal));
-          });
-        },
-        onClose: _closeRacePicker,
-        onAdvance: _advanceFromRacePicker,
+        raceName: _raceNameTyped,
+        dateNotice: _raceDateNotice,
+        onDistance: _setRaceDistance,
+        onDate: _setRaceDate,
+        onName: (v) => setState(() => _raceNameTyped = v),
       ),
 
       OPage.experience => OPageExperience(
@@ -1358,7 +1661,33 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         onSelect: (i) => setState(() => _longRunDayIndex = i),
       ),
 
+      OPage.currentTime when _firstTimerCapabilityMode => OPageRunCapability(
+        selected: _runCapability,
+        timeDistances: firstTimerTimeDistances(_goal ?? '5k'),
+        onSelect: (c) => setState(() => _runCapability = c),
+        onHaveTime: () => setState(() {
+          _firstTimerHasTime = true;
+          final allowed = firstTimerTimeDistances(_goal ?? '5k');
+          if (!allowed.contains(_paceDistance)) _setPaceDistance(allowed.last);
+        }),
+      ),
+
       OPage.currentTime => OPageBestTime(
+        distances: _isFirstTimeRunner
+            ? firstTimerTimeDistances(_goal ?? '5k')
+            : const ['5k', '10k', 'half', 'marathon'],
+        onNoTime: _isFirstTimeRunner
+            ? () => setState(() => _firstTimerHasTime = false)
+            : null,
+        generalFitness: _isFitness,
+        requireTime: _isRunFaster,
+        timeEntered: _paceTouched,
+        // Re-plan with an earned VDOT: say so, rather than pretend the wheel
+        // is the only thing Max knows about the athlete.
+        note: _keepEarnedVdot
+            ? 'Max already has your current fitness from your training '
+                  '(vDOT $_vdot). Only change this if you have raced since.'
+            : null,
         distance: _paceDistance,
         hours: _paceHours,
         minutes: _paceMinutes,
@@ -1386,6 +1715,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         goal: _goal ?? '5k',
         raceName: _raceName,
         raceDate: _raceDate,
+        extraWarnings: [?_targetGapWarning],
         onSelect: (opt) => setState(() {
           _startDate = opt.startDate;
           _planWeeks = opt.weeks;
@@ -1435,6 +1765,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         runsPerWeek: _runsPerWeek,
         baselineWeeklyKm: _baselineWeeklyKm,
         raceDate: _raceDate,
+        isFirstTimer: _isFirstTimeRunner,
+        fitnessSummary: _firstTimerFitnessSummary,
+        isGeneralFitness: _isFitness,
+        openGoal: openGoalFor(_goal),
         onContinue: widget.onComplete,
       ),
     };

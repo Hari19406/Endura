@@ -46,6 +46,7 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
   bool _followBusy = false;
 
   List<Shoe> _shoes = [];
+  Map<String, ShoeRunStats> _shoeStats = const {};
   _AthleteStats? _stats; // self only
   int _activityCount = 0;
 
@@ -84,7 +85,9 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
 
     _AthleteStats? stats;
     int activityCount = 0;
+    Map<String, ShoeRunStats> shoeStats = const {};
     if (isSelf) {
+      shoeStats = await ShoeService.instance.runStats();
       final runs = await DatabaseService.instance.getAllRuns();
       final bestEfforts = await DatabaseService.instance.getAllCategoryPRs();
       stats = _AthleteStats.fromRuns(runs, bestEfforts);
@@ -98,6 +101,7 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
       _counts = counts;
       _isFollowing = following;
       _shoes = shoes;
+      _shoeStats = shoeStats;
       _stats = stats;
       _activityCount = isSelf ? activityCount : 0;
       _loading = false;
@@ -156,7 +160,13 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
     );
     if (changed == true) {
       final shoes = await ShoeService.instance.locker();
-      if (mounted) setState(() => _shoes = shoes);
+      final stats = await ShoeService.instance.runStats();
+      if (mounted) {
+        setState(() {
+          _shoes = shoes;
+          _shoeStats = stats;
+        });
+      }
     }
   }
 
@@ -418,6 +428,7 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
 
   Widget _gearTab(BuildContext context) => ShoeLockerView(
     shoes: _shoes,
+    runStats: _shoeStats,
     editable: _isSelf,
     onAdd: _isSelf ? () => _addOrEditShoe() : null,
     onEdit: _isSelf ? (s) => _addOrEditShoe(s) : null,

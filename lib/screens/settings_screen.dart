@@ -20,6 +20,7 @@ import '../services/athlete_physiology.dart';
 import 'device_pairing_screen.dart';
 import 'paywall_screen.dart';
 import '../services/revenue_cat_service.dart';
+import '../services/analytics_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Result of the max-HR dialog: [bpm] null means "use automatic".
@@ -343,7 +344,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
 
       await ProfileService.instance.deleteProfile();
+      // Needs the user's JWT, so it runs before the Supabase user is gone.
+      await Analytics.deleteRemotePerson();
       await Supabase.instance.client.rpc('delete_current_user');
+      // Deleting the user doesn't emit signedOut, so the auth listener's
+      // reset never runs — do both here or the next account on this device
+      // inherits the deleted user's analytics identity.
+      await Analytics.reset();
+      try {
+        await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
+      } catch (e) {
+        debugPrint('[Settings] local signOut after delete failed: $e');
+      }
       await DatabaseService.instance.deleteAllRuns();
       await DatabaseService.instance.deleteAllSnapshots();
       final prefs = await SharedPreferences.getInstance();

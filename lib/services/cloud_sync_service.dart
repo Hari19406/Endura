@@ -44,7 +44,7 @@ class CloudSyncService {
           break;
         } on PostgrestException catch (e) {
           final reduced = withoutMissingOptionalColumn(body, e);
-          if (reduced == null || attempt >= 2) rethrow;
+          if (reduced == null || attempt >= 3) rethrow;
           debugPrint('CloudSync: optional runs column missing - retrying');
           body = reduced;
         }
@@ -83,6 +83,7 @@ class CloudSyncService {
     if (run.elapsedSeconds != null) 'elapsed_seconds': run.elapsedSeconds,
     if (run.title != null) 'title': run.title,
     if (run.weather != null) 'weather': run.weather!.toJson(),
+    if (run.shoeId != null) 'shoe_id': run.shoeId,
     'plan_name': ?planName,
     'plan_progress': ?planProgress,
     if (splits.isNotEmpty) 'splits': splits,
@@ -101,6 +102,12 @@ class CloudSyncService {
       (e.code == 'PGRST204' || e.code == '42703') &&
       e.message.toLowerCase().contains('weather');
 
+  /// True when [e] is PostgREST saying the `runs.shoe_id` column doesn't exist.
+  @visibleForTesting
+  static bool isMissingShoeColumn(PostgrestException e) =>
+      (e.code == 'PGRST204' || e.code == '42703') &&
+      e.message.toLowerCase().contains('shoe_id');
+
   /// [payload] minus the optional column [e] says is missing, or null when [e]
   /// isn't a missing-optional-column error for something in [payload].
   @visibleForTesting
@@ -113,6 +120,9 @@ class CloudSyncService {
     }
     if (payload.containsKey('weather') && isMissingWeatherColumn(e)) {
       return Map.of(payload)..remove('weather');
+    }
+    if (payload.containsKey('shoe_id') && isMissingShoeColumn(e)) {
+      return Map.of(payload)..remove('shoe_id');
     }
     return null;
   }
@@ -242,6 +252,43 @@ class CloudSyncService {
       return false;
     } catch (e, stack) {
       debugPrint('[CloudSync] updateRunTitle error: $e');
+      FirebaseCrashlytics.instance.recordError(e, stack);
+      return false;
+    }
+  }
+
+  /// Pushes a shoe change (`shoe_id`, null = none) for a run that was already
+  /// synced. Same date-window match as [updateRunTitle]; a run not yet
+  /// uploaded uploads with the shoe already on the local row.
+  Future<bool> updateRunShoe(int runId, String? shoeId) async {
+    if (!isSignedIn) return false;
+
+    try {
+      final localRun = await _getLocalRun(runId);
+      if (localRun == null) return false;
+
+      final utcDate = localRun.date.toUtc();
+      final windowStart = utcDate
+          .subtract(const Duration(minutes: 1))
+          .toIso8601String();
+      final windowEnd = utcDate
+          .add(const Duration(minutes: 1))
+          .toIso8601String();
+
+      await _client
+          .from('runs')
+          .update({'shoe_id': shoeId})
+          .eq('user_id', _userId!)
+          .gte('date', windowStart)
+          .lte('date', windowEnd);
+      return true;
+    } on PostgrestException catch (e) {
+      // Column missing (migration not applied yet) or similar — the local
+      // link and shoe totals are still right.
+      debugPrint('[CloudSync] updateRunShoe error: $e');
+      return false;
+    } catch (e, stack) {
+      debugPrint('[CloudSync] updateRunShoe error: $e');
       FirebaseCrashlytics.instance.recordError(e, stack);
       return false;
     }
@@ -425,6 +472,7 @@ class CloudSyncService {
             elapsedSeconds: row['elapsed_seconds'] as int?,
             title: row['title'] as String?,
             weather: RunWeather.tryParse(row['weather']),
+            shoeId: row['shoe_id'] as String?,
           );
 
           await DatabaseService.instance.insertRun(run);
@@ -482,6 +530,7 @@ class CloudSyncService {
               elapsedSeconds: row['elapsed_seconds'] as int?,
               title: row['title'] as String?,
               weather: RunWeather.tryParse(row['weather']),
+              shoeId: row['shoe_id'] as String?,
             ),
           );
           restored++;
@@ -528,6 +577,9 @@ class CloudSyncService {
         'half_marathon' => 'Half Marathon Plan',
         'marathon' => 'Marathon Plan',
         '5k' => '5K Plan',
+        'fitness' => 'General Fitness Plan',
+        'run_faster' => 'Run Faster Plan',
+        'intro' => 'Intro to Running Plan',
         _ => 'Training Plan',
       };
       final progress = plan.totalWeeks > 0

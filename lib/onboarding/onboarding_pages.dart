@@ -6,10 +6,16 @@ import 'onboarding_screen.dart' show EC, ET;
 import '../../engines/config/archetype_table.dart';
 import '../../engines/core/vdot_calculator.dart'
     show secondsForVdot, vdotRawFromPerformance;
-import '../../services/race_service.dart';
-import '../../models/race_listing.dart';
 import '../../utils/unit_utils.dart';
+import '../../engines/plan/run_faster_targets.dart' show isRunFasterGoal;
+import '../../engines/plan/walk_run_program.dart' show isIntroGoal;
+import 'general_fitness.dart';
+import 'next_goal.dart';
+import 'open_goals.dart';
+import 'plan_length_warning.dart';
 import 'plan_runway.dart';
+import 'race_details.dart';
+import 'run_capability.dart';
 import 'volume_guidance.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -63,12 +69,16 @@ class _Row extends StatelessWidget {
   final String? sub;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Small tag after the label, e.g. "Suggested next" on a re-plan.
+  final String? badge;
   const _Row({
     required this.leading,
     required this.label,
     this.sub,
     required this.selected,
     required this.onTap,
+    this.badge,
   });
 
   @override
@@ -105,6 +115,28 @@ class _Row extends StatelessWidget {
                       color: EC.textPrimary,
                     ),
                   ),
+                  if (badge != null) ...[
+                    const SizedBox(height: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: EC.teal.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        badge!,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: EC.teal,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ),
+                  ],
                   if (sub != null) ...[
                     const SizedBox(height: 3),
                     Text(
@@ -259,12 +291,33 @@ class OPageGoal extends StatelessWidget {
   /// the race picker, experience, weekly-volume and race-goal questions.
   final void Function(String distanceKey) onSelectFirstTimer;
 
+  /// Called when the user picks "General fitness" (goal key
+  /// [kGeneralFitnessGoal]): no race, no race date, a chosen block length.
+  /// Null renders the row as "Coming soon" (hosts that don't wire the funnel).
+  final VoidCallback? onSelectGeneralFitness;
+
+  /// Called when the user picks "Run faster" (goal key [kRunFasterGoalKey]).
+  /// Null renders the row as "Coming soon".
+  final VoidCallback? onSelectRunFaster;
+
+  /// Called when the user picks "Intro to running" (goal key [kIntroGoalKey]).
+  /// Null renders the row as "Coming soon".
+  final VoidCallback? onSelectIntro;
+
+  /// Re-plan only: the row to tag "Suggested next", from the plan that just
+  /// finished (see [suggestedNextGoal]). Null on a first run.
+  final GoalOption? suggested;
+
   const OPageGoal({
     super.key,
     required this.selected,
     this.isFirstTimer = false,
+    this.suggested,
     required this.onOpenRaceFunnel,
     required this.onSelectFirstTimer,
+    this.onSelectGeneralFitness,
+    this.onSelectRunFaster,
+    this.onSelectIntro,
   });
 
   @override
@@ -364,21 +417,50 @@ class OPageGoal extends StatelessWidget {
           'Stay consistent and improve without a race target.',
         ),
         const SizedBox(height: 12),
-        const _ComingSoonRow(
-          icon: Icons.monitor_heart_outlined,
-          iconBg: EC.tealBgAlt,
-          iconFg: EC.teal,
-          label: 'General fitness',
-          sub: 'Stay consistent and improve between events. Pick your level.',
-        ),
+        if (onSelectGeneralFitness != null)
+          _Row(
+            leading: _iconBox(
+              EC.tealBgAlt,
+              Icons.monitor_heart_outlined,
+              EC.teal,
+            ),
+            label: 'General fitness',
+            sub:
+                'No race, no deadline. Mostly easy runs, a weekly long run '
+                'and one steady session — you pick the length.',
+            selected: isGeneralFitnessGoal(selected),
+            badge: _badgeFor(GoalOption.generalFitness),
+            onTap: onSelectGeneralFitness!,
+          )
+        else
+          const _ComingSoonRow(
+            icon: Icons.monitor_heart_outlined,
+            iconBg: EC.tealBgAlt,
+            iconFg: EC.teal,
+            label: 'General fitness',
+            sub: 'Stay consistent and improve between events. Pick your level.',
+          ),
         const SizedBox(height: 10),
-        const _ComingSoonRow(
-          icon: Icons.bolt,
-          iconBg: EC.tealBgAlt,
-          iconFg: EC.teal,
-          label: 'Run faster (general fitness)',
-          sub: 'No race target. Two speed workouts per week to build fitness.',
-        ),
+        if (onSelectRunFaster != null)
+          _Row(
+            leading: _iconBox(EC.tealBgAlt, Icons.bolt, EC.teal),
+            label: 'Run faster',
+            sub:
+                'No race date. A tempo run and an interval session most '
+                'weeks, paced from your current time.',
+            selected: isRunFasterGoal(selected),
+            badge: _badgeFor(GoalOption.runFaster),
+            onTap: onSelectRunFaster!,
+          )
+        else
+          const _ComingSoonRow(
+            icon: Icons.bolt,
+            iconBg: EC.tealBgAlt,
+            iconFg: EC.teal,
+            label: 'Run faster (general fitness)',
+            sub:
+                'No race target. Two speed workouts per week to build fitness.',
+          ),
         const SizedBox(height: 26),
         const _SectionHeader(
           'Getting started',
@@ -394,13 +476,25 @@ class OPageGoal extends StatelessWidget {
               'Three days a week, time-based runs. Easy ramp for lapsed runners.',
         ),
         const SizedBox(height: 10),
-        const _ComingSoonRow(
-          icon: Icons.auto_awesome,
-          iconBg: EC.violetBg,
-          iconFg: EC.violet,
-          label: 'Intro to running',
-          sub: 'A friendly 5-week walk/run plan to get you off the couch.',
-        ),
+        if (onSelectIntro != null)
+          _Row(
+            leading: _iconBox(EC.violetBg, Icons.auto_awesome, EC.violet),
+            label: 'Intro to running',
+            sub:
+                'A friendly walk/run plan, three sessions a week, building to '
+                '30 minutes of running.',
+            selected: isIntroGoal(selected),
+            badge: _badgeFor(GoalOption.intro),
+            onTap: onSelectIntro!,
+          )
+        else
+          const _ComingSoonRow(
+            icon: Icons.auto_awesome,
+            iconBg: EC.violetBg,
+            iconFg: EC.violet,
+            label: 'Intro to running',
+            sub: 'A friendly 5-week walk/run plan to get you off the couch.',
+          ),
         const SizedBox(height: 10),
         const _ComingSoonRow(
           icon: Icons.medical_services_outlined,
@@ -412,6 +506,17 @@ class OPageGoal extends StatelessWidget {
       ],
     );
   }
+
+  String? _badgeFor(GoalOption option) =>
+      suggested == option ? 'SUGGESTED NEXT' : null;
+
+  static GoalOption _firstTimerOption(String distanceKey) =>
+      switch (distanceKey) {
+        '10k' => GoalOption.first10k,
+        'half_marathon' => GoalOption.firstHalf,
+        'marathon' => GoalOption.firstMarathon,
+        _ => GoalOption.first5k,
+      };
 
   Widget _firstTimerRow({
     required String distanceKey,
@@ -425,6 +530,7 @@ class OPageGoal extends StatelessWidget {
     label: label,
     sub: sub,
     selected: isFirstTimer && selected == distanceKey,
+    badge: _badgeFor(_firstTimerOption(distanceKey)),
     onTap: () => onSelectFirstTimer(distanceKey),
   );
 
@@ -443,6 +549,7 @@ class OPageGoal extends StatelessWidget {
     label: 'Upcoming race',
     sub: 'Train toward a race day with a structured build. Pick your distance.',
     selected: !isFirstTimer && _raceDistanceKeys.contains(selected),
+    badge: _badgeFor(GoalOption.upcomingRace),
     onTap: onOpenRaceFunnel,
   );
 }
@@ -646,7 +753,11 @@ class OPageExperience extends StatelessWidget {
           const SizedBox(height: 32),
           const _Label('Your experience'),
           const SizedBox(height: 8),
-          _Title("What's your\n${_goalLabelFor(goal)} experience?"),
+          _Title(
+            isOpenGoal(goal)
+                ? "What's your\nrunning experience?"
+                : "What's your\n${_goalLabelFor(goal)} experience?",
+          ),
           const SizedBox(height: 6),
           const _Sub(
             'Be honest — this sets the right starting intensity for your plan.',
@@ -687,6 +798,28 @@ class OPageBestTime extends StatefulWidget {
   final ValueChanged<int> onMinsChanged;
   final ValueChanged<int> onSecsChanged;
 
+  /// Distance chips offered. First-timers only get distances shorter than
+  /// their goal (see [firstTimerTimeDistances]).
+  final List<String> distances;
+
+  /// First-timer mode: the athlete opened the time wheel from the run-time
+  /// question. Shows first-timer copy and a link back to that question.
+  final VoidCallback? onNoTime;
+
+  /// General-fitness copy: no race to aim at, and leaving the time alone is a
+  /// valid answer (Max starts from a provisional estimate).
+  final bool generalFitness;
+
+  /// Run-faster copy: the time is mandatory (every session pace scales from
+  /// it). [timeEntered] says whether the athlete has moved a wheel for the
+  /// current distance yet; until then a hint asks them to.
+  final bool requireTime;
+  final bool timeEntered;
+
+  /// Optional extra line under the subtitle (e.g. a re-plan that already has an
+  /// earned VDOT).
+  final String? note;
+
   const OPageBestTime({
     super.key,
     required this.distance,
@@ -697,6 +830,12 @@ class OPageBestTime extends StatefulWidget {
     required this.onHoursChanged,
     required this.onMinsChanged,
     required this.onSecsChanged,
+    this.distances = const ['5k', '10k', 'half', 'marathon'],
+    this.onNoTime,
+    this.generalFitness = false,
+    this.requireTime = false,
+    this.timeEntered = false,
+    this.note,
   });
 
   @override
@@ -771,16 +910,51 @@ class _OPageBestTimeState extends State<OPageBestTime> {
           const SizedBox(height: 32),
           const _Label('Your fitness'),
           const SizedBox(height: 8),
-          const _Title("What's your\ncurrent race time?"),
-          const SizedBox(height: 6),
-          const _Sub(
-            'Use your most recent time — not your goal. Max needs your current fitness, not your dream.',
-          ),
+          if (widget.requireTime) ...[
+            const _Title('Your current\nbest time'),
+            const SizedBox(height: 6),
+            const _Sub(
+              'A race or hard effort from the last few months. Max scales '
+              'your tempo and interval paces from it, so this one is '
+              'required.',
+            ),
+          ] else if (widget.generalFitness) ...[
+            const _Title('Got a recent\nrun time?'),
+            const SizedBox(height: 6),
+            const _Sub(
+              'Any distance, run hard or close to it in the last few months. '
+              "No time? Leave it — Max starts conservatively and learns from "
+              'your first runs.',
+            ),
+          ] else if (widget.onNoTime == null) ...[
+            const _Title("What's your\ncurrent race time?"),
+            const SizedBox(height: 6),
+            const _Sub(
+              'Use your most recent time — not your goal. Max needs your current fitness, not your dream.',
+            ),
+          ] else ...[
+            const _Title('Your recent\nshorter-race time'),
+            const SizedBox(height: 6),
+            const _Sub(
+              'A time from the last few months, run hard or close to it. Max sets your paces from it.',
+            ),
+          ],
+          if (widget.note != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              widget.note!,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: EC.teal,
+                height: 1.45,
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: ['5k', '10k', 'half', 'marathon'].map((d) {
+              children: widget.distances.map((d) {
                 final lbl = switch (d) {
                   '10k' => '10K',
                   'half' => 'Half',
@@ -877,6 +1051,134 @@ class _OPageBestTimeState extends State<OPageBestTime> {
                     _onWheel(v, widget.seconds, widget.onSecsChanged),
               ),
             ],
+          ),
+          if (widget.onNoTime != null) ...[
+            const SizedBox(height: 12),
+            Center(
+              child: _TextLink("I don't have a time", onTap: widget.onNoTime!),
+            ),
+          ],
+          if (widget.requireTime && !widget.timeEntered) ...[
+            const SizedBox(height: 12),
+            const Center(
+              child: Text(
+                'Scroll the wheels to your time to continue.',
+                style: TextStyle(fontSize: 12.5, color: EC.amber),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TextLink extends StatelessWidget {
+  final String text;
+  final VoidCallback onTap;
+  const _TextLink(this.text, {required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        child: Text(
+          text,
+          style: const TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+            color: EC.teal,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// FIRST-TIMER FITNESS — "How long can you run without stopping?"
+// Replaces the race-time wheel for "Train for your first …" goals: someone
+// who has never run the distance has no time for it.
+// ─────────────────────────────────────────────────────────────────────────────
+
+class OPageRunCapability extends StatelessWidget {
+  final RunCapability? selected;
+  final ValueChanged<RunCapability> onSelect;
+
+  /// Opens the time wheel for a recent shorter-race time.
+  final VoidCallback onHaveTime;
+
+  /// Distances that link offers, for its label ("5K or 10K").
+  final List<String> timeDistances;
+
+  const OPageRunCapability({
+    super.key,
+    required this.selected,
+    required this.onSelect,
+    required this.onHaveTime,
+    required this.timeDistances,
+  });
+
+  String get _haveTimeLabel {
+    final names = [
+      for (final d in timeDistances)
+        switch (d) {
+          '10k' => '10K',
+          'half' => 'half',
+          'marathon' => 'marathon',
+          _ => '5K',
+        },
+    ];
+    final joined = names.length <= 1
+        ? names.join()
+        : '${names.sublist(0, names.length - 1).join(', ')} or ${names.last}';
+    return 'I have a recent $joined time';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: ET.pagePad,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 32),
+          const _Label('Your fitness'),
+          const SizedBox(height: 8),
+          const _Title('How long can you run\nwithout stopping?'),
+          const SizedBox(height: 6),
+          const _Sub(
+            'Right now, at an easy pace. Max starts gently and adjusts your paces from your first runs.',
+          ),
+          const SizedBox(height: 20),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                for (final c in RunCapability.values) ...[
+                  _Row(
+                    leading: _iconBox(
+                      EC.tealBgAlt,
+                      Icons.timer_outlined,
+                      EC.teal,
+                    ),
+                    label: c.label,
+                    sub: c.sub,
+                    selected: selected == c,
+                    onTap: () => onSelect(c),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Center(child: _TextLink(_haveTimeLabel, onTap: onHaveTime)),
+                const SizedBox(height: 16),
+              ],
+            ),
           ),
         ],
       ),
@@ -2782,13 +3084,6 @@ class _RaceProjection {
     'marathon': 42.195,
   };
 
-  /// VDOT points a typical athlete gains over a 12-week block, by experience.
-  static const _vdotGainPer12Weeks = {
-    'beginner': 3.0,
-    'intermediate': 2.0,
-    'advanced': 1.0,
-  };
-
   const _RaceProjection({
     required this.currentTimeSec,
     required this.paceDistanceKm,
@@ -2814,7 +3109,8 @@ class _RaceProjection {
   /// Where the plan is expected to take that VDOT: the experience-scaled gain
   /// for a 12-week block, stretched or shortened to the plan's length.
   double get projectedVdot {
-    final gainPer12 = _vdotGainPer12Weeks[experienceLevel] ?? 2.0;
+    // Same table the plan-start "ambitious target" warning uses.
+    final gainPer12 = kVdotGainPer12Weeks[experienceLevel] ?? 2.0;
     return (_startVdot + gainPer12 * planWeeks / 12).clamp(30.0, 85.0);
   }
 
@@ -2868,6 +3164,27 @@ class OPageWelcome extends StatelessWidget {
   final DateTime? raceDate;
   final VoidCallback onContinue;
 
+  /// "Train for your first …" goal. The summary leads with finishing the
+  /// distance instead of a projected time — a first-timer has no real time to
+  /// project from, and the plan's finish target is completion.
+  final bool isFirstTimer;
+
+  /// First-timer's fitness answer for the summary, e.g. "Runs 10–20 min
+  /// nonstop" or "From your 28:30 5K".
+  final String? fitnessSummary;
+
+  /// General fitness plan: no race, so no projected finish, no race-time
+  /// projections and no race date — the summary leads with the training goal.
+  final bool isGeneralFitness;
+
+  /// Open-ended goal (General fitness, Run faster, Intro to running): its own
+  /// head and "locked in" line, no projected finish, no race projections and
+  /// no race date. [isGeneralFitness] alone implies [OpenGoal.fitness].
+  final OpenGoal? openGoal;
+
+  OpenGoal? get _openGoal =>
+      openGoal ?? (isGeneralFitness ? OpenGoal.fitness : null);
+
   static const _distanceKeys = ['5k', '10k', 'half_marathon', 'marathon'];
   static const _distanceLabels = ['5K', '10K', 'Half', 'Marathon'];
   static const _distanceColors = [EC.teal, EC.violet, EC.orange, EC.red];
@@ -2886,6 +3203,10 @@ class OPageWelcome extends StatelessWidget {
     required this.baselineWeeklyKm,
     required this.raceDate,
     required this.onContinue,
+    this.isFirstTimer = false,
+    this.fitnessSummary,
+    this.isGeneralFitness = false,
+    this.openGoal,
   });
 
   String get _goalLabel => switch (goal) {
@@ -2953,6 +3274,64 @@ class OPageWelcome extends StatelessWidget {
       ],
     ),
   );
+
+  List<Widget> _firstTimerHead() => [
+    const Text(
+      'YOUR GOAL',
+      style: TextStyle(
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+        color: EC.muted,
+        letterSpacing: 1.1,
+      ),
+    ),
+    const SizedBox(height: 12),
+    Text(
+      'Finish your\nfirst $_goalLabel',
+      style: const TextStyle(
+        fontSize: 30,
+        fontWeight: FontWeight.w800,
+        color: EC.teal,
+        height: 1.1,
+        letterSpacing: -0.8,
+      ),
+    ),
+    if (fitnessSummary != null) ...[
+      const SizedBox(height: 10),
+      Text(
+        'Starting point · $fitnessSummary',
+        style: const TextStyle(fontSize: 13, color: EC.textSecondary),
+      ),
+    ],
+  ];
+
+  List<Widget> _openGoalHead(OpenGoal g) => [
+    const Text(
+      'YOUR GOAL',
+      style: TextStyle(
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+        color: EC.muted,
+        letterSpacing: 1.1,
+      ),
+    ),
+    const SizedBox(height: 12),
+    Text(
+      g.welcomeTitle,
+      style: const TextStyle(
+        fontSize: 30,
+        fontWeight: FontWeight.w800,
+        color: EC.teal,
+        height: 1.1,
+        letterSpacing: -0.8,
+      ),
+    ),
+    const SizedBox(height: 10),
+    Text(
+      g.welcomeSub,
+      style: const TextStyle(fontSize: 13, color: EC.textSecondary),
+    ),
+  ];
 
   Widget _distChip(String label, Color color, String time) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -3030,7 +3409,8 @@ class OPageWelcome extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            "Your $_goalLabel plan is locked in.\nMax is ready when you are.",
+            _openGoal?.lockedInLine ??
+                "Your $_goalLabel plan is locked in.\nMax is ready when you are.",
             style: const TextStyle(
               fontSize: 15,
               color: EC.textSecondary,
@@ -3049,89 +3429,95 @@ class OPageWelcome extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: EC.teal.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        _goalLabel,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: EC.teal,
-                          letterSpacing: 0.5,
+                if (_openGoal != null)
+                  ..._openGoalHead(_openGoal!)
+                else if (isFirstTimer)
+                  ..._firstTimerHead()
+                else ...[
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: EC.teal.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          _goalLabel,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: EC.teal,
+                            letterSpacing: 0.5,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Flexible(
-                      child: Text(
-                        'PROJECTED FINISH',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: EC.muted,
-                          letterSpacing: 1.1,
+                      const SizedBox(width: 8),
+                      const Flexible(
+                        child: Text(
+                          'PROJECTED FINISH',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: EC.muted,
+                            letterSpacing: 1.1,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  _fmt(goalProjected),
-                  style: const TextStyle(
-                    fontSize: 40,
-                    fontWeight: FontWeight.w800,
-                    color: EC.teal,
-                    height: 1.0,
-                    letterSpacing: -1,
+                    ],
                   ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        timeIsEstimate
-                            ? 'from ~${_fmt(goalCurrent)} today (estimate)'
-                            : 'from ${_fmt(goalCurrent)} today',
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: EC.textSecondary,
+                  const SizedBox(height: 16),
+                  Text(
+                    _fmt(goalProjected),
+                    style: const TextStyle(
+                      fontSize: 40,
+                      fontWeight: FontWeight.w800,
+                      color: EC.teal,
+                      height: 1.0,
+                      letterSpacing: -1,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          timeIsEstimate
+                              ? 'from ~${_fmt(goalCurrent)} today (estimate)'
+                              : 'from ${_fmt(goalCurrent)} today',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: EC.textSecondary,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: EC.teal.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        _fmtDelta(goalDelta),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: EC.teal,
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: EC.teal.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          _fmtDelta(goalDelta),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: EC.teal,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 16),
                 const Divider(color: EC.border, height: 1),
                 const SizedBox(height: 14),
@@ -3145,67 +3531,80 @@ class OPageWelcome extends StatelessWidget {
                       Icons.calendar_month_outlined,
                       '$planWeeks weeks',
                     ),
-                    _infoChip(
-                      Icons.directions_run_rounded,
-                      '$runsPerWeek runs/week',
-                    ),
-                    _infoChip(
-                      Icons.route_outlined,
-                      '~${vg.loKm}–${vg.hiKm} km/wk',
-                    ),
+                    // Intro to running is time based: sessions, not km.
+                    if (isIntroGoal(goal))
+                      _infoChip(
+                        Icons.directions_walk,
+                        '$runsPerWeek walk/runs a week',
+                      )
+                    else ...[
+                      _infoChip(
+                        Icons.directions_run_rounded,
+                        '$runsPerWeek runs/week',
+                      ),
+                      _infoChip(
+                        Icons.route_outlined,
+                        '~${vg.loKm}–${vg.hiKm} km/wk',
+                      ),
+                    ],
                   ],
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: EC.surface,
-              borderRadius: BorderRadius.circular(ET.cardRadius),
-              border: Border.all(color: EC.border, width: ET.borderWidth),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'ALSO WITHIN REACH',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: EC.muted,
-                    letterSpacing: 1.1,
+          // Other-distance projections need a real starting time; a
+          // first-timer's is only an estimate, so the card is left out. A
+          // General-fitness plan has no race to project at all.
+          if (!isFirstTimer && _openGoal == null) ...[
+            const SizedBox(height: 16),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: EC.surface,
+                borderRadius: BorderRadius.circular(ET.cardRadius),
+                border: Border.all(color: EC.border, width: ET.borderWidth),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'ALSO WITHIN REACH',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: EC.muted,
+                      letterSpacing: 1.1,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (var i = 0; i < _distanceKeys.length; i++)
-                      if (_distanceKeys[i] != _goalDistKey)
-                        _distChip(
-                          _distanceLabels[i],
-                          _distanceColors[i],
-                          _fmt(proj.projectedSec(_distanceKeys[i])),
-                        ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Projected after consistent plan completion — vDOT $vdot, '
-                  'Riegel race equivalence.',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: EC.muted,
-                    height: 1.5,
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var i = 0; i < _distanceKeys.length; i++)
+                        if (_distanceKeys[i] != _goalDistKey)
+                          _distChip(
+                            _distanceLabels[i],
+                            _distanceColors[i],
+                            _fmt(proj.projectedSec(_distanceKeys[i])),
+                          ),
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  Text(
+                    'Projected after consistent plan completion — vDOT $vdot, '
+                    'Riegel race equivalence.',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: EC.muted,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 32),
           SizedBox(
             width: double.infinity,
@@ -3276,614 +3675,90 @@ class PlanStartOption {
 
 enum TargetTimeMode { beat, finish }
 
-typedef RaceSelected =
-    void Function({
-      String? id,
-      required String name,
-      String? city,
-      required DateTime date,
-      String? distanceKey,
-    });
-
-String _ordinal(int d) {
-  if (d >= 11 && d <= 13) return 'th';
-  switch (d % 10) {
-    case 1:
-      return 'st';
-    case 2:
-      return 'nd';
-    case 3:
-      return 'rd';
-    default:
-      return 'th';
-  }
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
-// RACE PICKER
+// RACE DETAILS — first question of the "Upcoming race" funnel
 // ─────────────────────────────────────────────────────────────────────────────
 
-class OPageRacePicker extends StatefulWidget {
-  final String? raceName;
+/// Distance, race date and an optional name. The athlete states their race;
+/// the app no longer browses or guesses from a race list (the old picker's
+/// presets carried guessed dates, and one label per event put half-marathon
+/// runners on marathon plans). Date limits come from [earliestRaceDate] /
+/// [latestRaceDate], so every date on offer gives a real plan.
+class OPageRaceDetails extends StatefulWidget {
+  /// Race-distance key, or null until picked.
+  final String? distance;
   final DateTime? raceDate;
-  final String? goal;
-  final RaceSelected onSelect;
 
-  /// The top-left X. Goes back to the goal screen.
-  final VoidCallback onClose;
+  /// What the athlete typed; null/blank means "use the default name".
+  final String? raceName;
 
-  /// Called once a race + its distance are locked in — advances to the next page.
-  final VoidCallback onAdvance;
+  /// Shown under the date when a distance change cleared an earlier date.
+  final String? dateNotice;
 
-  const OPageRacePicker({
+  final ValueChanged<String> onDistance;
+  final ValueChanged<DateTime> onDate;
+  final ValueChanged<String> onName;
+
+  /// "Today" for the date window; injectable for tests.
+  final DateTime? today;
+
+  const OPageRaceDetails({
     super.key,
-    required this.raceName,
+    required this.distance,
     required this.raceDate,
-    required this.goal,
-    required this.onSelect,
-    required this.onClose,
-    required this.onAdvance,
+    required this.raceName,
+    required this.onDistance,
+    required this.onDate,
+    required this.onName,
+    this.dateNotice,
+    this.today,
   });
 
   @override
-  State<OPageRacePicker> createState() => _OPageRacePickerState();
+  State<OPageRaceDetails> createState() => _OPageRaceDetailsState();
 }
 
-class _OPageRacePickerState extends State<OPageRacePicker> {
-  final _searchCtrl = TextEditingController();
-  List<RaceListing> _all = [];
-  bool _loading = true;
+class _OPageRaceDetailsState extends State<OPageRaceDetails> {
+  late final TextEditingController _nameCtrl = TextEditingController(
+    text: widget.raceName ?? '',
+  );
 
-  String _query = '';
-  String? _fDistance; // '5k'|'10k'|'half_marathon'|'marathon'
-  String? _fCity;
-  DateTime? _fDate;
-
-  // manual entry
-  bool _manual = false;
-  final _manualNameCtrl = TextEditingController();
-  DateTime? _manualDate;
-  String? _manualDist;
-
-  static const _distOpts = [
-    ('5k', '5K'),
-    ('10k', '10K'),
-    ('half_marathon', 'HM'),
-    ('marathon', 'FM'),
-  ];
-  static const _distChips = [
-    ('5k', '5K'),
-    ('10k', '10K'),
-    ('half_marathon', 'HM'),
-    ('marathon', 'FM'),
-  ];
+  DateTime get _today {
+    final n = widget.today ?? DateTime.now();
+    return DateTime(n.year, n.month, n.day);
+  }
 
   @override
-  void initState() {
-    super.initState();
-    // Seed with the always-available popular races so the list is never empty
-    // on the first frame, and default the distance filter to the goal the
-    // athlete already chose (if any).
-    _all = RaceService.instance.popularRaces;
-    if (const {
-      '5k',
-      '10k',
-      'half_marathon',
-      'marathon',
-    }.contains(widget.goal)) {
-      _fDistance = widget.goal;
+  void didUpdateWidget(OPageRaceDetails old) {
+    super.didUpdateWidget(old);
+    // Only sync from outside (e.g. a re-plan prefill), never mid-typing.
+    final incoming = widget.raceName ?? '';
+    if (incoming != _nameCtrl.text && incoming != (old.raceName ?? '')) {
+      _nameCtrl.text = incoming;
     }
-    _load();
   }
 
   @override
   void dispose() {
-    _searchCtrl.dispose();
-    _manualNameCtrl.dispose();
+    _nameCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    // India-only for now — data quality (city/distance parsing) is only
-    // solid there. Expand to other countries once this proves out.
-    final rows = await RaceService.instance.upcomingRaces(
-      country: 'India',
-      limit: 250,
-    );
-    if (!mounted) return;
-    // Merge: live rows first, then any popular preset not already present by
-    // name. Never leaves the picker empty, and a distance filter always has
-    // recognisable races to show.
-    final presets = RaceService.instance.popularRaces;
-    final seen = {for (final r in rows) r.name.toLowerCase()};
-    setState(() {
-      _all = [
-        ...rows,
-        ...presets.where((p) => !seen.contains(p.name.toLowerCase())),
-      ]..sort((a, b) => a.raceDate.compareTo(b.raceDate));
-      _loading = false;
-    });
-  }
-
-  String? _distKey(String? label) {
-    if (label == null) return null;
-    final l = label.toLowerCase();
-    if (l.contains('marathon') && !l.contains('half')) return 'marathon';
-    if (l.contains('42') || l.contains('26.2')) return 'marathon';
-    if (l.contains('half') || l.contains('21') || l.contains('13.1')) {
-      return 'half_marathon';
-    }
-    if (l.contains('10k') || l.contains('10 k') || l.contains('10km')) {
-      return '10k';
-    }
-    if (l.contains('5k') || l.contains('5 k') || l.contains('5km')) return '5k';
-    return null;
-  }
-
-  List<String> get _cities =>
-      _all
-          .map((r) => r.city)
-          .whereType<String>()
-          .where((c) => c.trim().isNotEmpty)
-          .toSet()
-          .toList()
-        ..sort();
-
-  List<RaceListing> get _filtered {
-    final q = _query.trim().toLowerCase();
-    return _all.where((r) {
-      if (q.isNotEmpty) {
-        final hay = '${r.name} ${r.city ?? ''} ${r.country ?? ''}'
-            .toLowerCase();
-        if (!hay.contains(q)) return false;
-      }
-      if (_fDistance != null && _distKey(r.distanceLabel) != _fDistance) {
-        return false;
-      }
-      if (_fCity != null && r.city != _fCity) return false;
-      if (_fDate != null && r.raceDate.isAfter(_fDate!)) return false;
-      return true;
-    }).toList();
-  }
-
-  // ── Build ────────────────────────────────────────────────────────────────
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 6),
-          GestureDetector(
-            onTap: () {
-              HapticFeedback.lightImpact();
-              widget.onClose();
-            },
-            child: const Padding(
-              padding: EdgeInsets.all(4),
-              child: Icon(Icons.close_rounded, size: 26, color: EC.textPrimary),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Expanded(child: _manual ? _buildManual() : _buildBrowser()),
-        ],
-      ),
-    );
-  }
-
-  // ── Browser ──────────────────────────────────────────────────────────────
-
-  Widget _buildBrowser() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'What race are\nyou running?',
-          style: TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.w700,
-            color: EC.textPrimary,
-            height: 1.2,
-            letterSpacing: -0.3,
-          ),
-        ),
-        const SizedBox(height: 10),
-        const Center(
-          child: Text(
-            'Choose a race to train for',
-            style: TextStyle(color: EC.textSecondary, fontSize: 14),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Center(
-          child: GestureDetector(
-            onTap: () => setState(() => _manual = true),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(vertical: 4),
-              child: Text(
-                "Don't see your race?",
-                style: TextStyle(
-                  color: EC.teal,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        _searchField(),
-        const SizedBox(height: 16),
-        _filterRow(),
-        const SizedBox(height: 16),
-        Expanded(child: _list()),
-      ],
-    );
-  }
-
-  Widget _searchField() {
-    return Container(
-      decoration: BoxDecoration(
-        color: EC.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: EC.border, width: ET.borderWidth),
-      ),
-      child: TextField(
-        controller: _searchCtrl,
-        style: const TextStyle(color: EC.textPrimary, fontSize: 14),
-        onChanged: (v) => setState(() => _query = v),
-        decoration: const InputDecoration(
-          hintText: 'Search for your race',
-          hintStyle: TextStyle(color: EC.muted, fontSize: 14),
-          prefixIcon: Icon(Icons.search, color: EC.muted, size: 20),
-          border: InputBorder.none,
-          contentPadding: EdgeInsets.symmetric(vertical: 14),
-        ),
-      ),
-    );
-  }
-
-  Widget _filterRow() {
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: [
-        _filterPill(
-          'Date',
-          _fDate == null ? null : _fmtDate(_fDate!),
-          _openDateFilter,
-          onClear: () => setState(() => _fDate = null),
-        ),
-        _filterPill(
-          'Distance',
-          _fDistance == null
-              ? null
-              : _distOpts.firstWhere((o) => o.$1 == _fDistance).$2,
-          _openDistanceFilter,
-          onClear: () => setState(() => _fDistance = null),
-        ),
-        _filterPill(
-          'City',
-          _fCity,
-          _openCityFilter,
-          onClear: () => setState(() => _fCity = null),
-        ),
-      ],
-    );
-  }
-
-  Widget _filterPill(
-    String label,
-    String? value,
-    VoidCallback onTap, {
-    VoidCallback? onClear,
-  }) {
-    final active = value != null;
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: EC.surface,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: active ? EC.teal : EC.border,
-            width: active ? 1.2 : ET.borderWidth,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              value ?? label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: active ? EC.teal : EC.textSecondary,
-              ),
-            ),
-            const SizedBox(width: 4),
-            if (active && onClear != null)
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onClear();
-                },
-                child: const Padding(
-                  padding: EdgeInsets.all(2),
-                  child: Icon(Icons.close_rounded, size: 15, color: EC.teal),
-                ),
-              )
-            else
-              Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 18,
-                color: active ? EC.teal : EC.textSecondary,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _list() {
-    // _all is seeded with popular races in initState, so we only ever show the
-    // spinner in the (impossible) case of nothing at all to display.
-    if (_loading && _all.isEmpty) {
-      return const Center(
-        child: CircularProgressIndicator(color: EC.teal, strokeWidth: 2),
-      );
-    }
-    final rows = _filtered;
-    if (rows.isEmpty) return _empty();
-    return ListView.separated(
-      padding: const EdgeInsets.only(bottom: 24),
-      itemCount: rows.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
-      itemBuilder: (_, i) => _raceCard(rows[i]),
-    );
-  }
-
-  Widget _raceCard(RaceListing r) {
-    return GestureDetector(
-      onTap: () => _choose(r),
-      child: Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: EC.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: EC.border, width: ET.borderWidth),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.calendar_today_outlined,
-                        size: 13,
-                        color: EC.textSecondary,
-                      ),
-                      const SizedBox(width: 7),
-                      Text(
-                        _fmtDate(r.raceDate),
-                        style: const TextStyle(
-                          color: EC.textSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    r.name,
-                    style: const TextStyle(
-                      color: EC.textPrimary,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      height: 1.25,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.military_tech_outlined,
-                        size: 15,
-                        color: EC.textSecondary,
-                      ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: Text(
-                          _metaLine(r),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: EC.textSecondary,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Icon(Icons.chevron_right_rounded, color: EC.muted, size: 24),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _empty() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.event_busy_outlined, color: EC.muted, size: 32),
-            const SizedBox(height: 12),
-            const Text(
-              'No races match those filters.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: EC.textSecondary, fontSize: 13),
-            ),
-            const SizedBox(height: 10),
-            GestureDetector(
-              onTap: () => setState(() {
-                _query = '';
-                _searchCtrl.clear();
-                _fDistance = null;
-                _fCity = null;
-                _fDate = null;
-              }),
-              child: const Text(
-                'Clear filters',
-                style: TextStyle(
-                  color: EC.teal,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _fmtDate(DateTime d) =>
-      '${_months3[d.month - 1]} ${d.day}${_ordinal(d.day)}, ${d.year}';
-
-  String _metaLine(RaceListing r) {
-    final dist = r.distanceLabel?.trim();
-    final loc = [
-      r.city,
-      r.country,
-    ].where((e) => e != null && e.trim().isNotEmpty).join(', ');
-    final parts = [
-      if (dist != null && dist.isNotEmpty) dist,
-      if (loc.isNotEmpty) loc,
-    ];
-    return parts.isEmpty ? 'Race' : parts.join('  •  ');
-  }
-
-  // ── Selection ────────────────────────────────────────────────────────────
-
-  void _choose(RaceListing r) {
-    HapticFeedback.lightImpact();
-    final k = _distKey(r.distanceLabel);
-    if (k != null) {
-      widget.onSelect(
-        id: r.id,
-        name: r.name,
-        city: r.city,
-        date: r.raceDate,
-        distanceKey: k,
-      );
-      widget.onAdvance();
-    } else {
-      _askDistance(r);
-    }
-  }
-
-  Future<void> _askDistance(RaceListing r) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: EC.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                r.name,
-                style: const TextStyle(
-                  color: EC.textPrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Which distance are you running?',
-                style: TextStyle(color: EC.textSecondary, fontSize: 13),
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: _distChips.map((c) {
-                  return GestureDetector(
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      widget.onSelect(
-                        id: r.id,
-                        name: r.name,
-                        city: r.city,
-                        date: r.raceDate,
-                        distanceKey: c.$1,
-                      );
-                      widget.onAdvance();
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: EC.surface2,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: EC.border,
-                          width: ET.borderWidth,
-                        ),
-                      ),
-                      child: Text(
-                        c.$2,
-                        style: const TextStyle(
-                          color: EC.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ── Filter sheets ────────────────────────────────────────────────────────
-
-  Future<void> _openDateFilter() async {
-    final now = DateTime.now();
+  Future<void> _pickDate() async {
+    final goal = widget.distance;
+    if (goal == null) return;
+    final first = earliestRaceDate(goal, _today);
+    final last = latestRaceDate(_today);
+    final current = widget.raceDate;
+    final initial = current != null && raceDateInWindow(goal, current, _today)
+        ? current
+        : first;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _fDate ?? now.add(const Duration(days: 90)),
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 730)),
+      initialDate: initial,
+      firstDate: first,
+      lastDate: last,
+      helpText: 'RACE DATE',
       builder: (ctx, child) => Theme(
         data: Theme.of(ctx).copyWith(
           colorScheme: const ColorScheme.dark(
@@ -3896,376 +3771,13 @@ class _OPageRacePickerState extends State<OPageRacePicker> {
         child: child!,
       ),
     );
-    if (picked != null) setState(() => _fDate = picked);
+    if (picked != null) widget.onDate(picked);
   }
 
-  Future<void> _openDistanceFilter() => _openSheet<String>(
-    title: 'Distance',
-    current: _fDistance,
-    options: [for (final o in _distOpts) (o.$1, o.$2)],
-    onPick: (v) => setState(() => _fDistance = v),
-  );
+  String _fmtDate(DateTime d) =>
+      '${_wkd3[d.weekday - 1]} ${d.day} ${_months3[d.month - 1]} ${d.year}';
 
-  /// City filter — a live search field over the cities present in loaded
-  /// races, not a plain scrolling list.
-  Future<void> _openCityFilter() {
-    final ctrl = TextEditingController();
-    var query = '';
-    return showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: EC.surface,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final q = query.trim().toLowerCase();
-          final matches = q.isEmpty
-              ? _cities
-              : _cities.where((c) => c.toLowerCase().contains(q)).toList();
-          return SafeArea(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(ctx).size.height * 0.7,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(20, 18, 20, 12),
-                    child: Text(
-                      'City',
-                      style: TextStyle(
-                        color: EC.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: EC.surface2,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: EC.border,
-                          width: ET.borderWidth,
-                        ),
-                      ),
-                      child: TextField(
-                        controller: ctrl,
-                        autofocus: true,
-                        style: const TextStyle(
-                          color: EC.textPrimary,
-                          fontSize: 14,
-                        ),
-                        onChanged: (v) => setSheetState(() => query = v),
-                        decoration: const InputDecoration(
-                          hintText: 'Search city',
-                          hintStyle: TextStyle(color: EC.muted, fontSize: 14),
-                          prefixIcon: Icon(
-                            Icons.search,
-                            color: EC.muted,
-                            size: 20,
-                          ),
-                          border: InputBorder.none,
-                          contentPadding: EdgeInsets.symmetric(vertical: 14),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Flexible(
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final c in matches)
-                          _sheetRow(c, _fCity == c, () {
-                            Navigator.pop(ctx);
-                            setState(() => _fCity = c);
-                          }),
-                        if (matches.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 20,
-                            ),
-                            child: Text(
-                              'No cities match',
-                              style: TextStyle(
-                                color: EC.textSecondary,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        const SizedBox(height: 12),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _openSheet<T>({
-    required String title,
-    required T? current,
-    required List<(T, String)> options,
-    required ValueChanged<T?> onPick,
-  }) {
-    return showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: EC.surface,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(ctx).size.height * 0.6,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    color: EC.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final o in options)
-                      _sheetRow(o.$2, current == o.$1, () {
-                        Navigator.pop(ctx);
-                        onPick(o.$1);
-                      }),
-                    const SizedBox(height: 12),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _sheetRow(String label, bool selected, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: selected ? EC.teal : EC.textPrimary,
-                  fontSize: 14,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                ),
-              ),
-            ),
-            if (selected)
-              const Icon(Icons.check_rounded, color: EC.teal, size: 18),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ── Manual entry ─────────────────────────────────────────────────────────
-
-  bool get _manualReady =>
-      _manualNameCtrl.text.trim().isNotEmpty &&
-      _manualDate != null &&
-      _manualDist != null;
-
-  Widget _buildManual() {
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
-      children: [
-        GestureDetector(
-          onTap: () => setState(() => _manual = false),
-          child: const Padding(
-            padding: EdgeInsets.only(bottom: 14),
-            child: Row(
-              children: [
-                Icon(Icons.arrow_back_ios_new, size: 15, color: EC.teal),
-                SizedBox(width: 6),
-                Text(
-                  'Back to races',
-                  style: TextStyle(
-                    color: EC.teal,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const Text(
-          'Add your race',
-          style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.w700,
-            color: EC.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          "We'll build your plan around the date and distance you give.",
-          style: TextStyle(color: EC.textSecondary, fontSize: 13, height: 1.5),
-        ),
-        const SizedBox(height: 22),
-        _manualLabel('RACE NAME'),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: EC.surface,
-            borderRadius: BorderRadius.circular(ET.cardRadius),
-            border: Border.all(color: EC.border, width: ET.borderWidth),
-          ),
-          child: TextField(
-            controller: _manualNameCtrl,
-            style: const TextStyle(color: EC.textPrimary, fontSize: 14),
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              hintText: 'e.g. Bengaluru Marathon',
-              hintStyle: TextStyle(color: EC.muted, fontSize: 14),
-              border: InputBorder.none,
-              contentPadding: EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 14,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        _manualLabel('RACE DATE'),
-        const SizedBox(height: 8),
-        GestureDetector(
-          onTap: _pickManualDate,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-            decoration: BoxDecoration(
-              color: EC.surface,
-              borderRadius: BorderRadius.circular(ET.cardRadius),
-              border: Border.all(color: EC.border, width: ET.borderWidth),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.calendar_today_rounded,
-                  color: EC.teal,
-                  size: 17,
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  _manualDate == null ? 'Pick a date' : _fmtDate(_manualDate!),
-                  style: TextStyle(
-                    color: _manualDate == null ? EC.muted : EC.textPrimary,
-                    fontSize: 14,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        _manualLabel('DISTANCE'),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: _distChips.map((c) {
-            final sel = _manualDist == c.$1;
-            return GestureDetector(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() => _manualDist = c.$1);
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: sel ? EC.teal : EC.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: sel ? EC.teal : EC.border,
-                    width: ET.borderWidth,
-                  ),
-                ),
-                child: Text(
-                  c.$2,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: sel ? EC.black : EC.textSecondary,
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 26),
-        SizedBox(
-          height: 52,
-          child: ElevatedButton(
-            onPressed: _manualReady
-                ? () {
-                    HapticFeedback.mediumImpact();
-                    widget.onSelect(
-                      id: null,
-                      name: _manualNameCtrl.text.trim(),
-                      city: null,
-                      date: _manualDate!,
-                      distanceKey: _manualDist,
-                    );
-                    widget.onAdvance();
-                  }
-                : null,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: EC.teal,
-              foregroundColor: EC.black,
-              disabledBackgroundColor: EC.surface2,
-              disabledForegroundColor: EC.muted,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(ET.radius),
-              ),
-            ),
-            child: const Text(
-              'Use this race',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _manualLabel(String t) => Text(
+  Widget _fieldLabel(String t) => Text(
     t,
     style: const TextStyle(
       color: EC.muted,
@@ -4275,26 +3787,219 @@ class _OPageRacePickerState extends State<OPageRacePicker> {
     ),
   );
 
-  Future<void> _pickManualDate() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: now.add(const Duration(days: 70)),
-      firstDate: now.add(const Duration(days: 14)),
-      lastDate: now.add(const Duration(days: 500)),
-      builder: (ctx, child) => Theme(
-        data: Theme.of(ctx).copyWith(
-          colorScheme: const ColorScheme.dark(
-            primary: EC.teal,
-            onPrimary: EC.black,
-            surface: EC.surface,
-            onSurface: EC.textPrimary,
+  @override
+  Widget build(BuildContext context) {
+    final goal = widget.distance;
+    final date = widget.raceDate;
+    final hintName = goal != null && date != null
+        ? defaultRaceName(goal, date)
+        : 'e.g. Bengaluru Marathon';
+
+    return ListView(
+      padding: ET.pagePad,
+      children: [
+        const SizedBox(height: 32),
+        const _Label('Your race'),
+        const SizedBox(height: 8),
+        const _Title('Tell us about\nyour race'),
+        const SizedBox(height: 6),
+        const _Sub(
+          'We build the whole plan around your race day, so pick the distance '
+          "you're running and the date.",
+        ),
+        const SizedBox(height: 24),
+
+        // ── Distance ──────────────────────────────────────────────────────
+        _fieldLabel('DISTANCE'),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            for (final d in kRaceDistances) ...[
+              Expanded(
+                child: _DistanceChip(
+                  label: switch (d) {
+                    'half_marathon' => 'Half',
+                    _ => raceDistanceLabel(d),
+                  },
+                  selected: goal == d,
+                  onTap: () => widget.onDistance(d),
+                ),
+              ),
+              if (d != kRaceDistances.last) const SizedBox(width: 8),
+            ],
+          ],
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Different distance? Pick the closest one.',
+          style: TextStyle(color: EC.muted, fontSize: 12),
+        ),
+        const SizedBox(height: 22),
+
+        // ── Date ──────────────────────────────────────────────────────────
+        _fieldLabel('RACE DATE'),
+        const SizedBox(height: 10),
+        GestureDetector(
+          onTap: goal == null
+              ? null
+              : () {
+                  HapticFeedback.selectionClick();
+                  _pickDate();
+                },
+          child: Opacity(
+            opacity: goal == null ? 0.5 : 1,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+              decoration: BoxDecoration(
+                color: EC.surface,
+                borderRadius: BorderRadius.circular(ET.cardRadius),
+                border: Border.all(
+                  color: date != null ? EC.teal : EC.border,
+                  width: date != null ? 1.5 : ET.borderWidth,
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.calendar_today_rounded,
+                    color: EC.teal,
+                    size: 17,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      date != null
+                          ? _fmtDate(date)
+                          : goal == null
+                          ? 'Pick a distance first'
+                          : 'Pick a date',
+                      style: TextStyle(
+                        color: date != null ? EC.textPrimary : EC.muted,
+                        fontSize: 14,
+                        fontWeight: date != null
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
-        child: child!,
+        const SizedBox(height: 8),
+        if (widget.dateNotice != null)
+          Text(
+            widget.dateNotice!,
+            style: const TextStyle(color: EC.amber, fontSize: 12, height: 1.4),
+          )
+        else if (date != null)
+          Text(
+            raceDateSummary(date, _today),
+            style: const TextStyle(
+              color: EC.teal,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              height: 1.4,
+            ),
+          )
+        else if (goal != null)
+          Text(
+            'From ${_fmtDate(earliestRaceDate(goal, _today))} to '
+            '${_fmtDate(latestRaceDate(_today))}. Not sure of the exact '
+            'date? Pick your best guess. You can change it later.',
+            style: const TextStyle(
+              color: EC.textSecondary,
+              fontSize: 12,
+              height: 1.4,
+            ),
+          ),
+        const SizedBox(height: 6),
+        const Text(
+          "Racing more than 20 weeks from now? Set it up closer to the time "
+          "and we'll build the full block then.",
+          style: TextStyle(color: EC.muted, fontSize: 11.5, height: 1.4),
+        ),
+        const SizedBox(height: 22),
+
+        // ── Name (optional) ───────────────────────────────────────────────
+        _fieldLabel('RACE NAME (OPTIONAL)'),
+        const SizedBox(height: 10),
+        Container(
+          decoration: BoxDecoration(
+            color: EC.surface,
+            borderRadius: BorderRadius.circular(ET.cardRadius),
+            border: Border.all(color: EC.border, width: ET.borderWidth),
+          ),
+          child: TextField(
+            controller: _nameCtrl,
+            textCapitalization: TextCapitalization.words,
+            maxLength: 60,
+            style: const TextStyle(color: EC.textPrimary, fontSize: 14),
+            onChanged: widget.onName,
+            decoration: InputDecoration(
+              hintText: hintName,
+              hintStyle: const TextStyle(color: EC.muted, fontSize: 14),
+              border: InputBorder.none,
+              counterText: '',
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 14,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (goal != null && date != null)
+          Text(
+            'Leave it blank and we\'ll call it "$hintName".',
+            style: const TextStyle(color: EC.muted, fontSize: 12),
+          ),
+        const SizedBox(height: 32),
+      ],
+    );
+  }
+}
+
+class _DistanceChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _DistanceChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? EC.teal : EC.surface,
+          borderRadius: BorderRadius.circular(ET.cardRadius),
+          border: Border.all(
+            color: selected ? EC.teal : EC.border,
+            width: ET.borderWidth,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: selected ? EC.black : EC.textSecondary,
+          ),
+        ),
       ),
     );
-    if (picked != null) setState(() => _manualDate = picked);
   }
 }
 
@@ -4971,9 +4676,7 @@ class OPageRunsPerWeek extends StatelessWidget {
                           Text(
                             isRecommended ? 'RECOMMENDED' : 'YOUR PICK',
                             style: TextStyle(
-                              color: isRecommended
-                                  ? EC.teal
-                                  : EC.textSecondary,
+                              color: isRecommended ? EC.teal : EC.textSecondary,
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.9,
@@ -5204,6 +4907,56 @@ class _GuidanceNote extends StatelessWidget {
 // PLAN START
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Amber short-plan warning: a title, the reason, and the recommended minimum.
+class _PlanWarningCard extends StatelessWidget {
+  final PlanLengthWarning warning;
+  const _PlanWarningCard(this.warning);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: EC.amber.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(ET.cardRadius),
+        border: Border.all(color: EC.amber.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.warning_amber_rounded, size: 16, color: EC.amber),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  warning.title,
+                  style: const TextStyle(
+                    color: EC.amber,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  warning.body,
+                  style: const TextStyle(
+                    color: EC.amber,
+                    fontSize: 12.5,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class OPagePlanStart extends StatelessWidget {
   final List<PlanStartOption> options;
   final DateTime? selectedStart;
@@ -5220,6 +4973,11 @@ class OPagePlanStart extends StatelessWidget {
   final String? raceName;
   final DateTime? raceDate;
 
+  /// Warnings the host computes from answers this page doesn't see (e.g. an
+  /// over-ambitious target time). Shown after the page's own runway/block
+  /// warning.
+  final List<PlanLengthWarning> extraWarnings;
+
   const OPagePlanStart({
     super.key,
     required this.options,
@@ -5230,13 +4988,23 @@ class OPagePlanStart extends StatelessWidget {
     required this.goal,
     this.raceName,
     this.raceDate,
+    this.extraWarnings = const [],
   });
 
+  /// General fitness, Run faster or Intro to running: no race runway, the
+  /// options are block lengths, all starting today.
+  OpenGoal? get _openGoal => openGoalFor(goal);
+
+  bool get _isFitness => _openGoal != null;
+
   /// One component, three verdicts — see PlanRunway.
-  String get _subtitle => switch (runway.regime) {
+  String get _subtitle => _openGoal?.planStartSubtitle ?? _raceSubtitle;
+
+  String get _raceSubtitle => switch (runway.regime) {
     RunwayRegime.short =>
-      'Both options land you on race day. With '
-          '${runway.weeksAvailable} weeks we will compress the build.',
+      // A close race can leave only the "Start today" option, so not "both".
+      'Your plan lands on race day. With ${runway.weeksAvailable} weeks we '
+          'will compress the build.',
     RunwayRegime.matched =>
       'You have the runway to do this properly. Starting sooner gives the '
           'plan more room.',
@@ -5245,9 +5013,18 @@ class OPagePlanStart extends StatelessWidget {
           'we will open with a base phase rather than make you wait.',
   };
 
+  /// Short-plan warnings, explained, shown before the reveal and plan build.
+  /// Race goals: the runway. Open goals: the picked block length.
+  List<PlanLengthWarning> get warnings => [
+    ?(_isFitness
+        ? openBlockWarning(_openGoal!, selectedWeeks)
+        : raceRunwayWarning(runway, goal)),
+    ...extraWarnings,
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final warning = runway.warningFor(goal);
+    final warnings = this.warnings;
 
     return SingleChildScrollView(
       padding: ET.pagePad,
@@ -5255,9 +5032,13 @@ class OPagePlanStart extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 32),
-          const _Label('Start date'),
+          _Label(_isFitness ? 'Plan length' : 'Start date'),
           const SizedBox(height: 8),
-          const _Title('When do you want\nto start?'),
+          _Title(
+            _isFitness
+                ? 'How long do you\nwant to train?'
+                : 'When do you want\nto start?',
+          ),
           const SizedBox(height: 6),
           _Sub(_subtitle),
           if (raceDate != null) ...[
@@ -5335,41 +5116,50 @@ class OPagePlanStart extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            o.isToday
-                                ? 'Start today'
-                                : 'Start ${_wkd3[o.startDate.weekday - 1]}',
-                            style: const TextStyle(
-                              color: EC.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
+                      // Expanded so a long verdict line ("Recommended: ends
+                      // with 30 minutes of running") wraps instead of pushing
+                      // the weeks chip off a small phone.
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              o.isToday
+                                  ? 'Start today'
+                                  : 'Start ${_wkd3[o.startDate.weekday - 1]}',
+                              style: const TextStyle(
+                                color: EC.textPrimary,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${_dLabel(o.startDate)} ${o.startDate.year}',
-                            style: const TextStyle(
-                              color: EC.textSecondary,
-                              fontSize: 12.5,
+                            const SizedBox(height: 3),
+                            Text(
+                              '${_dLabel(o.startDate)} ${o.startDate.year}',
+                              style: const TextStyle(
+                                color: EC.textSecondary,
+                                fontSize: 12.5,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            runway.verdict,
-                            style: TextStyle(
-                              color: runway.regime == RunwayRegime.matched
-                                  ? EC.teal
-                                  : EC.muted,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
+                            const SizedBox(height: 5),
+                            Text(
+                              _openGoal?.lengthVerdict(o.weeks) ??
+                                  runway.verdict,
+                              style: TextStyle(
+                                color:
+                                    (_isFitness
+                                        ? o.weeks == _openGoal!.recommendedWeeks
+                                        : runway.regime == RunwayRegime.matched)
+                                    ? EC.teal
+                                    : EC.muted,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 12),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
@@ -5395,38 +5185,9 @@ class OPagePlanStart extends StatelessWidget {
             );
           }),
 
-          if (warning != null) ...[
+          for (final w in warnings) ...[
             const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: EC.amber.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(ET.cardRadius),
-                border: Border.all(color: EC.amber.withOpacity(0.35)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.warning_amber_rounded,
-                    size: 16,
-                    color: EC.amber,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      warning,
-                      style: const TextStyle(
-                        color: EC.amber,
-                        fontSize: 12.5,
-                        height: 1.45,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _PlanWarningCard(w),
           ],
           const SizedBox(height: 32),
         ],

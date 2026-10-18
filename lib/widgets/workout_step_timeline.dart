@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../engines/config/workout_template_library.dart';
+import '../engines/plan/walk_run_program.dart';
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
 
@@ -47,6 +48,22 @@ class StepPaceBand {
     bool effortBased = false,
     bool useMiles = false,
   }) {
+    // Walk/run (Intro to running): effort cues only, never a pace window.
+    if (isWalkRunBlock(block)) {
+      return const StepPaceBand(
+        zone: 'Run / walk',
+        value: 'Gentle jog, then brisk walk',
+        effortOnly: true,
+      );
+    }
+    if (block.label == kBriskWalkLabel) {
+      return const StepPaceBand(
+        zone: 'Walk',
+        value: 'Brisk walk',
+        effortOnly: true,
+      );
+    }
+
     // Recovery jogs between reps are always by feel.
     if (block.type == BlockType.recovery) {
       return const StepPaceBand(
@@ -323,6 +340,14 @@ class _StepRow extends StatelessWidget {
   // ── Derived text ──────────────────────────────────────────────────────────
 
   String _phaseLabel() {
+    // Walk/run sessions (Intro to running) label their walking and jog/walk
+    // blocks for what they are.
+    if (isWalkRunBlock(block)) return 'RUN / WALK';
+    if (block.label == kBriskWalkLabel) {
+      return block.type == BlockType.cooldown
+          ? 'COOL-DOWN WALK'
+          : 'WARM-UP WALK';
+    }
     switch (block.type) {
       case BlockType.warmup:
         return 'WARMUP';
@@ -347,6 +372,8 @@ class _StepRow extends StatelessWidget {
   }
 
   String _quantity() {
+    final walkRun = walkRunQuantityLabel(block);
+    if (walkRun != null) return walkRun;
     if (block.durationSeconds != null) {
       final s = block.durationSeconds!;
       return s >= 60 && s % 60 == 0 ? '${s ~/ 60} min' : '${s}s';
@@ -362,6 +389,8 @@ class _StepRow extends StatelessWidget {
   }
 
   String? _recovery() {
+    final walk = walkRunWalkLabel(block);
+    if (walk != null) return walk;
     if ((block.reps ?? 1) <= 1) return null;
     if (block.recoverySeconds != null) {
       final s = block.recoverySeconds!;
@@ -377,6 +406,15 @@ class _StepRow extends StatelessWidget {
   }
 
   String _cue() {
+    if (isWalkRunBlock(block)) {
+      return 'Jog slowly enough to talk, then walk briskly. Repeat. Slow the '
+          'jog down before you cut it short.';
+    }
+    if (block.label == kBriskWalkLabel) {
+      return block.type == BlockType.cooldown
+          ? 'Walk it out. Let your breathing settle.'
+          : 'Walk briskly to warm up. Swing your arms.';
+    }
     switch (block.type) {
       case BlockType.warmup:
         return 'Ease in — let your heart rate and legs wake up gradually.';

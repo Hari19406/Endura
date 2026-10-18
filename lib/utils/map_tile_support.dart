@@ -15,6 +15,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/painting.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -28,6 +29,15 @@ class OwnedNetworkTileProvider extends NetworkTileProvider {
   /// may mount the layer again with this same provider.
   @override
   void dispose() {}
+
+  /// Every tile image gets a permanent no-op error listener. Without it, a
+  /// tile that fails *after* flutter_map stopped listening (e.g. it was
+  /// pruned when the camera re-fitted) is reported through
+  /// FlutterError.onError — which main.dart sends to Crashlytics as FATAL.
+  /// Failures are still surfaced via TileLayer.errorTileCallback.
+  @override
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) =>
+      QuietErrorImageProvider(super.getImage(coordinates, options));
 
   /// Called by the owning State's dispose().
   void close() {
@@ -125,4 +135,31 @@ class GpsWarmupGate {
     _enabled = false;
     _sync();
   }
+}
+
+/// Wraps an [ImageProvider] so a load failure is never reported as an
+/// uncaught Flutter error (see [OwnedNetworkTileProvider.getImage]). Equality
+/// delegates to the wrapped provider, so image caching is unchanged.
+class QuietErrorImageProvider extends ImageProvider<Object> {
+  final ImageProvider<Object> inner;
+  const QuietErrorImageProvider(this.inner);
+
+  @override
+  Future<Object> obtainKey(ImageConfiguration configuration) =>
+      inner.obtainKey(configuration);
+
+  @override
+  ImageStreamCompleter loadImage(Object key, ImageDecoderCallback decode) {
+    final completer = inner.loadImage(key, decode);
+    // Ephemeral: handles errors without keeping the completer alive.
+    completer.addEphemeralErrorListener((_, _) {});
+    return completer;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is QuietErrorImageProvider && other.inner == inner;
+
+  @override
+  int get hashCode => inner.hashCode;
 }

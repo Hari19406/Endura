@@ -32,6 +32,11 @@ import '../utils/unit_utils.dart';
 import '../utils/workout_type_style.dart';
 import '../widgets/run_share_card.dart';
 import '../widgets/run_title_field.dart';
+import '../utils/map_tile_support.dart';
+import '../utils/plan_goal_copy.dart';
+import '../engines/plan/walk_run_program.dart' show isIntroGoal;
+import '../widgets/map_attribution.dart';
+import '../widgets/stats/stats_card.dart' show StatsPalette;
 
 class RunSummaryScreen extends StatefulWidget {
   final double distanceKm;
@@ -94,6 +99,23 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
   late Future<_SummaryData> _summaryFuture;
   bool _useMiles = UnitUtils.useMilesNotifier.value;
 
+  /// One tile provider for this screen (not one per rebuild). Its images
+  /// swallow late load errors so a failed tile can never reach
+  /// FlutterError.onError (reported to Crashlytics as fatal).
+  final OwnedNetworkTileProvider _tileProvider = OwnedNetworkTileProvider();
+
+  /// A failed tile is reported once per session, as non-fatal.
+  final TileErrorReporter _tileErrors = TileErrorReporter((error, stack) {
+    try {
+      FirebaseCrashlytics.instance.recordError(
+        error,
+        stack,
+        reason: 'maptiler_tile_load_failed',
+        fatal: false,
+      );
+    } catch (_) {}
+  });
+
   message.PaceRange? get _targetPaceRange {
     final workout = widget.activeCoachMessage?.resolvedWorkout;
     if (workout == null) return null;
@@ -146,6 +168,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
   void dispose() {
     UnitUtils.useMilesNotifier.removeListener(_onUnitPrefChanged);
     _titleController.dispose();
+    _tileProvider.close();
     super.dispose();
   }
 
@@ -229,6 +252,20 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
     }
   }
 
+  /// The saved record of the run this summary belongs to, or null when the
+  /// newest saved run isn't this one (same timestamp check as below).
+  Future<RunRecord?> _savedRunRecord() async {
+    try {
+      final runs = await DatabaseService.instance.getRecentRuns(limit: 1);
+      if (runs.isEmpty) return null;
+      final gap = runs.first.date.difference(widget.runDate).abs();
+      return gap < const Duration(seconds: 5) ? runs.first : null;
+    } catch (e) {
+      debugPrint('[RunSummaryScreen] saved run lookup failed: $e');
+      return null;
+    }
+  }
+
   /// The track samples of the run this summary belongs to, or empty when they
   /// can't be found. The newest saved run is only trusted if it is this one
   /// (same timestamp) — if the save failed it would be an older run whose
@@ -291,7 +328,8 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
     // Both stay null (no calibration) when the session is RPE-only or has no
     // distance.
     final actualPace = WorkPaceCalculator.actualPaceSecPerKm(
-      blocks: sched?.blocks ?? widget.activeCoachMessage?.resolvedWorkout.blocks,
+      blocks:
+          sched?.blocks ?? widget.activeCoachMessage?.resolvedWorkout.blocks,
       trackSamples: await _savedRunTrackSamples(),
       distanceKm: widget.distanceKm,
       durationSeconds: widget.durationSeconds,
@@ -328,11 +366,14 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
     );
   }
 
-  void _shareRun() {
+  Future<void> _shareRun() async {
     HapticFeedback.lightImpact();
     final workoutType = widget.isFreeRun
         ? 'free'
         : _resolveWorkoutType(widget.activeCoachMessage?.workoutIntent);
+    // Splits / altitude live on the saved record, not on this screen.
+    final record = await _savedRunRecord();
+    if (!mounted) return;
     showRunShareSheet(
       context,
       ShareRunData(
@@ -345,6 +386,20 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
             .map((p) => {'lat': p.latitude, 'lng': p.longitude})
             .toList(),
         useMiles: _useMiles,
+        elevationGainM: (record?.elevationGain ?? 0) > 0
+            ? record!.elevationGain
+            : null,
+        splits: record == null
+            ? const []
+            : ShareSplit.fromRecordSplits(
+                record.splits,
+                totalKm: widget.distanceKm,
+                totalSeconds: widget.durationSeconds,
+              ),
+        elevationProfileM: record == null
+            ? const []
+            : ShareSplit.elevationFromTrackSamples(record.trackSamples),
+        rpe: _rpe,
       ),
       source: 'run_summary',
     );
@@ -1182,6 +1237,8 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
       runsThisWeek: data.runsThisWeek,
       daysUntilRace: data.daysUntilRace,
       isCutbackWeek: data.isCutbackWeek,
+      goalKind: data.goalKind,
+      goalLabel: data.goalLabel,
     );
 
     return AnimatedOpacity(
@@ -1220,7 +1277,9 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: context.colors.chartAccent.withValues(alpha: 0.12),
+                          color: context.colors.chartAccent.withValues(
+                            alpha: 0.12,
+                          ),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
@@ -1358,6 +1417,11 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
       final trainingDayIndices = await TrainingDaysService.loadOrDefault(4);
 
       final goalRace = prefs.getString('goal_race') ?? '5k';
+      final goalKind = planGoalKindFor(
+        goalRace: goalRace,
+        isFirstTimeRunner: prefs.getBool('is_first_time_runner') ?? false,
+        hasRaceId: prefs.getString('race_id') != null,
+      );
       final experienceLevelStr =
           prefs.getString('experience_level') ?? 'beginner';
 
@@ -1472,7 +1536,9 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
         }
       }
 
-      if (nextDay != null) {
+      // This ad-hoc projection resolves race-style weeks (tempo, long run),
+      // which an Intro walk/run plan never has: fall back to the generic line.
+      if (nextDay != null && !isIntroGoal(goalRace)) {
         final intent = nextDay.intent!;
         final daysAhead = nextDay.date.difference(todayMidnight).inDays;
         final dayLabel = daysAhead == 1
@@ -1496,6 +1562,8 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
           runsThisWeek: runsThisWeek,
           daysUntilRace: daysUntilRace,
           isCutbackWeek: is3to1Cutback,
+          goalKind: goalKind,
+          goalLabel: goalDisplayLabel(goalRace),
         );
         _latestData = result;
         return result;
@@ -1588,28 +1656,26 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
         ),
         children: [
           TileLayer(
-            urlTemplate: mapTilerStreetsUrlTemplate,
-            userAgentPackageName: 'com.example.runapp',
+            // Dark / light streets to match the app theme.
+            urlTemplate: mapTilerStreetsUrl(
+              isDark: Theme.of(context).brightness == Brightness.dark,
+            ),
+            userAgentPackageName: mapUserAgentPackageName,
             maxZoom: 19,
             subdomains: const ['a', 'b', 'c'],
-            tileProvider: NetworkTileProvider(),
-            errorTileCallback: (tile, error, stack) {
-              FirebaseCrashlytics.instance.recordError(
-                error,
-                stack,
-                reason: 'maptiler_tile_load_failed',
-                fatal: false,
-              );
-            },
+            tileProvider: _tileProvider,
+            errorTileCallback: (tile, error, stack) =>
+                _tileErrors.report(error, stack),
           ),
           PolylineLayer(
             polylines: [
+              // Theme route colour (a black line vanishes on the dark map).
               Polyline(
                 points: widget.routePoints,
                 strokeWidth: 4,
-                color: Colors.black,
+                color: StatsPalette.of(context).chart,
                 borderStrokeWidth: 2,
-                borderColor: Colors.white,
+                borderColor: context.colors.surface,
               ),
             ],
           ),
@@ -1639,6 +1705,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
               ),
             ],
           ),
+          const MapAttribution(),
         ],
       ),
     );
@@ -1728,6 +1795,9 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
     '10k' => RaceDistance.tenK,
     'half_marathon' => RaceDistance.halfMarathon,
     'marathon' => RaceDistance.marathon,
+    // General fitness / Run faster plans are materialised as a 10K-sized
+    // block.
+    'fitness' || 'run_faster' || 'intro' => RaceDistance.tenK,
     _ => RaceDistance.fiveK,
   };
 
@@ -1774,6 +1844,8 @@ class _SummaryData {
   final int runsThisWeek;
   final int? daysUntilRace;
   final bool isCutbackWeek;
+  final PlanGoalKind goalKind;
+  final String goalLabel;
 
   const _SummaryData({
     required this.paceTrend,
@@ -1788,6 +1860,8 @@ class _SummaryData {
     this.runsThisWeek = 1,
     this.daysUntilRace,
     this.isCutbackWeek = false,
+    this.goalKind = PlanGoalKind.race,
+    this.goalLabel = '5K',
   });
 
   factory _SummaryData.empty() => const _SummaryData(

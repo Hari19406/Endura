@@ -22,7 +22,6 @@ import 'onboarding/onboarding_pages.dart'
 import 'onboarding/plan_reveal_data.dart';
 import 'onboarding/plan_reveal_page.dart';
 import 'onboarding/plan_runway.dart';
-import 'onboarding/short_notice_sheet.dart';
 import 'utils/unit_utils.dart';
 
 void main() => runApp(const RevealPreviewApp());
@@ -237,15 +236,6 @@ class _RevealPreviewAppState extends State<RevealPreviewApp> {
                 onShowLongRunDay: (v) => setState(
                   () => _screen = v ? _Screen.longRunDay : _Screen.reveal,
                 ),
-                onShortNotice: () => showShortNoticeSheet(
-                  context,
-                  raceName: _personas[3].answers.raceName ?? 'that race',
-                  goal: 'marathon',
-                  runway: PlanRunway.resolve(
-                    goal: 'marathon',
-                    weeksAvailable: 5,
-                  ),
-                ),
               ),
               if (error != null)
                 Padding(
@@ -339,7 +329,6 @@ class _Toolbar extends StatelessWidget {
   final ValueChanged<bool> onShowExperience;
   final ValueChanged<bool> onShowRaceGoal;
   final ValueChanged<bool> onShowLongRunDay;
-  final VoidCallback onShortNotice;
 
   const _Toolbar({
     required this.personas,
@@ -357,7 +346,6 @@ class _Toolbar extends StatelessWidget {
     required this.onShowExperience,
     required this.onShowRaceGoal,
     required this.onShowLongRunDay,
-    required this.onShortNotice,
   });
 
   @override
@@ -401,10 +389,6 @@ class _Toolbar extends StatelessWidget {
             label: const Text('Long run day'),
             selected: showLongRunDay,
             onSelected: onShowLongRunDay,
-          ),
-          ActionChip(
-            label: const Text('Short notice'),
-            onPressed: onShortNotice,
           ),
           FilterChip(
             label: const Text('Skeleton'),

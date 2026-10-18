@@ -130,11 +130,11 @@ final List<_DevSection> _menu = [
       subtitle: 'Full race-first onboarding sequence (starts at the goal page)',
     ),
     _DevEntry(
-      'Test Half Marathon Onboarding',
+      'Re-plan Onboarding',
       (_) => OnboardingScreen(shortenedMode: true, onComplete: () {}),
       subtitle:
-          'Straight into the race path — pick "Half Marathon" at the '
-          'picker, then every screen through to the Reveal',
+          'The "Start your next plan" flow: goal page with the last plan '
+          'pre-filled and a "Suggested next" tag',
     ),
     _DevEntry(
       'Preview Reveal Screen (Half Marathon 12-wk)',

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -6,13 +7,20 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:gal/gal.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'route_trace_painter.dart';
+import 'share_card_painters.dart';
 import '../services/analytics_service.dart';
+import '../services/location_service.dart';
+import '../services/share_context_loader.dart';
 import '../services/social_share_service.dart';
+import '../models/training_phase.dart';
 import '../theme/app_colors.dart';
+import '../utils/max_share_lines.dart';
 
 /// Everything the share card needs to render, independent of where the run
 /// came from (post-run summary or history detail).
@@ -25,6 +33,26 @@ class ShareRunData {
   final List<Map<String, double>> gpsPoints; // {'lat': .., 'lng': ..}
   final bool useMiles;
 
+  /// Total climb in metres, when the source has it (Route Hero's ELEV).
+  final double? elevationGainM;
+
+  /// City the run was in. When null the share sheet reverse-geocodes the
+  /// route's first point; only the city name is ever shown, never
+  /// coordinates.
+  final String? city;
+
+  /// Kilometre splits in order (Split Receipt). The last may be partial.
+  final List<ShareSplit> splits;
+
+  /// Altitude samples in metres, in distance order (Elevation Strip).
+  final List<double> elevationProfileM;
+
+  /// Perceived effort 1–10, when logged (Max's "tough day" line).
+  final int? rpe;
+
+  /// True when this run set a best effort (Max's PB line).
+  final bool isPersonalBest;
+
   const ShareRunData({
     required this.distanceKm,
     required this.averagePace,
@@ -33,14 +61,69 @@ class ShareRunData {
     required this.workoutType,
     required this.gpsPoints,
     required this.useMiles,
+    this.elevationGainM,
+    this.city,
+    this.splits = const [],
+    this.elevationProfileM = const [],
+    this.rpe,
+    this.isPersonalBest = false,
   });
+}
+
+/// One split: how far it covered and how long it took.
+class ShareSplit {
+  final double distanceKm;
+  final int seconds;
+
+  const ShareSplit({required this.distanceKm, required this.seconds});
+
+  /// From the stored `{'km': n, 'seconds': delta}` maps (full kilometres
+  /// only); the leftover distance/time after the last full km becomes a
+  /// partial split.
+  static List<ShareSplit> fromRecordSplits(
+    List<Map<String, dynamic>> raw, {
+    required double totalKm,
+    required int totalSeconds,
+  }) {
+    final out = <ShareSplit>[];
+    for (final m in raw) {
+      final sec = (m['seconds'] as num?)?.toInt();
+      if (sec == null || sec <= 0) continue;
+      out.add(ShareSplit(distanceKm: 1, seconds: sec));
+    }
+    if (out.isEmpty) return out;
+    final restKm = totalKm - out.length;
+    final restSec = totalSeconds - out.fold<int>(0, (a, s) => a + s.seconds);
+    if (restKm >= 0.05 && restSec > 0) {
+      out.add(ShareSplit(distanceKm: restKm, seconds: restSec));
+    }
+    return out;
+  }
+
+  /// Altitude values from stored track samples (`{'alt': m, ...}`).
+  static List<double> elevationFromTrackSamples(
+    List<Map<String, dynamic>> samples,
+  ) => [
+    for (final s in samples)
+      if (s['alt'] is num) (s['alt'] as num).toDouble(),
+  ];
 }
 
 /// Layout of the exported card. Every template renders on a fully
 /// transparent canvas at the same story size, for overlaying on the user's
-/// own photos/videos. Metrics are always metric (km, /km) regardless of the
-/// app's unit setting.
+/// own photos/videos. Units follow the share sheet's km/mi toggle.
 enum ShareCardTemplate {
+  splitReceipt,
+  highlighter,
+  maxSays,
+  planProgress,
+  elevationStrip,
+  dayStamp,
+  routeHero,
+  bigNumber,
+  blueprint,
+  console,
+  postmark,
   full,
   overlayDuo,
   overlayTrio,
@@ -50,6 +133,17 @@ enum ShareCardTemplate {
 }
 
 String _labelOf(ShareCardTemplate t) => switch (t) {
+  ShareCardTemplate.splitReceipt => 'Split Receipt',
+  ShareCardTemplate.highlighter => 'Highlighter',
+  ShareCardTemplate.maxSays => 'Max Says',
+  ShareCardTemplate.planProgress => 'Plan Progress',
+  ShareCardTemplate.elevationStrip => 'Elevation Strip',
+  ShareCardTemplate.dayStamp => 'Day Stamp',
+  ShareCardTemplate.routeHero => 'Route Hero',
+  ShareCardTemplate.bigNumber => 'Big Number',
+  ShareCardTemplate.blueprint => 'Blueprint',
+  ShareCardTemplate.console => 'Console',
+  ShareCardTemplate.postmark => 'Postmark',
   ShareCardTemplate.full => 'Full Map Route',
   ShareCardTemplate.overlayDuo => 'Overlay Duo',
   ShareCardTemplate.overlayTrio => 'Overlay Trio',
@@ -58,8 +152,43 @@ String _labelOf(ShareCardTemplate t) => switch (t) {
   ShareCardTemplate.raceTicket => 'Race Ticket',
 };
 
+/// Templates that need data a run may not have are left out of the picker.
+bool _templateAvailable(ShareCardTemplate t, ShareRunData d) => switch (t) {
+  ShareCardTemplate.splitReceipt => d.splits.isNotEmpty,
+  ShareCardTemplate.elevationStrip => d.elevationProfileM.length >= 2,
+  _ => true,
+};
+
+/// Accent colours offered in the share sheet. These are export colours
+/// baked into the PNG (they mirror the workout* / chartAccent token hex
+/// values), so they're fixed rather than theme-dependent. `null` = each
+/// template's own default.
+const List<Color?> shareAccentOptions = [
+  null,
+  Color(0xFFFFFFFF),
+  Color(0xFF00E5CC),
+  Color(0xFFFFB300),
+  Color(0xFFFF007F),
+  Color(0xFF00B0FF),
+  Color(0xFF00E676),
+];
+
+/// What sits behind the card in the share sheet. [transparent] exports a
+/// transparent sticker; every other backdrop (gradients or the user's
+/// photo) is baked into the exported PNG.
+enum ShareBackdrop { transparent, golden, night, bright, photo }
+
+String _backdropLabel(ShareBackdrop b) => switch (b) {
+  ShareBackdrop.transparent => 'Transparent',
+  ShareBackdrop.golden => 'Golden',
+  ShareBackdrop.night => 'Night',
+  ShareBackdrop.bright => 'Bright',
+  ShareBackdrop.photo => 'Your photo',
+};
+
 /// Opens a bottom sheet with a story-format preview of the run card, a
-/// template picker, and quick share/save actions.
+/// template picker, backdrop / unit / accent controls and quick share/save
+/// actions.
 Future<void> showRunShareSheet(
   BuildContext context,
   ShareRunData data, {
@@ -83,24 +212,67 @@ class _RunShareSheet extends StatefulWidget {
 }
 
 class _RunShareSheetState extends State<_RunShareSheet> {
-  // One RepaintBoundary key per template — reused across the static preview
-  // and (briefly, while rendering) the picker thumbnails.
-  final Map<ShareCardTemplate, GlobalKey> _cardKeys = {
-    for (final t in ShareCardTemplate.values) t: GlobalKey(),
-  };
-  ShareCardTemplate _template = ShareCardTemplate.full;
+  final GlobalKey _cardKey = GlobalKey();
+  ShareCardTemplate _template = ShareCardTemplate.dayStamp;
+  ShareBackdrop _backdrop = ShareBackdrop.transparent;
+  File? _photo;
+  late bool _useMiles = widget.data.useMiles;
+  Color? _accent;
+  String? _city;
+  ShareRunContext _runContext = ShareRunContext.empty;
   bool _busy = false;
 
   String get _templateName => _template.name;
 
   String get _templateLabel => _labelOf(_template);
 
+  bool get _bakesPhoto => _backdrop == ShareBackdrop.photo && _photo != null;
+
+  /// Golden / Night / Bright gradients are exported with the card; only
+  /// Transparent (or "Your photo" before one is picked) gives a sticker.
+  bool get _bakesGradient =>
+      _backdrop != ShareBackdrop.transparent &&
+      _backdrop != ShareBackdrop.photo;
+
+  @override
+  void initState() {
+    super.initState();
+    _city = widget.data.city;
+    ShareContextLoader.load(
+      runDate: widget.data.date,
+      distanceKm: widget.data.distanceKm,
+    ).then((ctx) {
+      if (mounted) setState(() => _runContext = ctx);
+    });
+    if (_city == null && widget.data.gpsPoints.isNotEmpty) {
+      final p = widget.data.gpsPoints.first;
+      LocationService.cityForCoordinates(p['lat']!, p['lng']!).then((city) {
+        if (mounted && city != null) setState(() => _city = city);
+      });
+    }
+    // Custom-painted text (Postmark) doesn't relayout on its own when a
+    // Google Font finishes downloading — rebuild once they're in.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _rebuildWhenFontsLoad(),
+    );
+  }
+
+  Future<void> _rebuildWhenFontsLoad() async {
+    try {
+      await GoogleFonts.pendingFonts();
+    } catch (_) {
+      // Offline — the card falls back to the platform font.
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<Uint8List> _renderPng() async {
+    await _rebuildWhenFontsLoad();
+    await WidgetsBinding.instance.endOfFrame;
     final boundary =
-        _cardKeys[_template]!.currentContext!.findRenderObject()
-            as RenderRepaintBoundary;
-    // 360x640 logical * 3 = 1080x1920, native story resolution. The card has
-    // no background, so the PNG keeps its alpha channel.
+        _cardKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
+    // 360x640 logical * 3 = 1080x1920, native story resolution. Without a
+    // photo the card has no background, so the PNG keeps its alpha channel.
     final image = await boundary.toImage(pixelRatio: 3.0);
     final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
     return byteData!.buffer.asUint8List();
@@ -116,20 +288,28 @@ class _RunShareSheetState extends State<_RunShareSheet> {
     return file;
   }
 
+  Future<void> _logShare(String action) => Analytics.runShared(
+    workoutType: widget.data.workoutType,
+    source: widget.source,
+    style: _bakesPhoto
+        ? 'photo'
+        : _bakesGradient
+        ? 'backdrop_${_backdrop.name}'
+        : 'transparent',
+    template: _templateName,
+    action: action,
+    units: _useMiles ? 'mi' : 'km',
+    accent: _accent == null
+        ? 'default'
+        : '#${_accent!.toARGB32().toRadixString(16).substring(2).toUpperCase()}',
+  );
+
   Future<void> _share() async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
       final file = await _writeTempPng();
-
-      await Analytics.runShared(
-        workoutType: widget.data.workoutType,
-        source: widget.source,
-        style: 'transparent',
-        template: _templateName,
-        action: 'share',
-      );
-
+      await _logShare('share');
       await SharePlus.instance.share(
         ShareParams(files: [XFile(file.path, mimeType: 'image/png')]),
       );
@@ -148,15 +328,7 @@ class _RunShareSheetState extends State<_RunShareSheet> {
     setState(() => _busy = true);
     try {
       final file = await _writeTempPng();
-
-      await Analytics.runShared(
-        workoutType: widget.data.workoutType,
-        source: widget.source,
-        style: 'transparent',
-        template: _templateName,
-        action: analyticsAction,
-      );
-
+      await _logShare(analyticsAction);
       final opened = await SocialShareService.shareImageTo(
         file.path,
         packageName,
@@ -188,14 +360,7 @@ class _RunShareSheetState extends State<_RunShareSheet> {
         bytes,
         name: 'endura_run_${DateTime.now().millisecondsSinceEpoch}',
       );
-
-      await Analytics.runShared(
-        workoutType: widget.data.workoutType,
-        source: widget.source,
-        style: 'transparent',
-        template: _templateName,
-        action: 'save',
-      );
+      await _logShare('save');
 
       if (mounted) {
         ScaffoldMessenger.of(
@@ -216,14 +381,44 @@ class _RunShareSheetState extends State<_RunShareSheet> {
     }
   }
 
+  Future<void> _selectBackdrop(ShareBackdrop b) async {
+    HapticFeedback.selectionClick();
+    if (b != ShareBackdrop.photo) {
+      setState(() => _backdrop = b);
+      return;
+    }
+    // Re-tapping "Your photo" swaps the picture.
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 2160,
+        imageQuality: 92,
+      );
+      if (picked == null || !mounted) return;
+      setState(() {
+        _photo = File(picked.path);
+        _backdrop = ShareBackdrop.photo;
+      });
+    } catch (e) {
+      debugPrint('[RunShareSheet] photo pick failed: $e');
+      _showError('Couldn\'t open your photos');
+    }
+  }
+
   Future<void> _openLayoutPicker() async {
     HapticFeedback.selectionClick();
     final picked = await showModalBottomSheet<ShareCardTemplate>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) =>
-          _LayoutPickerSheet(data: widget.data, selected: _template),
+      builder: (_) => _LayoutPickerSheet(
+        data: widget.data,
+        selected: _template,
+        useMiles: _useMiles,
+        accent: _accent,
+        city: _city,
+        runContext: _runContext,
+      ),
     );
     if (picked != null && mounted) {
       setState(() => _template = picked);
@@ -233,7 +428,7 @@ class _RunShareSheetState extends State<_RunShareSheet> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final previewHeight = MediaQuery.of(context).size.height * 0.46;
+    final previewHeight = MediaQuery.of(context).size.height * 0.42;
 
     return Container(
       decoration: BoxDecoration(
@@ -244,119 +439,344 @@ class _RunShareSheetState extends State<_RunShareSheet> {
         top: 12,
         bottom: MediaQuery.of(context).padding.bottom + 16,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(
-              color: c.divider,
-              borderRadius: BorderRadius.circular(999),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: c.divider,
+                borderRadius: BorderRadius.circular(999),
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Share your run',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: c.textPrimary,
+            const SizedBox(height: 16),
+            Text(
+              'Share your run',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: c.textPrimary,
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
+            const SizedBox(height: 14),
 
-          // Static preview of the selected layout
-          SizedBox(
-            height: previewHeight,
-            child: Center(
-              child: FittedBox(
-                fit: BoxFit.contain,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  // Checkerboard sits OUTSIDE the RepaintBoundary so the
-                  // exported PNG keeps its alpha channel.
-                  child: CustomPaint(
-                    painter: _CheckerboardPainter(),
-                    child: RepaintBoundary(
-                      key: _cardKeys[_template],
-                      child: RunShareCard(
-                        data: widget.data,
-                        template: _template,
+            SizedBox(
+              height: previewHeight,
+              child: Center(child: _preview()),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _bakesPhoto
+                  ? 'Exports with your photo'
+                  : _bakesGradient
+                  ? 'Exports with this background'
+                  : 'Exports as a transparent sticker',
+              style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+            ),
+            const SizedBox(height: 12),
+
+            GestureDetector(
+              onTap: _openLayoutPicker,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: c.border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.grid_view_rounded, size: 15, color: c.accent),
+                    const SizedBox(width: 8),
+                    Text(
+                      '$_templateLabel · Change layout',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: c.textPrimary,
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 14),
+            const SizedBox(height: 14),
 
-          GestureDetector(
-            onTap: _openLayoutPicker,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: c.border),
-              ),
+            _buildBackdropRow(),
+            const SizedBox(height: 12),
+            _buildUnitsAndAccentRow(),
+            const SizedBox(height: 18),
+
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
-                  Icon(Icons.grid_view_rounded, size: 15, color: c.accent),
-                  const SizedBox(width: 8),
-                  Text(
-                    '$_templateLabel · Change layout',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: c.textPrimary,
+                  _buildQuickAction(
+                    label: 'Instagram',
+                    asset: 'assets/instagram_logo.png',
+                    onTap: () => _shareToApp(
+                      SocialShareService.instagramPackage,
+                      'instagram',
                     ),
+                  ),
+                  _buildQuickAction(
+                    label: 'WhatsApp',
+                    asset: 'assets/whatsapp_logo.png',
+                    onTap: () => _shareToApp(
+                      SocialShareService.whatsappPackage,
+                      'whatsapp',
+                    ),
+                  ),
+                  _buildQuickAction(
+                    label: 'Save',
+                    icon: Icons.download_outlined,
+                    color: c.textPrimary,
+                    onTap: _saveToGallery,
+                  ),
+                  _buildQuickAction(
+                    label: 'More',
+                    icon: Icons.share,
+                    color: c.textPrimary,
+                    onTap: _share,
                   ),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 14),
+          ],
+        ),
+      ),
+    );
+  }
 
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+  /// Story preview. The transparency checkerboard sits OUTSIDE the
+  /// RepaintBoundary so sticker exports keep their alpha channel; gradient
+  /// backdrops and a picked photo sit inside it so they're baked into the PNG.
+  Widget _preview() {
+    return FittedBox(
+      fit: BoxFit.contain,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: SizedBox(
+          width: RunShareCard.width,
+          height: RunShareCard.height,
+          child: Stack(
+            children: [
+              if (!_bakesPhoto && !_bakesGradient)
+                Positioned.fill(child: ShareBackdropFill(backdrop: _backdrop)),
+              RepaintBoundary(
+                key: _cardKey,
+                child: SizedBox(
+                  width: RunShareCard.width,
+                  height: RunShareCard.height,
+                  child: Stack(
+                    children: [
+                      if (_bakesGradient)
+                        Positioned.fill(
+                          child: ShareBackdropFill(backdrop: _backdrop),
+                        ),
+                      if (_bakesPhoto)
+                        Positioned.fill(
+                          child: Image.file(
+                            _photo!,
+                            fit: BoxFit.cover,
+                            cacheWidth: 1080,
+                          ),
+                        ),
+                      RunShareCard(
+                        data: widget.data,
+                        template: _template,
+                        useMiles: _useMiles,
+                        accent: _accent,
+                        city: _city,
+                        runContext: _runContext,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBackdropRow() {
+    final c = context.colors;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(
+        children: [
+          for (final b in ShareBackdrop.values) ...[
+            if (b != ShareBackdrop.values.first) const SizedBox(width: 8),
+            _chip(
+              label: _backdropLabel(b),
+              icon: b == ShareBackdrop.photo
+                  ? Icons.add_photo_alternate_outlined
+                  : null,
+              selected: _backdrop == b,
+              onTap: () => _selectBackdrop(b),
+              c: c,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUnitsAndAccentRow() {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: c.border),
+            ),
+            padding: const EdgeInsets.all(3),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                _buildQuickAction(
-                  label: 'Instagram',
-                  asset: 'assets/instagram_logo.png',
-                  onTap: () => _shareToApp(
-                    SocialShareService.instagramPackage,
-                    'instagram',
+                for (final miles in [false, true])
+                  GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _useMiles = miles);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _useMiles == miles
+                            ? c.chartAccent.withValues(alpha: 0.14)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        miles ? 'mi' : 'km',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _useMiles == miles
+                              ? c.textPrimary
+                              : c.textSecondary,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-                _buildQuickAction(
-                  label: 'WhatsApp',
-                  asset: 'assets/whatsapp_logo.png',
-                  onTap: () => _shareToApp(
-                    SocialShareService.whatsappPackage,
-                    'whatsapp',
-                  ),
-                ),
-                _buildQuickAction(
-                  label: 'Save',
-                  icon: Icons.download_outlined,
-                  color: c.textPrimary,
-                  onTap: _saveToGallery,
-                ),
-                _buildQuickAction(
-                  label: 'More',
-                  icon: Icons.share,
-                  color: c.textPrimary,
-                  onTap: _share,
-                ),
               ],
             ),
           ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final a in shareAccentOptions) ...[
+                    _swatch(a, c),
+                    const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _chip({
+    required String label,
+    IconData? icon,
+    required bool selected,
+    required VoidCallback onTap,
+    required AppColors c,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected
+              ? c.chartAccent.withValues(alpha: 0.08)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: selected ? c.chartAccent : c.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 15, color: c.textPrimary),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: selected ? c.textPrimary : c.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _swatch(Color? color, AppColors c) {
+    final selected = _accent == color;
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() => _accent = color);
+      },
+      child: Container(
+        width: 26,
+        height: 26,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selected ? c.textPrimary : c.border,
+            width: 2,
+          ),
+        ),
+        padding: const EdgeInsets.all(2),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: color,
+            // "Template default" — a mini wheel of the defaults it can mean.
+            gradient: color == null
+                ? const SweepGradient(
+                    colors: [
+                      Color(0xFFFFFFFF),
+                      Color(0xFFFFFFFF),
+                      Color(0xFFFFB300),
+                      Color(0xFFFFB300),
+                      Color(0xFF00E5CC),
+                      Color(0xFF00E5CC),
+                      Color(0xFFFF007F),
+                      Color(0xFFFF007F),
+                    ],
+                    stops: [0, .25, .25, .5, .5, .75, .75, 1],
+                  )
+                : null,
+          ),
+        ),
       ),
     );
   }
@@ -415,18 +835,143 @@ class _RunShareSheetState extends State<_RunShareSheet> {
   }
 }
 
+/// Background behind the card: the transparency checkerboard (preview only,
+/// never exported) or a Golden / Night / Bright gradient, which is exported
+/// with the card.
+class ShareBackdropFill extends StatelessWidget {
+  final ShareBackdrop backdrop;
+  const ShareBackdropFill({super.key, required this.backdrop});
+
+  @override
+  Widget build(BuildContext context) {
+    switch (backdrop) {
+      case ShareBackdrop.transparent:
+      case ShareBackdrop.photo:
+        return CustomPaint(painter: _CheckerboardPainter());
+      case ShareBackdrop.golden:
+        return const Stack(
+          fit: StackFit.expand,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFFF08A4B),
+                    Color(0xFFC2556B),
+                    Color(0xFF5B2A6E),
+                    Color(0xFF1E1630),
+                  ],
+                  stops: [0, .38, .7, 1],
+                ),
+              ),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(0.4, -0.45),
+                  radius: 0.75,
+                  colors: [Color(0xD9FFC478), Color(0x00FFC478)],
+                ),
+              ),
+            ),
+          ],
+        );
+      case ShareBackdrop.night:
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFF0B1630),
+                    Color(0xFF13224A),
+                    Color(0xFF1B1B2A),
+                  ],
+                  stops: [0, .45, 1],
+                ),
+              ),
+            ),
+            for (final (align, color) in const [
+              (Alignment(-0.56, -0.4), Color(0xB3FFBE5A)),
+              (Alignment(0.56, -0.56), Color(0x9978BEFF)),
+              (Alignment(0.28, 0.24), Color(0x73FF5A78)),
+              (Alignment(-0.4, 0.48), Color(0x80FFDC8C)),
+            ])
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: align,
+                    radius: 0.12,
+                    colors: [color, color.withValues(alpha: 0)],
+                  ),
+                ),
+              ),
+          ],
+        );
+      case ShareBackdrop.bright:
+        return const Stack(
+          fit: StackFit.expand,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFFBFE3F7),
+                    Color(0xFFDCEFF8),
+                    Color(0xFFEAD9B8),
+                    Color(0xFFD9C49A),
+                  ],
+                  stops: [0, .48, .62, 1],
+                ),
+              ),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(0, -0.8),
+                  radius: 0.8,
+                  colors: [Color(0xFFFFFFFF), Color(0x00FFFFFF)],
+                ),
+              ),
+            ),
+          ],
+        );
+    }
+  }
+}
+
 /// "Pick a layout" bottom sheet — a grid of live thumbnails over a
 /// checkerboard. Pops the tapped [ShareCardTemplate].
 class _LayoutPickerSheet extends StatelessWidget {
   final ShareRunData data;
   final ShareCardTemplate selected;
+  final bool useMiles;
+  final Color? accent;
+  final String? city;
+  final ShareRunContext runContext;
 
-  const _LayoutPickerSheet({required this.data, required this.selected});
+  const _LayoutPickerSheet({
+    required this.data,
+    required this.selected,
+    required this.useMiles,
+    required this.accent,
+    required this.city,
+    required this.runContext,
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final templates = ShareCardTemplate.values;
+    final templates = ShareCardTemplate.values
+        .where((t) => _templateAvailable(t, data))
+        .toList();
 
     return DraggableScrollableSheet(
       initialChildSize: 0.82,
@@ -520,7 +1065,14 @@ class _LayoutPickerSheet extends StatelessWidget {
                     width: RunShareCard.width,
                     height: RunShareCard.height,
                     child: IgnorePointer(
-                      child: RunShareCard(data: data, template: t),
+                      child: RunShareCard(
+                        data: data,
+                        template: t,
+                        useMiles: useMiles,
+                        accent: accent,
+                        city: city,
+                        runContext: runContext,
+                      ),
                     ),
                   ),
                 ),
@@ -551,14 +1103,32 @@ class RunShareCard extends StatelessWidget {
   final ShareRunData data;
   final ShareCardTemplate template;
 
+  /// Distance/pace units; null follows [ShareRunData.useMiles].
+  final bool? useMiles;
+
+  /// Accent for routes / highlights; null = each template's default.
+  final Color? accent;
+
+  /// Resolved city, overriding [ShareRunData.city].
+  final String? city;
+
+  /// Plan position and history signals (Plan Progress, Max Says).
+  final ShareRunContext runContext;
+
   const RunShareCard({
     super.key,
     required this.data,
-    this.template = ShareCardTemplate.full,
+    this.template = ShareCardTemplate.dayStamp,
+    this.useMiles,
+    this.accent,
+    this.city,
+    this.runContext = ShareRunContext.empty,
   });
 
   static const double width = 360;
   static const double height = 640;
+
+  static const double _kmPerMile = 1.609344;
 
   static const List<Shadow> _shadow = [
     Shadow(offset: Offset(0, 1), blurRadius: 4.0, color: Colors.black54),
@@ -598,9 +1168,36 @@ class RunShareCard extends StatelessWidget {
     shadows: _shadow,
   );
 
-  String get _distanceText => '${data.distanceKm.toStringAsFixed(2)} km';
-  String get _distanceTextShort => '${data.distanceKm.toStringAsFixed(1)} km';
-  String get _paceText => '${data.averagePace} /km';
+  // ── Units & formatting ──────────────────────────────────────────────────
+
+  bool get _miles => useMiles ?? data.useMiles;
+  String get _unit => _miles ? 'mi' : 'km';
+  String get _unitUpper => _unit.toUpperCase();
+  double get _distance =>
+      _miles ? data.distanceKm / _kmPerMile : data.distanceKm;
+  String get _distance2 => _distance.toStringAsFixed(2);
+
+  /// Pace in the selected unit as "m:ss", or `--:--` when unparseable.
+  String get _pace {
+    final parts = data.averagePace.split(':');
+    final m = parts.isNotEmpty ? int.tryParse(parts[0]) : null;
+    final s = parts.length > 1 ? int.tryParse(parts[1]) : null;
+    if (m == null || s == null) return '--:--';
+    var secs = (m * 60 + s).toDouble();
+    if (_miles) secs *= _kmPerMile;
+    final total = secs.round();
+    return '${total ~/ 60}:${(total % 60).toString().padLeft(2, '0')}';
+  }
+
+  /// `5′08″` — pace with prime marks.
+  String get _paceTicks {
+    final parts = _pace.split(':');
+    return parts.length == 2 ? '${parts[0]}′${parts[1]}″' : _pace;
+  }
+
+  String get _distanceText => '$_distance2 $_unit';
+  String get _distanceTextShort => '${_distance.toStringAsFixed(1)} $_unit';
+  String get _paceText => '$_pace /$_unit';
 
   /// "Xh Ym Zs" or "Xm Ys".
   String _formatDurationWords(int seconds) {
@@ -611,9 +1208,57 @@ class RunShareCard extends StatelessWidget {
     return '${m}m ${s}s';
   }
 
+  /// "42:21" or "3:28:05".
+  String get _clock {
+    final d = data.durationSeconds;
+    final h = d ~/ 3600;
+    final m = (d % 3600) ~/ 60;
+    final s = (d % 60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$s' : '$m:$s';
+  }
+
+  String? get _elevation {
+    final e = data.elevationGainM;
+    if (e == null) return null;
+    return _miles ? '${(e * 3.28084).round()} FT' : '${e.round()} M';
+  }
+
+  String get _typeLabel {
+    final t = data.workoutType.trim().toLowerCase();
+    if (t.isEmpty) return 'RUN';
+    return switch (t) {
+      'interval' || 'intervals' => 'INTERVALS',
+      'race' => 'RACE',
+      _ => t.contains('run') ? t.toUpperCase() : '${t.toUpperCase()} RUN',
+    };
+  }
+
+  String? get _city {
+    final c = (city ?? data.city)?.trim();
+    return (c == null || c.isEmpty) ? null : c.toUpperCase();
+  }
+
+  String get _dayName => DateFormat('EEEE').format(data.date).toUpperCase();
+  String get _dateShort => DateFormat('dd MMM').format(data.date).toUpperCase();
+  String get _dateLong =>
+      DateFormat('dd MMM yyyy').format(data.date).toUpperCase();
+
+  Color _accentOr(Color fallback) => accent ?? fallback;
+
   @override
   Widget build(BuildContext context) {
     final content = switch (template) {
+      ShareCardTemplate.splitReceipt => _buildSplitReceiptContent(),
+      ShareCardTemplate.highlighter => _buildHighlighterContent(),
+      ShareCardTemplate.maxSays => _buildMaxSaysContent(),
+      ShareCardTemplate.planProgress => _buildPlanProgressContent(),
+      ShareCardTemplate.elevationStrip => _buildElevationStripContent(),
+      ShareCardTemplate.dayStamp => _buildDayStampContent(),
+      ShareCardTemplate.routeHero => _buildRouteHeroContent(),
+      ShareCardTemplate.bigNumber => _buildBigNumberContent(),
+      ShareCardTemplate.blueprint => _buildBlueprintContent(),
+      ShareCardTemplate.console => _buildConsoleContent(),
+      ShareCardTemplate.postmark => _buildPostmarkContent(),
       ShareCardTemplate.full => _buildFullContent(),
       ShareCardTemplate.overlayDuo => _buildOverlayDuoContent(),
       ShareCardTemplate.overlayTrio => _buildOverlayTrioContent(),
@@ -632,7 +1277,1331 @@ class RunShareCard extends StatelessWidget {
     );
   }
 
-  // ── Full Map Route — watermark, orange route, telemetry bar ─────────────
+  Widget _route({
+    required Color color,
+    required double strokeWidth,
+    bool startDot = false,
+    double padding = 4,
+  }) {
+    if (data.gpsPoints.length < 2) return const SizedBox.expand();
+    return CustomPaint(
+      size: Size.infinite,
+      painter: RouteTracePainter(
+        points: data.gpsPoints,
+        color: color,
+        strokeWidth: strokeWidth,
+        padding: padding,
+        dropShadow: true,
+        startDot: startDot,
+      ),
+    );
+  }
+
+  // ── Day Stamp — huge day name, route, distance ──────────────────────────
+
+  Widget _buildDayStampContent() {
+    final display = GoogleFonts.unbounded(
+      fontWeight: FontWeight.w900,
+      color: Colors.white,
+      shadows: _shadow,
+    );
+    return Column(
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            _dayName,
+            maxLines: 1,
+            style: display.copyWith(fontSize: 46.8, letterSpacing: -1.1),
+          ),
+        ),
+        const SizedBox(height: 9),
+        Text(
+          '$_typeLabel · $_dateShort',
+          style: GoogleFonts.inter(
+            fontSize: 10.8,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1.8,
+            color: Colors.white.withValues(alpha: 0.85),
+            shadows: _shadow,
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 21),
+            child: SizedBox(
+              width: 223,
+              child: _route(color: _accentOr(Colors.white), strokeWidth: 5),
+            ),
+          ),
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: _distance2),
+                TextSpan(
+                  text: ' $_unitUpper',
+                  style: const TextStyle(fontSize: 23.4, letterSpacing: 0),
+                ),
+              ],
+            ),
+            maxLines: 1,
+            style: display.copyWith(fontSize: 46.8, letterSpacing: -1.4),
+          ),
+        ),
+        const SizedBox(height: 11),
+        Text(
+          '$_pace /$_unit  ·  $_clock',
+          style: GoogleFonts.inter(
+            fontSize: 12.2,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1.1,
+            color: Colors.white.withValues(alpha: 0.9),
+            shadows: _shadow,
+          ),
+        ),
+        const SizedBox(height: 21),
+        Text('ENDURA', style: _brandMarkStyle),
+      ],
+    );
+  }
+
+  // ── Route Hero — big route, heavy distance, labelled stat row ───────────
+
+  Widget _buildRouteHeroContent() {
+    final heavy = GoogleFonts.archivo(
+      fontWeight: FontWeight.w800,
+      color: Colors.white,
+      shadows: _shadow,
+    );
+    final elev = _elevation;
+    Widget stat(String label, String value) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.inter(
+            fontSize: 8.6,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1.8,
+            color: Colors.white.withValues(alpha: 0.75),
+            shadows: _shadow,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(value, style: heavy.copyWith(fontSize: 13, letterSpacing: 1.1)),
+      ],
+    );
+
+    return Column(
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 14, bottom: 22),
+            child: SizedBox(
+              width: 304,
+              child: _route(
+                color: _accentOr(Colors.white),
+                strokeWidth: 5.5,
+                startDot: true,
+              ),
+            ),
+          ),
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: _distance2),
+                TextSpan(
+                  text: ' $_unitUpper',
+                  style: const TextStyle(fontSize: 31.7, letterSpacing: 0),
+                ),
+              ],
+            ),
+            maxLines: 1,
+            style: heavy.copyWith(fontSize: 61, letterSpacing: -2.2, height: 1),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (final w in [
+                stat('PACE', '$_paceTicks /$_unitUpper'),
+                stat('TIME', _clock),
+                elev != null ? stat('ELEV', elev) : stat('DATE', _dateShort),
+              ])
+                Flexible(
+                  child: FittedBox(fit: BoxFit.scaleDown, child: w),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 25),
+        Text('ENDURA', style: _brandMarkStyle),
+      ],
+    );
+  }
+
+  // ── Big Number — width-filling distance, details in the corners ─────────
+
+  Widget _buildBigNumberContent() {
+    final label = GoogleFonts.inter(
+      fontSize: 11.2,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 1.4,
+      height: 1.35,
+      color: Colors.white,
+      shadows: _shadow,
+    );
+    final anton = GoogleFonts.anton(color: Colors.white, shadows: _shadow);
+    Widget corner(String l, String v, {bool right = false}) => Column(
+      crossAxisAlignment: right
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: [
+        Text(l, style: label),
+        Text(v, style: anton.copyWith(fontSize: 23, height: 1.05)),
+      ],
+    );
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            _fit(Text('${_dayName.substring(0, 3)} $_dateShort', style: label)),
+            const SizedBox(width: 12),
+            _fit(Text(_typeLabel, style: label)),
+          ],
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  _distance2,
+                  maxLines: 1,
+                  style: anton.copyWith(
+                    fontSize: 144,
+                    height: 1,
+                    letterSpacing: -2.2,
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 5, top: 10),
+              child: RotatedBox(
+                quarterTurns: 1,
+                child: Text(
+                  _unitUpper,
+                  style: anton.copyWith(
+                    fontSize: 32,
+                    letterSpacing: 3.6,
+                    color: _accentOr(Colors.white),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                _fit(corner('PACE', '$_pace/$_unit')),
+                const SizedBox(width: 12),
+                _fit(corner('TIME', _clock, right: true)),
+              ],
+            ),
+            const SizedBox(height: 22),
+            Text('ENDURA', style: _brandMarkStyle),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// Lets one side of a space-between row shrink instead of overflowing.
+  Widget _fit(Widget child) => Flexible(
+    child: FittedBox(fit: BoxFit.scaleDown, child: child),
+  );
+
+  // ── Blueprint — route on a dot grid, survey-plot furniture ──────────────
+
+  static const Size _plotSize = Size(266, 360);
+  static const EdgeInsets _plotRouteInset = EdgeInsets.symmetric(
+    horizontal: 29,
+    vertical: 36,
+  );
+
+  /// Picks a round scale-bar length that draws roughly 30–60 px long.
+  ({double px, String label})? _scaleBar() {
+    final routeBox = Size(
+      _plotSize.width - _plotRouteInset.horizontal,
+      _plotSize.height - _plotRouteInset.vertical,
+    );
+    final mpp = RouteTracePainter.metersPerPixel(
+      data.gpsPoints,
+      routeBox,
+      padding: 4,
+    );
+    if (mpp == null) return null;
+
+    final options = _miles
+        ? const [
+            (0.05, '0.05 MI'),
+            (0.1, '0.1 MI'),
+            (0.25, '¼ MI'),
+            (0.5, '½ MI'),
+            (1.0, '1 MI'),
+            (2.0, '2 MI'),
+            (5.0, '5 MI'),
+            (10.0, '10 MI'),
+          ].map((o) => (o.$1 * _kmPerMile * 1000, o.$2))
+        : const [
+            (50.0, '50 M'),
+            (100.0, '100 M'),
+            (200.0, '200 M'),
+            (500.0, '500 M'),
+            (1000.0, '1 KM'),
+            (2000.0, '2 KM'),
+            (5000.0, '5 KM'),
+            (10000.0, '10 KM'),
+          ];
+    ({double px, String label})? best;
+    for (final (meters, label) in options) {
+      final px = meters / mpp;
+      if (px > 60) break;
+      best = (px: px, label: label);
+    }
+    if (best == null || best.px < 12) return null;
+    return best;
+  }
+
+  Widget _buildBlueprintContent() {
+    final mono = GoogleFonts.jetBrainsMono(
+      color: Colors.white,
+      shadows: _shadow,
+    );
+    final lbl = mono.copyWith(
+      fontSize: 9.7,
+      fontWeight: FontWeight.w600,
+      height: 1.3,
+    );
+    const side = BorderSide(color: Colors.white, width: 2);
+    Widget tick(Border border) => Container(
+      width: 11,
+      height: 11,
+      decoration: BoxDecoration(border: border),
+    );
+    final scale = _scaleBar();
+    final routeColor = _accentOr(Colors.white);
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        SizedBox.fromSize(
+          size: _plotSize,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              const Positioned.fill(
+                child: CustomPaint(painter: DotGridPainter()),
+              ),
+              Positioned(
+                top: -3.6,
+                left: -3.6,
+                child: tick(const Border(top: side, left: side)),
+              ),
+              Positioned(
+                top: -3.6,
+                right: -3.6,
+                child: tick(const Border(top: side, right: side)),
+              ),
+              Positioned(
+                bottom: -3.6,
+                left: -3.6,
+                child: tick(const Border(bottom: side, left: side)),
+              ),
+              Positioned(
+                bottom: -3.6,
+                right: -3.6,
+                child: tick(const Border(bottom: side, right: side)),
+              ),
+              Positioned(
+                top: 11,
+                right: 11,
+                child: Column(
+                  children: [
+                    const CustomPaint(
+                      size: Size(10, 11),
+                      painter: _NorthArrowPainter(),
+                    ),
+                    const SizedBox(height: 3.6),
+                    Text(
+                      'N',
+                      style: mono.copyWith(
+                        fontSize: 9.4,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (scale != null)
+                Positioned(
+                  bottom: 11,
+                  left: 11,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: scale.px,
+                        height: 4.3,
+                        decoration: const BoxDecoration(
+                          border: Border(left: side, right: side, bottom: side),
+                        ),
+                      ),
+                      const SizedBox(height: 3.6),
+                      Text(
+                        scale.label,
+                        style: mono.copyWith(
+                          fontSize: 8.3,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Positioned.fill(
+                child: Padding(
+                  padding: _plotRouteInset,
+                  child: _route(
+                    color: routeColor,
+                    strokeWidth: 3,
+                    startDot: true,
+                  ),
+                ),
+              ),
+              Positioned(
+                top: -30,
+                left: 0,
+                child: Text('$_typeLabel\n$_dateLong', style: lbl),
+              ),
+              Positioned(
+                top: -17,
+                right: 0,
+                child: Text('$_distance2 $_unitUpper', style: lbl),
+              ),
+              Positioned(
+                bottom: -18,
+                left: 0,
+                child: Text('$_pace /$_unitUpper', style: lbl),
+              ),
+              Positioned(
+                bottom: -18,
+                right: 0,
+                child: Text(_clock, style: lbl),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 47),
+        Text(
+          'ENDURA',
+          style: mono.copyWith(
+            fontSize: 12.2,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 4.3,
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── Console — treadmill-style 7-segment readout ─────────────────────────
+
+  Widget _buildConsoleContent() {
+    final led = _accentOr(const Color(0xFFFFB300));
+    final capStyle = GoogleFonts.shareTechMono(
+      fontSize: 9.7,
+      letterSpacing: 2.2,
+      color: led.withValues(alpha: 0.85),
+      shadows: [
+        Shadow(blurRadius: 4, color: led.withValues(alpha: 0.6)),
+        const Shadow(
+          offset: Offset(0, 1),
+          blurRadius: 3,
+          color: Colors.black54,
+        ),
+      ],
+    );
+    final d = data.date;
+    String two(int n) => n.toString().padLeft(2, '0');
+    final dateLed = '${two(d.day)}.${two(d.month)}.${two(d.year % 100)}';
+    final dist = _distance2.length < 5 ? '0$_distance2' : _distance2;
+
+    Widget readout(String value, double h, String cap) => Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SevenSegmentText(value, height: h, color: led),
+        const SizedBox(height: 6),
+        Text(cap, style: capStyle),
+      ],
+    );
+
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            readout(dateLed, 18, 'DATE'),
+            const SizedBox(height: 18),
+            readout(dist, 54, 'DIST · $_unitUpper'),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                readout(_pace, 28, 'PACE /$_unitUpper'),
+                const SizedBox(width: 25),
+                readout(_clock, 28, 'TIME'),
+              ],
+            ),
+            const SizedBox(height: 36),
+            Text(
+              'ENDURA',
+              style: GoogleFonts.shareTechMono(
+                fontSize: 13,
+                letterSpacing: 5,
+                color: led,
+                shadows: [Shadow(blurRadius: 4, color: led)],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── Postmark — passport-style ink stamp ─────────────────────────────────
+
+  Widget _buildPostmarkContent() {
+    final city = _city;
+    final ring = city != null
+        ? 'ENDURA · $city · $_typeLabel ·'
+        : 'ENDURA · $_typeLabel · ${data.date.year} ·';
+    const stampWidth = width - 56;
+    return Center(
+      child: CustomPaint(
+        size: Size(
+          stampWidth,
+          stampWidth *
+              PostmarkPainter.designSize.height /
+              PostmarkPainter.designSize.width,
+        ),
+        painter: PostmarkPainter(
+          ringText: ring,
+          time: DateFormat('HH:mm').format(data.date),
+          distance: _distance2,
+          date: _dateLong,
+          detail: '$_unitUpper · $_pace/$_unit',
+          color: _accentOr(Colors.white),
+          textStyle: GoogleFonts.oswald(),
+        ),
+      ),
+    );
+  }
+
+  // ── Batch B helpers ─────────────────────────────────────────────────────
+
+  /// "42:21" / "3:28:05" for any number of seconds.
+  static String _clockOf(num seconds) {
+    final d = seconds.round();
+    final h = d ~/ 3600;
+    final m = (d % 3600) ~/ 60;
+    final s = (d % 60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$s' : '$m:$s';
+  }
+
+  static String _mmss(num seconds) {
+    final d = seconds.round();
+    return '${d ~/ 60}:${(d % 60).toString().padLeft(2, '0')}';
+  }
+
+  /// [ShareRunData.splits] re-bucketed into the selected unit by
+  /// interpolating the cumulative time at each km/mile boundary. A trailing
+  /// remainder of at least 5% of a unit becomes a partial split.
+  List<_UnitSplit> _unitSplits() {
+    final src = data.splits;
+    if (src.isEmpty) return const [];
+    final unitKm = _miles ? _kmPerMile : 1.0;
+    final cumKm = <double>[0];
+    final cumSec = <double>[0];
+    for (final s in src) {
+      cumKm.add(cumKm.last + s.distanceKm);
+      cumSec.add(cumSec.last + s.seconds);
+    }
+    final totalKm = cumKm.last;
+
+    double timeAt(double km) {
+      for (var i = 1; i < cumKm.length; i++) {
+        if (km <= cumKm[i] + 1e-9) {
+          final seg = cumKm[i] - cumKm[i - 1];
+          final f = seg <= 0 ? 0.0 : (km - cumKm[i - 1]) / seg;
+          return cumSec[i - 1] + f * (cumSec[i] - cumSec[i - 1]);
+        }
+      }
+      return cumSec.last;
+    }
+
+    final out = <_UnitSplit>[];
+    var u = 1;
+    while (u * unitKm <= totalKm + 1e-6) {
+      out.add(
+        _UnitSplit(
+          label: u.toString().padLeft(2, '0'),
+          units: 1,
+          seconds: timeAt(u * unitKm) - timeAt((u - 1) * unitKm),
+        ),
+      );
+      u++;
+    }
+    final restUnits = (totalKm - (u - 1) * unitKm) / unitKm;
+    if (restUnits >= 0.05) {
+      out.add(
+        _UnitSplit(
+          label: (totalKm / unitKm).toStringAsFixed(2),
+          units: restUnits,
+          seconds: cumSec.last - timeAt((u - 1) * unitKm),
+          partial: true,
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Dark ink on light highlighter colours, white on dark ones.
+  static Color _inkOn(Color c) =>
+      (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) * 255 > 150
+      ? const Color(0xFF141416)
+      : Colors.white;
+
+  String get _partOfDay {
+    final h = data.date.hour;
+    if (h < 12) return 'morning';
+    if (h < 17) return 'afternoon';
+    if (h < 21) return 'evening';
+    return 'night';
+  }
+
+  /// "42m 21s" or "3h 28m".
+  String get _durationShortWords {
+    final d = data.durationSeconds;
+    final h = d ~/ 3600;
+    final m = (d % 3600) ~/ 60;
+    return h > 0 ? '${h}h ${m}m' : '${m}m ${d % 60}s';
+  }
+
+  // ── Split Receipt — itemised paper slip ─────────────────────────────────
+
+  Widget _buildSplitReceiptContent() {
+    const ink = Color(0xFF1B1B1D);
+    const paper = Color(0xFFF4F1EA); // matches ReceiptPaperPainter
+    final hl = _accentOr(const Color(0xFFFFB300));
+    final mono = GoogleFonts.ibmPlexMono(
+      fontSize: 10.4,
+      height: 1.5,
+      fontWeight: FontWeight.w500,
+      color: ink,
+    );
+    final faint = mono.copyWith(color: ink.withValues(alpha: 0.35));
+
+    var rows = _unitSplits();
+    final grouped = rows.length > 10;
+    if (grouped) {
+      // Long runs: blocks of five so a marathon still fits the slip.
+      final blocks = <_UnitSplit>[];
+      for (var i = 0; i < rows.length; i += 5) {
+        final chunk = rows.sublist(i, math.min(i + 5, rows.length));
+        final last = chunk.last;
+        blocks.add(
+          _UnitSplit(
+            label: '${chunk.first.label}-${last.partial ? 'END' : last.label}',
+            units: chunk.fold(0.0, (a, s) => a + s.units),
+            seconds: chunk.fold(0.0, (a, s) => a + s.seconds),
+            partial: chunk.length < 5,
+          ),
+        );
+      }
+      rows = blocks;
+    }
+    final full = rows.where((r) => !r.partial).toList();
+    final fastest = full.isEmpty
+        ? null
+        : full.reduce((a, b) => b.pace < a.pace ? b : a);
+
+    // Dotted leader: dots run full width behind; label and value sit on
+    // paper-coloured chips over them. The label clips (never overflows) if
+    // a wide font makes the row too long.
+    Widget leader(String left, String right, {TextStyle? style, Widget? tag}) {
+      final st = style ?? mono;
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '.' * 80,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.clip,
+                style: faint,
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              Flexible(
+                child: Container(
+                  color: paper,
+                  padding: const EdgeInsets.only(right: 5),
+                  child: Text(
+                    left,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.clip,
+                    style: st,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              if (tag != null)
+                Container(
+                  color: paper,
+                  padding: const EdgeInsets.only(left: 5),
+                  child: tag,
+                ),
+              Container(
+                color: paper,
+                padding: const EdgeInsets.only(left: 5),
+                child: Text(right, style: st),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    Widget rule() => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Text(
+        '- ' * 60,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.clip,
+        style: mono.copyWith(color: ink.withValues(alpha: 0.55), height: 1),
+      ),
+    );
+
+    final city = _city;
+    final bold = mono.copyWith(fontWeight: FontWeight.w700);
+    final tag = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      decoration: BoxDecoration(
+        color: hl,
+        borderRadius: BorderRadius.circular(2),
+      ),
+      child: Text(
+        'FASTEST',
+        style: mono.copyWith(
+          fontSize: 8.3,
+          height: 1.6,
+          fontWeight: FontWeight.w700,
+          color: _inkOn(hl),
+        ),
+      ),
+    );
+
+    return Center(
+      child: Transform.rotate(
+        angle: -2.2 * math.pi / 180,
+        child: SizedBox(
+          width: 252,
+          child: CustomPaint(
+            painter: const ReceiptPaperPainter(),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(19, 26, 19, 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'ENDURA',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.barlowCondensed(
+                      fontSize: 16.6,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 4.3,
+                      color: ink,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    '${city != null ? '$_typeLabel · $city' : _typeLabel}\n'
+                    '$_dateLong · ${DateFormat('HH:mm').format(data.date)}',
+                    textAlign: TextAlign.center,
+                    style: mono.copyWith(
+                      fontSize: 9,
+                      letterSpacing: 1.1,
+                      color: ink.withValues(alpha: 0.75),
+                    ),
+                  ),
+                  rule(),
+                  leader(
+                    'SPLIT',
+                    grouped ? 'TIME' : 'PACE',
+                    style: mono.copyWith(color: ink.withValues(alpha: 0.6)),
+                  ),
+                  for (final r in rows)
+                    leader(
+                      '$_unitUpper ${r.label}',
+                      grouped ? _clockOf(r.seconds) : _mmss(r.pace),
+                      style: identical(r, fastest) ? bold : null,
+                      tag: identical(r, fastest) ? tag : null,
+                    ),
+                  rule(),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('TOTAL', style: bold.copyWith(fontSize: 13)),
+                      Text(
+                        '$_distance2 $_unitUpper',
+                        style: bold.copyWith(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  leader('TIME', _clock),
+                  leader('AVG PACE', '$_pace /$_unit'),
+                  if (_elevation != null) leader('ELEV GAIN', _elevation!),
+                  rule(),
+                  Text(
+                    'COACHED BY ENDURA · NO REFUNDS ON EFFORT',
+                    textAlign: TextAlign.center,
+                    style: mono.copyWith(
+                      fontSize: 8.6,
+                      letterSpacing: 1.4,
+                      color: ink.withValues(alpha: 0.8),
+                    ),
+                  ),
+                  const SizedBox(height: 9),
+                  SizedBox(
+                    height: 14,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        for (var i = 0; i < 22; i++)
+                          Container(
+                            width: 3.2,
+                            height: 14 * (0.3 + ((i * 37) % 70) / 100),
+                            margin: const EdgeInsets.symmetric(horizontal: 0.9),
+                            color: ink.withValues(alpha: 0.85),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Highlighter Sentence — the run as one marked-up sentence ────────────
+
+  Widget _buildHighlighterContent() {
+    final hl = _accentOr(const Color(0xFFFFB300));
+    final base = GoogleFonts.instrumentSerif(
+      fontSize: 33.8,
+      height: 1.32,
+      letterSpacing: -0.36,
+      color: Colors.white,
+      shadows: _shadow,
+    );
+    final markStyle = base.copyWith(
+      color: _inkOn(hl),
+      shadows: const [],
+      background: Paint()..color = hl,
+    );
+    TextSpan mark(String t) => TextSpan(text: ' $t ', style: markStyle);
+    final place = (city ?? data.city)?.trim();
+    final day = DateFormat('EEEE').format(data.date);
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(text: 'Ran '),
+              mark('$_distance2 $_unit'),
+              if (place != null && place.isNotEmpty) ...[
+                const TextSpan(text: ' through '),
+                mark(place),
+              ],
+              const TextSpan(text: ' in '),
+              mark(_durationShortWords),
+              const TextSpan(text: ', at '),
+              mark('$_pace/$_unit'),
+              TextSpan(text: ' on a $day $_partOfDay.'),
+            ],
+          ),
+          style: base,
+        ),
+        const SizedBox(height: 32),
+        Text('ENDURA', style: _brandMarkStyle),
+      ],
+    );
+  }
+
+  // ── Max Says — coach line about this run ────────────────────────────────
+
+  String get _maxLine {
+    final plan = runContext.plan;
+    return pickMaxShareLine(
+      MaxShareInputs(
+        runNumber: runContext.runNumber,
+        workoutType: data.workoutType,
+        distanceText: '$_distance2 $_unit',
+        rpe: data.rpe,
+        isPersonalBest: data.isPersonalBest,
+        isLongestRun: runContext.isLongestRun,
+        isRaceDay: plan?.isRaceDay ?? false,
+        daysToRace: plan?.daysToRace,
+        planWeeks: plan?.totalWeeks,
+        isTaper: plan?.phase == TrainingPhase.taper,
+        isCutback: plan?.isCutbackWeek ?? false,
+      ),
+    );
+  }
+
+  Widget _buildMaxSaysContent() {
+    final acc = _accentOr(const Color(0xFF00E5CC));
+    final serif = GoogleFonts.instrumentSerif(
+      color: Colors.white,
+      shadows: _shadow,
+    );
+    final label = GoogleFonts.inter(
+      fontSize: 8.3,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 1.8,
+      color: Colors.white.withValues(alpha: 0.75),
+      shadows: _shadow,
+    );
+    final value = GoogleFonts.archivo(
+      fontSize: 13,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1.1,
+      color: Colors.white,
+      shadows: _shadow,
+    );
+    Widget stat(String l, String v) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(l, style: label),
+        const SizedBox(height: 5),
+        Text(v, style: value),
+      ],
+    );
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 56,
+          child: OverflowBox(
+            alignment: Alignment.topLeft,
+            maxHeight: 160,
+            child: Transform.translate(
+              offset: const Offset(-4, -22),
+              child: Text(
+                '“',
+                style: serif.copyWith(fontSize: 122, height: 1, color: acc),
+              ),
+            ),
+          ),
+        ),
+        Text(
+          _maxLine,
+          style: serif.copyWith(
+            fontSize: 31,
+            height: 1.2,
+            fontStyle: FontStyle.italic,
+            letterSpacing: -0.36,
+          ),
+        ),
+        const SizedBox(height: 32),
+        Container(
+          padding: const EdgeInsets.only(top: 14),
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(
+                color: Colors.white.withValues(alpha: 0.5),
+                width: 1.5,
+              ),
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _fit(stat('DIST', '$_distance2 $_unitUpper')),
+              const SizedBox(width: 8),
+              _fit(stat('PACE', '$_pace /$_unitUpper')),
+              const SizedBox(width: 8),
+              _fit(stat('TIME', _clock)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 25),
+        Align(child: Text('ENDURA', style: _brandMarkStyle)),
+      ],
+    );
+  }
+
+  // ── Plan Progress — week X of Y, days to race ───────────────────────────
+
+  Widget _buildPlanProgressContent() {
+    final acc = _accentOr(const Color(0xFF00E5CC));
+    final plan = runContext.plan;
+    final heavy = GoogleFonts.archivo(color: Colors.white, shadows: _shadow);
+    final small = GoogleFonts.inter(
+      fontWeight: FontWeight.w600,
+      color: Colors.white,
+      shadows: _shadow,
+    );
+    final bigStyle = heavy.copyWith(
+      fontSize: 108,
+      fontWeight: FontWeight.w900,
+      height: 0.95,
+      letterSpacing: -5,
+    );
+    Widget bigCount(int n, String unit) => Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: '$n'),
+          TextSpan(
+            text: ' $unit',
+            style: const TextStyle(fontSize: 25, letterSpacing: 0),
+          ),
+        ],
+      ),
+      maxLines: 1,
+      style: bigStyle,
+    );
+
+    final String top;
+    final Widget big;
+    final String to;
+    final int segCount;
+    final int current; // 1-based; segments before it are done
+    final bool allDone;
+    final (String, String) scale;
+    if (plan != null) {
+      top =
+          'WEEK ${plan.week} OF ${plan.totalWeeks} · '
+          '${plan.phase.name.toUpperCase()} PHASE';
+      segCount = plan.totalWeeks;
+      current = plan.week;
+      allDone = plan.isRaceDay;
+      scale = ('WK 1', 'WK ${plan.totalWeeks}');
+      if (plan.isRaceDay) {
+        big = Text(
+          'RACE\nDAY',
+          style: bigStyle.copyWith(
+            fontSize: 79,
+            height: 0.9,
+            letterSpacing: -3,
+          ),
+        );
+        to = '${plan.raceLabel} · DONE';
+      } else {
+        big = bigCount(plan.daysToRace, plan.daysToRace == 1 ? 'DAY' : 'DAYS');
+        to = 'TO ${plan.raceLabel} DAY';
+      }
+    } else {
+      // No plan covered this run: a running-log view of the year.
+      final year = data.date.year;
+      final n = math.max(runContext.runNumberThisYear, 1);
+      top = '$year · RUNNING LOG';
+      segCount = 12;
+      current = data.date.month;
+      allDone = false;
+      scale = ('JAN', 'DEC');
+      big = bigCount(n, n == 1 ? 'RUN' : 'RUNS');
+      to = 'IN $year SO FAR';
+    }
+
+    Widget segment(int i) {
+      final n = i + 1;
+      final done = allDone || n < current;
+      final now = !allDone && n == current;
+      return Expanded(
+        child: Container(
+          height: now ? 19.4 : 11.5,
+          margin: EdgeInsets.only(right: i == segCount - 1 ? 0 : 3.6),
+          decoration: BoxDecoration(
+            color: done || now ? acc : Colors.transparent,
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(
+              color: now
+                  ? Colors.white
+                  : done
+                  ? acc
+                  : Colors.white.withValues(alpha: 0.55),
+              width: 1.5,
+            ),
+            boxShadow: [
+              if (now) BoxShadow(color: acc, blurRadius: 9),
+              const BoxShadow(
+                color: Colors.black26,
+                blurRadius: 3,
+                offset: Offset(0, 1),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final scaleStyle = small.copyWith(fontSize: 8.6, letterSpacing: 1.4);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(top, style: small.copyWith(fontSize: 11.9, letterSpacing: 2.9)),
+        const SizedBox(height: 11),
+        FittedBox(fit: BoxFit.scaleDown, child: big),
+        const SizedBox(height: 9),
+        Text(
+          to,
+          style: heavy.copyWith(
+            fontSize: 16.6,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.4,
+          ),
+        ),
+        const SizedBox(height: 29),
+        SizedBox(
+          height: 20,
+          child: Row(children: [for (var i = 0; i < segCount; i++) segment(i)]),
+        ),
+        const SizedBox(height: 7),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(scale.$1, style: scaleStyle),
+            Text(scale.$2, style: scaleStyle),
+          ],
+        ),
+        const SizedBox(height: 32),
+        Text(
+          '$_dateShort · $_typeLabel',
+          style: small.copyWith(fontSize: 11.5, letterSpacing: 1.1),
+        ),
+        const SizedBox(height: 3),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            '$_distance2 $_unitUpper · $_pace /$_unit · $_clock',
+            style: heavy.copyWith(
+              fontSize: 16.6,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.7,
+            ),
+          ),
+        ),
+        const SizedBox(height: 29),
+        Text('ENDURA', style: _brandMarkStyle),
+      ],
+    );
+  }
+
+  // ── Elevation Strip — distance over the altitude profile ────────────────
+
+  /// Averages [raw] down to at most [maxPoints] so the ridge line is smooth
+  /// and GPS altitude jitter doesn't inflate the climb.
+  static List<double> _downsample(List<double> raw, int maxPoints) {
+    if (raw.length <= maxPoints) return raw;
+    final out = <double>[];
+    final step = raw.length / maxPoints;
+    for (var i = 0; i < maxPoints; i++) {
+      final a = (i * step).floor();
+      final b = math.max(a + 1, ((i + 1) * step).floor());
+      final chunk = raw.sublist(a, math.min(b, raw.length));
+      out.add(chunk.reduce((x, y) => x + y) / chunk.length);
+    }
+    return out;
+  }
+
+  Widget _buildElevationStripContent() {
+    final samples = _downsample(data.elevationProfileM, 120);
+    if (samples.length < 2) return const SizedBox.shrink();
+
+    final color = _accentOr(Colors.white);
+    final heavy = GoogleFonts.archivo(color: Colors.white, shadows: _shadow);
+    final small = GoogleFonts.inter(
+      fontWeight: FontWeight.w700,
+      color: Colors.white,
+      shadows: _shadow,
+    );
+    final lo = samples.reduce(math.min);
+    final hi = samples.reduce(math.max);
+    final span = math.max(hi - lo, ElevationProfilePainter.minSpan);
+    var climb = data.elevationGainM;
+    if (climb == null) {
+      var sum = 0.0;
+      for (var i = 1; i < samples.length; i++) {
+        final d = samples[i] - samples[i - 1];
+        if (d > 0) sum += d;
+      }
+      climb = sum;
+    }
+    String alt(double m) =>
+        _miles ? '${(m * 3.28084).round()} FT' : '${m.round()} M';
+
+    const chartW = width - 56;
+    const chartH = 122.0;
+    final peakX = samples.indexOf(hi) / (samples.length - 1) * chartW;
+    final peakY = ElevationProfilePainter.yFor(hi, lo, span, chartH);
+    final axis = small.copyWith(fontSize: 9.4, letterSpacing: 1.4);
+    final label = GoogleFonts.inter(
+      fontSize: 8.6,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 1.8,
+      color: Colors.white.withValues(alpha: 0.75),
+      shadows: _shadow,
+    );
+    Widget stat(String l, String v) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(l, style: label),
+        const SizedBox(height: 6),
+        Text(
+          v,
+          style: heavy.copyWith(fontSize: 19.4, fontWeight: FontWeight.w800),
+        ),
+      ],
+    );
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: _distance2),
+                TextSpan(
+                  text: ' $_unitUpper',
+                  style: const TextStyle(fontSize: 25, letterSpacing: 0),
+                ),
+              ],
+            ),
+            maxLines: 1,
+            style: heavy.copyWith(
+              fontSize: 79,
+              fontWeight: FontWeight.w900,
+              height: 0.95,
+              letterSpacing: -3.6,
+            ),
+          ),
+        ),
+        const SizedBox(height: 11),
+        Text(
+          '$_typeLabel · $_pace /$_unit · $_clock',
+          style: small.copyWith(
+            fontSize: 11.9,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 2.2,
+          ),
+        ),
+        const SizedBox(height: 40),
+        SizedBox(
+          width: chartW,
+          height: chartH,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: ElevationProfilePainter(
+                    samples: samples,
+                    color: color,
+                  ),
+                ),
+              ),
+              Positioned(
+                left: (peakX - 18).clamp(0.0, chartW - 72),
+                top: peakY - 22,
+                child: Text('▲ ${alt(hi)}', style: axis),
+              ),
+              Positioned(left: 0, bottom: -18, child: Text('0', style: axis)),
+              Positioned(
+                right: 0,
+                bottom: -18,
+                child: Text('$_distance2 $_unitUpper', style: axis),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 40),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            children: [
+              stat('CLIMB', alt(climb)),
+              const SizedBox(width: 22),
+              stat('HIGH POINT', alt(hi)),
+              const SizedBox(width: 22),
+              stat('LOW POINT', alt(lo)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 29),
+        Text('ENDURA', style: _brandMarkStyle),
+      ],
+    );
+  }
+
+  // ── Full Map Route — watermark, route, telemetry bar ────────────────────
 
   Widget _buildFullContent() {
     final hasRoute = data.gpsPoints.length > 1;
@@ -650,7 +2619,7 @@ class RunShareCard extends StatelessWidget {
                       size: Size.infinite,
                       painter: RouteTracePainter(
                         points: data.gpsPoints,
-                        color: Colors.white,
+                        color: _accentOr(Colors.white),
                         strokeWidth: 4,
                         dropShadow: true,
                       ),
@@ -766,12 +2735,12 @@ class RunShareCard extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           value,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: 'serif',
             fontStyle: FontStyle.italic,
             fontSize: 26,
             fontWeight: FontWeight.w600,
-            color: Colors.white,
+            color: _accentOr(Colors.white),
             shadows: _shadow,
           ),
         ),
@@ -807,7 +2776,13 @@ class RunShareCard extends StatelessWidget {
       children: [
         Text(label, style: _mapMetricLabelStyle),
         const SizedBox(height: 6),
-        Text(value, style: _mapMetricValueStyle.copyWith(fontSize: 44)),
+        Text(
+          value,
+          style: _mapMetricValueStyle.copyWith(
+            fontSize: 44,
+            color: _accentOr(Colors.white),
+          ),
+        ),
       ],
     );
   }
@@ -841,10 +2816,11 @@ class RunShareCard extends StatelessWidget {
       '${data.date.year}*';
 
   Widget _buildTelemetryHudContent() {
+    final ink = _accentOr(Colors.white);
     final style = GoogleFonts.spaceMono(
       fontSize: 15,
       fontWeight: FontWeight.w700,
-      color: Colors.white,
+      color: ink,
       shadows: _shadow,
     );
     Widget row(String key, String value) => Row(
@@ -863,7 +2839,11 @@ class RunShareCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             row('DATE', _hudDate),
-            const Divider(color: Colors.white54, thickness: 1, height: 22),
+            Divider(
+              color: ink.withValues(alpha: 0.54),
+              thickness: 1,
+              height: 22,
+            ),
             row('DIST', _distanceTextShort),
             const SizedBox(height: 8),
             row('PACE', _paceText),
@@ -876,7 +2856,7 @@ class RunShareCard extends StatelessWidget {
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 2.5,
-                color: Colors.white,
+                color: ink,
                 shadows: _shadow,
               ),
             ),
@@ -901,7 +2881,7 @@ class RunShareCard extends StatelessWidget {
                 _barcodeDate,
                 style: GoogleFonts.libreBarcode39(
                   fontSize: 54,
-                  color: Colors.white,
+                  color: _accentOr(Colors.white),
                   shadows: _shadow,
                 ),
               ),
@@ -940,6 +2920,43 @@ class RunShareCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One split in the card's display unit (km or mile).
+class _UnitSplit {
+  final String label;
+  final double units;
+  final double seconds;
+  final bool partial;
+
+  const _UnitSplit({
+    required this.label,
+    required this.units,
+    required this.seconds,
+    this.partial = false,
+  });
+
+  /// Seconds per display unit.
+  double get pace => seconds / units;
+}
+
+/// Small solid triangle pointing up — Blueprint's north arrow.
+class _NorthArrowPainter extends CustomPainter {
+  const _NorthArrowPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(size.width / 2, 0)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawShadow(path, Colors.black, 2, false);
+    canvas.drawPath(path, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_NorthArrowPainter oldDelegate) => false;
 }
 
 /// Grey checkerboard shown behind transparent previews so the user can see

@@ -69,6 +69,11 @@ class RunRecord {
   // failed - never defaulted. ───────────────────────────────────────────────
   final RunWeather? weather;
 
+  // ── Shoe (locker pair id, see Shoe.id) this run was done in. Its distance is
+  // counted in that pair's mileage. Null when no shoe was picked, and for runs
+  // recorded before this field existed. ─────────────────────────────────────
+  final String? shoeId;
+
   const RunRecord({
     this.id,
     required this.distanceKm,
@@ -92,6 +97,7 @@ class RunRecord {
     this.scheduledDayId,
     this.title,
     this.weather,
+    this.shoeId,
   });
 
   Map<String, dynamic> toMap() => {
@@ -120,6 +126,7 @@ class RunRecord {
     if (scheduledDayId != null) 'scheduled_day_id': scheduledDayId,
     if (title != null) 'title': title,
     if (weather != null) 'weather_json': jsonEncode(weather!.toJson()),
+    if (shoeId != null) 'shoe_id': shoeId,
   };
 
   factory RunRecord.fromMap(Map<String, dynamic> map) => RunRecord(
@@ -148,6 +155,7 @@ class RunRecord {
     scheduledDayId: map['scheduled_day_id'] as String?,
     title: map['title'] as String?,
     weather: RunWeather.tryParse(map['weather_json']),
+    shoeId: map['shoe_id'] as String?,
   );
 
   static List<Map<String, dynamic>> _decodeSplits(String? json) {
@@ -322,7 +330,9 @@ class DatabaseService {
       //       screen; NULL for older runs)
       // v13 → added `runs.weather_json` (nullable per-run weather payload;
       //       NULL for older runs and runs without a weather lookup)
-      version: 13,
+      // v14 → added `runs.shoe_id` (locker pair the run was done in; its
+      //       distance counts toward that pair's mileage)
+      version: 14,
       onCreate: (db, _) => _createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         // Each migration block is additive and guarded by the old version so
@@ -494,6 +504,15 @@ class DatabaseService {
             debugPrint('[DB] weather_json already exists, skipping: $e');
           }
         }
+
+        if (oldVersion < 14) {
+          // v13 → v14: shoe_id — nullable; existing runs simply have no shoe.
+          try {
+            await db.execute('ALTER TABLE runs ADD COLUMN shoe_id TEXT');
+          } catch (e) {
+            debugPrint('[DB] shoe_id already exists, skipping: $e');
+          }
+        }
       },
     );
   }
@@ -525,7 +544,8 @@ class DatabaseService {
         track_samples_json TEXT  NOT NULL DEFAULT '[]',
         scheduled_day_id  TEXT,
         title             TEXT,
-        weather_json      TEXT
+        weather_json      TEXT,
+        shoe_id           TEXT
       )
     ''');
     await db.execute('''
@@ -670,13 +690,117 @@ class DatabaseService {
 
   Future<void> deleteRun(int id) async {
     final db = await database;
-    await db.delete('runs', where: 'id = ?', whereArgs: [id]);
-    // No enforced FK cascade (foreign_keys pragma isn't enabled), so clean
-    // up this run's best-effort rows explicitly.
-    await db.delete(
-      'best_efforts',
-      where: 'run_id = ?',
-      whereArgs: [id.toString()],
+    await db.transaction((txn) async {
+      // Take the run's distance back off the shoe it was counted on.
+      final rows = await txn.query(
+        'runs',
+        columns: ['shoe_id', 'distance_km'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        await _addShoeDistance(
+          txn,
+          rows.first['shoe_id'] as String?,
+          -((rows.first['distance_km'] as num?)?.toDouble() ?? 0) * 1000,
+        );
+      }
+      await txn.delete('runs', where: 'id = ?', whereArgs: [id]);
+      // No enforced FK cascade (foreign_keys pragma isn't enabled), so clean
+      // up this run's best-effort rows explicitly.
+      await txn.delete(
+        'best_efforts',
+        where: 'run_id = ?',
+        whereArgs: [id.toString()],
+      );
+    });
+  }
+
+  /// Moves run [runId] onto shoe [shoeId] (null = no shoe): sets
+  /// `runs.shoe_id` and moves the run's distance off the old pair's mileage
+  /// and onto the new one, in one transaction. Shoe rows touched are marked
+  /// unsynced so ShoeService.pushPending uploads the new totals. Returns false
+  /// when the run doesn't exist or on error — never throws.
+  Future<bool> setRunShoe(int runId, String? shoeId) async {
+    try {
+      final db = await database;
+      return await db.transaction((txn) async {
+        final rows = await txn.query(
+          'runs',
+          columns: ['shoe_id', 'distance_km'],
+          where: 'id = ?',
+          whereArgs: [runId],
+          limit: 1,
+        );
+        if (rows.isEmpty) return false;
+        final oldShoe = rows.first['shoe_id'] as String?;
+        if (oldShoe == shoeId) return true;
+        final meters =
+            ((rows.first['distance_km'] as num?)?.toDouble() ?? 0) * 1000;
+        await txn.update(
+          'runs',
+          {'shoe_id': shoeId},
+          where: 'id = ?',
+          whereArgs: [runId],
+        );
+        await _addShoeDistance(txn, oldShoe, -meters);
+        await _addShoeDistance(txn, shoeId, meters);
+        return true;
+      });
+    } catch (e, stack) {
+      debugPrint('[DB] setRunShoe error: $e');
+      FirebaseCrashlytics.instance.recordError(e, stack);
+      return false;
+    }
+  }
+
+  /// Run count and total distance per shoe id, over the runs on this device
+  /// that are linked to a shoe.
+  Future<Map<String, ShoeRunStats>> getShoeRunStats() async {
+    try {
+      final db = await database;
+      final rows = await db.rawQuery(
+        'SELECT shoe_id, COUNT(*) AS runs, SUM(distance_km) AS km '
+        'FROM runs WHERE shoe_id IS NOT NULL GROUP BY shoe_id',
+      );
+      return {
+        for (final r in rows)
+          r['shoe_id'] as String: ShoeRunStats(
+            runCount: (r['runs'] as num).toInt(),
+            distanceKm: (r['km'] as num?)?.toDouble() ?? 0,
+          ),
+      };
+    } catch (e) {
+      debugPrint('[DB] getShoeRunStats error: $e');
+      return const {};
+    }
+  }
+
+  /// Unlinks every run from [shoeId] (the pair was deleted). Run rows only —
+  /// the deleted pair's mileage is gone with it.
+  Future<void> clearRunShoe(String shoeId) async {
+    final db = await database;
+    await db.update(
+      'runs',
+      {'shoe_id': null},
+      where: 'shoe_id = ?',
+      whereArgs: [shoeId],
+    );
+  }
+
+  /// Adds [meters] (negative to subtract, floored at 0) to shoe [shoeId]'s
+  /// stored mileage and marks it unsynced. No-op for a null/unknown shoe.
+  static Future<void> _addShoeDistance(
+    DatabaseExecutor db,
+    String? shoeId,
+    double meters,
+  ) async {
+    if (shoeId == null || shoeId.isEmpty || meters == 0) return;
+    await db.rawUpdate(
+      'UPDATE shoes SET distance_meters = MAX(0, distance_meters + ?), '
+      'synced_to_cloud = 0, updated_at = ? WHERE id = ?',
+      [meters, DateTime.now().toUtc().toIso8601String(), shoeId],
     );
   }
 
@@ -1556,4 +1680,11 @@ List<Map<String, double>> decodePolylineToPoints(String polyline) {
   } catch (_) {
     return [];
   }
+}
+
+/// How much one shoe has been used across the runs linked to it.
+class ShoeRunStats {
+  final int runCount;
+  final double distanceKm;
+  const ShoeRunStats({required this.runCount, required this.distanceKm});
 }

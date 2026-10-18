@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../theme/app_colors.dart';
 import '../models/race_plan.dart';
 import '../models/training_phase.dart';
+import '../engines/plan/walk_run_program.dart';
 import '../engines/plan/week_resolver.dart';
 import '../engines/plan/materialized_plan.dart';
 import '../engines/plan/plan_store.dart';
@@ -240,6 +241,9 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
     '10k' => RaceDistance.tenK,
     'half_marathon' => RaceDistance.halfMarathon,
     'marathon' => RaceDistance.marathon,
+    // General fitness is materialised as a 10K-sized block — resolve it the
+    // same way so this view matches the stored plan. Run faster too.
+    'fitness' || 'run_faster' || 'intro' => RaceDistance.tenK,
     _ => RaceDistance.fiveK,
   };
 
@@ -253,6 +257,17 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
     final days = trainingDayIndices.isNotEmpty
         ? trainingDayIndices
         : const [0, 1, 2, 3];
+    // Intro to running is a walk/run program, not a resolver week. No stored
+    // VDOT here, so the fallback paces from the beginner start VDOT (the
+    // stored plan, when it loads, carries the real distances).
+    if (isIntroGoal(racePlan.goalRace)) {
+      return WalkRunProgram.resolveWeek(
+        weekNumber: week.week,
+        totalWeeks: racePlan.weeks.length,
+        trainingDayIndices: days,
+        vdot: IntroPacing.startVdot,
+      );
+    }
     return _resolver.resolve(
       weekTarget: week,
       trainingDayIndices: days,
@@ -859,7 +874,7 @@ class _DayCircle extends StatelessWidget {
 
     Widget? child;
     if (done) {
-      child = const Icon(Icons.check_rounded, size: 15, color: Colors.black);
+      child = Icon(Icons.check_rounded, size: 15, color: c.onAccent);
     } else if (skipped) {
       // A forward-skip glyph (not the "−" used for missed) so an intentional
       // skip never reads as an overdue/forgotten session.
@@ -873,9 +888,13 @@ class _DayCircle extends StatelessWidget {
       // Muted well below the normal missed fill — subtle, not alarming.
       CalendarDayStatus.skipped => c.divider.withValues(alpha: 0.5),
       CalendarDayStatus.missed => c.divider,
-      // Pure white by design — a clean, empty rest slot. Needs its own
-      // border (below) so it doesn't disappear against a light-theme card.
-      CalendarDayStatus.restDay => c.workoutRest,
+      // A clean, empty rest slot: solid near-white on dark; on light the
+      // card surface + border ring (below), since workoutRest is a gray dot
+      // color there and a full gray disc would read as a status.
+      CalendarDayStatus.restDay =>
+        Theme.of(context).brightness == Brightness.dark
+            ? c.workoutRest
+            : c.surface,
       CalendarDayStatus.upcoming => color,
       // Empty — the slot exists in the plan's shape but was never the
       // athlete's; no fill, no glyph.
@@ -1018,8 +1037,8 @@ class MaterializedWeekStrip extends StatelessWidget {
                 weekday: d.weekday,
                 status: status,
                 isToday: isToday,
-                // For a rest day this resolves to c.workoutRest (pure
-                // white) — unused by _DayCircle's fill switch for restDay
+                // For a rest day this resolves to c.workoutRest — unused
+                // by _DayCircle's fill switch for restDay
                 // status anyway, but keeping it accurate avoids a stale
                 // Colors.transparent value lying around.
                 color: dayColorForIntent(context, d.intent),

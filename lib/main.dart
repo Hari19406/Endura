@@ -93,10 +93,7 @@ void main() async {
     // but doing it here avoids a race for the very first app_opened event).
     final existingUser = Supabase.instance.client.auth.currentUser;
     if (existingUser != null) {
-      await Analytics.identify(
-        existingUser.id,
-        properties: {'email': existingUser.email ?? ''},
-      );
+      await Analytics.identify(existingUser.id);
     }
     await Analytics.appOpened();
   } else {
@@ -307,10 +304,7 @@ class _AppInitializerState extends State<AppInitializer> {
           } catch (e) {
             debugPrint('[Auth] WARNING: RevenueCat init failed: $e');
           }
-          await Analytics.identify(
-            user.id,
-            properties: {'email': user.email ?? ''},
-          );
+          await Analytics.identify(user.id);
           FirebaseCrashlytics.instance.setUserIdentifier(user.id);
           // Pull the account's saved theme preference (new-device restore).
           final profile = await ProfileService.instance.fetchProfile();

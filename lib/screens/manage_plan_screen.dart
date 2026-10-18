@@ -9,6 +9,7 @@ import '../models/race_plan.dart';
 import '../models/training_phase.dart';
 import '../services/profile_service.dart';
 import '../services/training_days_service.dart';
+import '../utils/plan_goal_copy.dart';
 import '../widgets/ambient_scaffold.dart';
 
 class ManagePlanScreen extends StatefulWidget {
@@ -29,6 +30,12 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
   int? _longRunDayIndex;
   bool _isSaving = false;
   bool _isLoading = true;
+
+  /// Race, first-timer (synthetic end date) or General fitness (no race) —
+  /// only changes labels; the edit/save path is the same for all three.
+  PlanGoalKind _goalKind = PlanGoalKind.race;
+
+  bool get _isFitness => _goalKind == PlanGoalKind.fitness;
 
   @override
   void initState() {
@@ -51,6 +58,11 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
         _goalRace = memory.racePlan!.goalRace;
         _raceDate = memory.racePlan!.raceDate;
       }
+      _goalKind = planGoalKindFor(
+        goalRace: _goalRace,
+        isFirstTimeRunner: prefs.getBool('is_first_time_runner') ?? false,
+        hasRaceId: prefs.getString('race_id') != null,
+      );
       _longRunDayIndex =
           (memory.longRunDayIndex != null &&
               trainingDays.contains(memory.longRunDayIndex))
@@ -274,12 +286,20 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
     }
   }
 
-  String _raceLabel(String key) => switch (key) {
-    '5k' => '5K',
-    '10k' => '10K',
-    'half_marathon' => 'Half Marathon',
-    'marathon' => 'Marathon',
-    _ => '5K',
+  String _raceLabel(String key) => goalDisplayLabel(key);
+
+  /// Caption under the end date: "Race day" for a real race, the first-timer's
+  /// goal for a synthetic date, "Plan ends" for General fitness (no race).
+  String get _dateCaption => switch (_goalKind) {
+    PlanGoalKind.race => 'Race day',
+    PlanGoalKind.firstTimer => 'Your first ${_raceLabel(_goalRace)}',
+    PlanGoalKind.fitness => 'Plan ends',
+  };
+
+  String get _dateSectionLabel => switch (_goalKind) {
+    PlanGoalKind.race => 'RACE DATE',
+    PlanGoalKind.firstTimer => 'GOAL DATE',
+    PlanGoalKind.fitness => 'PLAN END DATE',
   };
 
   int _weeksRemaining() =>
@@ -491,7 +511,7 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'Race day',
+                    _dateCaption,
                     style: tt.labelSmall?.copyWith(
                       color: c.textTertiary,
                       letterSpacing: 0.6,
@@ -693,13 +713,16 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
                     const SizedBox(height: 28),
                   ],
 
-                  _sectionLabel(context, 'GOAL RACE'),
-                  const SizedBox(height: 12),
-                  _goalGrid(context),
+                  // General fitness has no race distance to switch between;
+                  // changing goal type goes through a re-plan instead.
+                  if (!_isFitness) ...[
+                    _sectionLabel(context, 'GOAL RACE'),
+                    const SizedBox(height: 12),
+                    _goalGrid(context),
+                    const SizedBox(height: 28),
+                  ],
 
-                  const SizedBox(height: 28),
-
-                  _sectionLabel(context, 'RACE DATE'),
+                  _sectionLabel(context, _dateSectionLabel),
                   const SizedBox(height: 12),
                   _raceDateCard(context),
 

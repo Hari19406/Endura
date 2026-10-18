@@ -48,6 +48,7 @@ import '../services/revenue_cat_service.dart';
 import '../services/weather_service.dart';
 import '../utils/plan_calendar.dart';
 import '../utils/plan_access.dart';
+import '../utils/plan_goal_copy.dart';
 import '../utils/unit_utils.dart';
 
 // Import the shortened onboarding for post-plan re-onboarding.
@@ -732,6 +733,10 @@ class _HomeScreenState extends State<HomeScreen>
   String _userName = '';
   DateTime? _raceDate;
   String _goalRaceName = '';
+
+  /// Race, first-timer (synthetic end date) or General fitness (no race) —
+  /// picks the header countdown copy.
+  PlanGoalKind _goalKind = PlanGoalKind.race;
   WeatherSnapshot? _weather;
 
   // ── Post-plan flow state ───────────────────────────────────────────────────
@@ -891,10 +896,17 @@ class _HomeScreenState extends State<HomeScreen>
       _raceDate =
           (raceDateStr != null ? DateTime.tryParse(raceDateStr) : null) ??
           _engineMemory?.racePlan?.raceDate;
-      _goalRaceName = _raceLabel(
-        prefs.getString('goal_race') ??
-            _engineMemory?.racePlan?.goalRace ??
-            '5k',
+      final goalRace =
+          prefs.getString('goal_race') ??
+          _engineMemory?.racePlan?.goalRace ??
+          '5k';
+      _goalRaceName = _raceLabel(goalRace);
+      // First-timers have no real race (onboarding clears race_id) and
+      // General fitness has no race at all; both read differently.
+      _goalKind = planGoalKindFor(
+        goalRace: goalRace,
+        isFirstTimeRunner: prefs.getBool('is_first_time_runner') ?? false,
+        hasRaceId: prefs.getString('race_id') != null,
       );
 
       if (memory.isPlanComplete && !memory.isInMaintenance) {
@@ -1140,7 +1152,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   /// Empty-state "Start my new plan" — launches the full intake flow from the
-  /// goal screen ("What are you training for?"), not the shortened race-first one.
+  /// goal screen ("What are you training for?") with nothing pre-filled. (The
+  /// re-plan flow opens on the goal screen too, but pre-fills the last plan.)
   Future<void> _onStartNewPlan() async {
     HapticFeedback.mediumImpact();
     await Navigator.of(context).push(
@@ -1182,12 +1195,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  String _raceLabel(String goalRace) => switch (goalRace) {
-    '10k' => '10K',
-    'half_marathon' => 'Half Marathon',
-    'marathon' => 'Marathon',
-    _ => '5K',
-  };
+  String _raceLabel(String goalRace) => goalDisplayLabel(goalRace);
 
   // ── Plan adaptation banner actions ───────────────────────────────────────
 
@@ -1815,20 +1823,18 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// "Saturday, Sep 19 • 56 days to 10K" — falls back to just the date when
-  /// there's no upcoming race date.
+  /// "Saturday, Sep 19 • 56 days to 10K" (first-timer: "… to your first 5K")
+  /// — falls back to just the date when there's no upcoming race date, and
+  /// always for a General-fitness plan. Copy lives in plan_goal_copy.dart.
   String _headerSubtitle() {
     final now = DateTime.now();
-    final date = DateFormat('EEEE, MMM d').format(now);
-    final race = _raceDate;
-    if (race == null || !race.isAfter(now)) return date;
-    final days = race.difference(now).inDays;
-    final countdown = days == 0
-        ? 'Race day — $_goalRaceName!'
-        : days == 1
-        ? '1 day to $_goalRaceName'
-        : '$days days to $_goalRaceName';
-    return '$date • $countdown';
+    return homeHeaderSubtitle(
+      dateLabel: DateFormat('EEEE, MMM d').format(now),
+      now: now,
+      goalDate: _raceDate,
+      kind: _goalKind,
+      goalLabel: _goalRaceName,
+    );
   }
 
   Widget _buildWeatherChip() {

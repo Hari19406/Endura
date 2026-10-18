@@ -10,6 +10,7 @@ import '../../models/race_plan.dart';
 import 'materialized_plan.dart';
 import 'plan_materializer.dart';
 import 'plan_store.dart';
+import 'walk_run_program.dart' show isIntroGoal;
 
 class PlanMaterializationCoordinator {
   static final PlanMaterializationCoordinator instance =
@@ -97,6 +98,8 @@ class PlanMaterializationCoordinator {
         goalTimeSeconds: goalTimeSeconds,
       ),
       previous: previous,
+      // Intro to running is a walk/run program, not a resolver week.
+      walkRun: isIntroGoal(goalRace),
     );
   }
 

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import '../engines/config/workout_template_library.dart'
     show BlockType, ResolvedBlock;
+import '../engines/plan/walk_run_program.dart' show walkRunQuantityLabel;
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
 
@@ -101,6 +102,9 @@ class WorkoutStepHud extends StatelessWidget {
   /// stay in metres even in miles mode (the app-wide convention for short
   /// segments; nobody wants "437 yd" reps).
   String _formattedDistance(ResolvedBlock b) {
+    // Walk/run: "8 × 1 min" rather than a single segment length.
+    final walkRun = walkRunQuantityLabel(b);
+    if (walkRun != null) return walkRun;
     if (b.durationSeconds != null) {
       final s = b.durationSeconds!;
       return s >= 60 && s % 60 == 0 ? '${s ~/ 60} min' : '${s}s';

@@ -183,7 +183,7 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: c.premiumGold,
-                      foregroundColor: Colors.black,
+                      foregroundColor: c.onAccent,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -192,7 +192,7 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
                     child: Text(
                       'Unlock Premium Access',
                       style: textTheme.titleMedium?.copyWith(
-                        color: Colors.black,
+                        color: c.onAccent,
                         fontWeight: FontWeight.w700,
                       ),
                     ),

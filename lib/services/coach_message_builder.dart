@@ -1,5 +1,6 @@
 import '../engines/config/workout_template_library.dart';
 import '../models/training_phase.dart';
+import '../utils/plan_goal_copy.dart';
 
 // ── Enums ─────────────────────────────────────────────────────────────────────
 
@@ -378,7 +379,20 @@ class CoachMessageBuilder {
     int runsThisWeek = 1,
     int? daysUntilRace,
     bool isCutbackWeek = false,
+
+    /// Race, first-timer (no real race — the plan ends on a synthetic date)
+    /// or General fitness (no race at all). Racers keep the original copy.
+    PlanGoalKind goalKind = PlanGoalKind.race,
+
+    /// Display label of the goal distance ("5K", "Half Marathon") for the
+    /// first-timer copy ("your first 5K").
+    String goalLabel = '5K',
   }) {
+    final firstTimer = goalKind == PlanGoalKind.firstTimer;
+    final goalDay = goalDayNoun(goalKind, goalLabel);
+    // A General-fitness plan has no race day to count down to.
+    final daysToGoal = goalKind == PlanGoalKind.fitness ? null : daysUntilRace;
+
     // ── Milestone messages ──────────────────────────────────────────────────
     if (totalRunsCompleted == 1) {
       return "First one's in the bank. Max has what he needs — come back for the next session and watch the plan take shape.";
@@ -397,18 +411,25 @@ class CoachMessageBuilder {
     }
 
     // ── Layer 3: Comparative signals ────────────────────────────────────────
-    if (daysUntilRace != null && daysUntilRace <= 7) {
+    if (daysToGoal != null && daysToGoal <= 7) {
+      if (firstTimer) {
+        return _pick([
+          "Final week before $goalDay. Today was about staying sharp — not building fitness, just keeping the legs ticking. You're ready.",
+          "${daysToGoal == 0 ? 'Your first $goalLabel is tomorrow' : '$daysToGoal days to $goalDay'}. The fitness is built. This run was maintenance — trust what you've already put in.",
+          "Final stretch. Everything you needed to build is already in the bank — these last runs are just staying loose.",
+        ], totalRunsCompleted);
+      }
       return _pick([
         "Race week. Today was about staying sharp — not building fitness, just keeping the legs ticking. You're ready.",
-        "${daysUntilRace == 0 ? 'Race day tomorrow' : '$daysUntilRace days out'}. The fitness is built. This run was maintenance — trust what you've already put in.",
+        "${daysToGoal == 0 ? 'Race day tomorrow' : '$daysToGoal days out'}. The fitness is built. This run was maintenance — trust what you've already put in.",
         "Final stretch. Everything you needed to build is already in the bank — these last runs are just staying loose.",
       ], totalRunsCompleted);
     }
 
-    if (daysUntilRace != null && daysUntilRace <= 21) {
+    if (daysToGoal != null && daysToGoal <= 21) {
       return _pick([
         "Less than three weeks out. Every session now is putting the finishing touches on your preparation.",
-        "$daysUntilRace days to race day — you're in the window where every run matters. Today was part of that.",
+        "$daysToGoal days to $goalDay — you're in the window where every run matters. Today was part of that.",
         "Three weeks to go. The heavy lifting is behind you — now it's about arriving sharp and confident.",
       ], totalRunsCompleted);
     }
@@ -433,7 +454,7 @@ class CoachMessageBuilder {
     // ── Layer 2: Phase awareness ────────────────────────────────────────────
     if (phase == TrainingPhase.taper) {
       return _pick([
-        "Taper is working. Less volume, sharper legs — you're arriving at race day ready, not empty.",
+        "Taper is working. Less volume, sharper legs — you're arriving at $goalDay ready, not empty.",
         "Taper run done. The training is complete — trust what you've built. The rest now is just staying loose.",
         "Less is more right now. Your body is converting the last few weeks of work into race-ready fitness.",
       ], totalRunsCompleted);
@@ -442,7 +463,7 @@ class CoachMessageBuilder {
     if (phase == TrainingPhase.peak && rpe >= 7) {
       return _pick([
         "Peak week. These are the hardest sessions in your plan — you're almost through them. Hold the line.",
-        "Peak training. You're doing the work most runners avoid — that's exactly why race day will go differently for you.",
+        "Peak training. You're doing the work most runners avoid — that's exactly why $goalDay will go differently for you.",
         "Highest-load week of the plan. What you just did is the hardest part — hold on a little longer.",
       ], totalRunsCompleted);
     }

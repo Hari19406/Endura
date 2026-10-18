@@ -12,6 +12,7 @@ import '../../models/race_plan.dart';
 import '../../models/training_phase.dart';
 import '../../utils/plan_calendar.dart';
 import 'materialized_plan.dart';
+import 'walk_run_program.dart';
 import 'week_resolver.dart';
 import 'workout_resolver.dart';
 
@@ -44,6 +45,10 @@ class PlanMaterializer {
     required int vdot,
     required String inputsFingerprint,
     MaterializedPlan? previous,
+
+    /// Intro to running: every session is a WalkRunProgram walk/run instead
+    /// of a WeekResolver/WorkoutResolver week. False for every other plan.
+    bool walkRun = false,
   }) {
     // Date anchor: the Monday of the week the plan was created in, taken from
     // the skeleton — not from "now" — so a rebuild on any later day (a settings
@@ -59,6 +64,21 @@ class PlanMaterializer {
     final ladderState = <String, int>{...?previous?.ladderState};
     final sessionProgress = <String, int>{...?previous?.sessionProgress};
     final recentTemplateIds = <String>[];
+
+    if (walkRun) {
+      return _materializeWalkRun(
+        skeleton: skeleton,
+        trainingDayIndices: trainingDayIndices,
+        vdot: vdot,
+        inputsFingerprint: inputsFingerprint,
+        previous: previous,
+        planId: planId,
+        builtAt: builtAt,
+        startDate: startDate,
+        ladderState: ladderState,
+        sessionProgress: sessionProgress,
+      );
+    }
 
     final paceTable = PaceTable(vdot.clamp(30, 85));
     final resolverContext = ResolverContext(
@@ -192,6 +212,79 @@ class PlanMaterializer {
       }
     }
 
+    return MaterializedPlan(
+      planId: planId,
+      builtAt: builtAt,
+      startDate: startDate,
+      builtFromVdot: vdot.clamp(30, 85),
+      inputsFingerprint: inputsFingerprint,
+      weeks: weeks,
+      ladderState: Map.unmodifiable(ladderState),
+      sessionProgress: Map.unmodifiable(sessionProgress),
+    );
+  }
+
+  /// Intro to running. Same frozen-week carry-over as the race path; every
+  /// other week comes from [WalkRunProgram.resolveWeek], one walk/run session
+  /// per session day. Paces use the Intro-scope VDOT ([IntroPacing]), while
+  /// `builtFromVdot` keeps the engine's global 30–85 clamp.
+  MaterializedPlan _materializeWalkRun({
+    required RacePlan skeleton,
+    required List<int> trainingDayIndices,
+    required int vdot,
+    required String inputsFingerprint,
+    required MaterializedPlan? previous,
+    required String planId,
+    required DateTime builtAt,
+    required DateTime startDate,
+    required Map<String, int> ladderState,
+    required Map<String, int> sessionProgress,
+  }) {
+    final introVdot = IntroPacing.effectiveVdot(vdot);
+    final totalWeeks = skeleton.weeks.length;
+    final weeks = <MaterializedWeek>[];
+    for (final target in skeleton.weeks) {
+      final prior = previous?.weekByNumber(target.week);
+      if (prior != null && prior.isFrozen) {
+        weeks.add(prior);
+        continue;
+      }
+      final resolution = WalkRunProgram.resolveWeek(
+        weekNumber: target.week,
+        totalWeeks: totalWeeks,
+        trainingDayIndices: trainingDayIndices,
+        vdot: introVdot,
+      );
+      final workout = WalkRunProgram.workoutFor(
+        stage: WalkRunProgram.stageFor(target.week, totalWeeks),
+        vdot: introVdot,
+      );
+      weeks.add(
+        MaterializedWeek(
+          weekNumber: target.week,
+          phase: TrainingPhase.base,
+          targetKm: resolution.targetKm,
+          // No 3:1 cutbacks: the walk/run progression repeats stages instead.
+          isCutback: false,
+          isFrozen: false,
+          days: [
+            for (final slot in resolution.days)
+              slot.isRest
+                  ? MaterializedDay(
+                      weekday: slot.weekday,
+                      slot: MaterializedSlot.rest,
+                    )
+                  : MaterializedDay(
+                      weekday: slot.weekday,
+                      slot: MaterializedSlot.easy,
+                      intent: slot.intent,
+                      templateId: slot.templateId,
+                      workout: workout,
+                    ),
+          ],
+        ),
+      );
+    }
     return MaterializedPlan(
       planId: planId,
       builtAt: builtAt,

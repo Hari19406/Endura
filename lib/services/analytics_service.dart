@@ -10,11 +10,14 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:posthog_flutter/posthog_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class Analytics {
   Analytics._();
 
   /// Tie all subsequent events to a specific user. Call after sign-in.
+  /// Pass only non-identifying properties — never email/name — so the data
+  /// left behind after account deletion stays anonymous.
   static Future<void> identify(
     String userId, {
     Map<String, Object>? properties,
@@ -33,6 +36,21 @@ class Analytics {
       await Posthog().reset();
     } catch (e) {
       debugPrint('[Analytics] reset failed: $e');
+    }
+  }
+
+  /// Account deletion: removes this user's PostHog person profile server-side
+  /// (Edge Function `delete-analytics-person` holds the personal API key)
+  /// while keeping their events as anonymised usage data. Must run BEFORE the
+  /// Supabase user is deleted — the function authenticates with their JWT.
+  /// Never throws: a failure here must not block the user's account deletion.
+  static Future<void> deleteRemotePerson() async {
+    try {
+      await Supabase.instance.client.functions
+          .invoke('delete-analytics-person')
+          .timeout(const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('[Analytics] deleteRemotePerson failed: $e');
     }
   }
 
@@ -79,19 +97,33 @@ class Analytics {
     },
   );
 
-  // ── Short-notice interception ─────────────────────────────────────────────
-  static Future<void> shortNoticeShown({
+  /// First-timer fitness intake: [answer] is a run-capability key
+  /// ('under_10' | '10_20' | '20_40' | '40_plus') or `time_` + the pace
+  /// distance (e.g. 'time_5k') when they entered a shorter-race time instead.
+  static Future<void> onboardingFirstTimerFitness({
     required String goal,
-    required int weeksAvailable,
+    required String answer,
   }) => capture(
-    'short_notice_shown',
-    properties: {'goal': goal, 'weeks_available': weeksAvailable},
+    'onboarding_first_timer_fitness',
+    properties: {'goal': goal, 'answer': answer},
   );
 
-  /// 'continue_anyway' | 'pick_another'. The split tells us whether the
-  /// interception is genuinely helping or just costing us signups.
-  static Future<void> shortNoticeChoice(String choice) =>
-      capture('short_notice_choice', properties: {'choice': choice});
+  // ── Race details (first page of the "Upcoming race" funnel) ───────────────
+  /// Fired on Continue. [weeksOut] is whole weeks to race day (always inside
+  /// the distance's 4/5/6/8–20 week window); [hasName] is whether the athlete
+  /// typed a name rather than taking the default ("March Half Marathon").
+  static Future<void> onboardingRaceDetails({
+    required String distance,
+    required int weeksOut,
+    required bool hasName,
+  }) => capture(
+    'onboarding_race_details',
+    properties: {
+      'distance': distance,
+      'weeks_out': weeksOut,
+      'has_name': hasName,
+    },
+  );
 
   // ── Plan reveal ───────────────────────────────────────────────────────────
   // Fired once per onboarding run, on the first successful projection — not on
@@ -168,6 +200,8 @@ class Analytics {
     String style = 'classic',
     String template = 'full',
     String action = 'share',
+    String? units,
+    String? accent,
   }) => capture(
     'run_shared',
     properties: {
@@ -176,6 +210,8 @@ class Analytics {
       'style': style,
       'template': template,
       'action': action,
+      'units': ?units,
+      'accent': ?accent,
     },
   );
 

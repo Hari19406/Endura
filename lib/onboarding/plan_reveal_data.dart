@@ -12,6 +12,8 @@ library;
 
 import '../engines/config/archetype_table.dart' show ExperienceLevel;
 import '../engines/config/workout_template_library.dart' show RaceDistance;
+import '../engines/plan/run_faster_targets.dart' show isRunFasterGoal;
+import '../engines/plan/walk_run_program.dart';
 import '../engines/plan/week_resolver.dart';
 import '../engines/planner/race_plan_builder.dart';
 import '../models/training_phase.dart';
@@ -23,6 +25,8 @@ import '../models/training_phase.dart';
 /// A receipt row's owning question. Deliberately decoupled from `OPage` so the
 /// reveal widget never imports the onboarding page enum.
 enum PlanEditTarget {
+  /// The race itself (distance, date, name) — the race-details page.
+  race,
   goal,
   runsPerWeek,
   trainingDays,
@@ -33,7 +37,7 @@ enum PlanEditTarget {
 
 /// A page that must be visited before returning to the reveal, because the
 /// edit invalidated a downstream answer.
-enum PlanEditFollowUp { targetTime, trainingDays, longRunDay }
+enum PlanEditFollowUp { targetTime, trainingDays, longRunDay, planStart }
 
 // ============================================================================
 // ANSWERS
@@ -62,6 +66,13 @@ class OnboardingAnswers {
   final int vdot;
   final bool vdotProvisional;
 
+  /// "Train for your first …" goal: finish-only, no race-goal choice.
+  final bool isFirstTimer;
+
+  /// First-timer's "how long can you run nonstop" answer ([RunCapability.key]);
+  /// null when they entered a real time instead, or aren't a first-timer.
+  final String? runCapability;
+
   const OnboardingAnswers({
     required this.goal,
     this.raceName,
@@ -83,14 +94,38 @@ class OnboardingAnswers {
     required this.planWeeks,
     required this.vdot,
     required this.vdotProvisional,
+    this.isFirstTimer = false,
+    this.runCapability,
   });
 
   RaceDistance get raceDistance => switch (goal) {
     '10k' => RaceDistance.tenK,
     'half_marathon' => RaceDistance.halfMarathon,
     'marathon' => RaceDistance.marathon,
+    // General fitness is sized like a 10K block (PlanGoalType.fitness
+    // .volumeReferenceDistance) — same mapping the plan materialiser uses.
+    // Run faster and Intro to running use the same reference.
+    'fitness' || 'run_faster' || 'intro' => RaceDistance.tenK,
     _ => RaceDistance.fiveK,
   };
+
+  /// General fitness goal: no race, no race date, no taper.
+  bool get isGeneralFitness => goal == 'fitness';
+
+  /// Run faster: no race, Q1 tempo + Q2 intervals paced from a required time.
+  bool get isRunFaster => isRunFasterGoal(goal);
+
+  /// Intro to running: a walk/run program, no km ramp.
+  bool get isIntro => isIntroGoal(goal);
+
+  /// A real race the athlete entered on the race-details page (not a
+  /// first-timer's or open goal's synthetic end date).
+  bool get isRace =>
+      !isFirstTimer &&
+      !isGeneralFitness &&
+      !isRunFaster &&
+      !isIntro &&
+      raceName != null;
 
   ExperienceLevel get experienceLevel => switch (experienceBridged) {
     'intermediate' => ExperienceLevel.intermediate,
@@ -114,6 +149,8 @@ class OnboardingAnswers {
     startDate.toIso8601String(),
     planWeeks,
     vdot,
+    isFirstTimer,
+    runCapability ?? '',
   ].join('|');
 }
 
@@ -192,6 +229,8 @@ class PlanProjection {
     int? runsPerWeekOverride,
     bool gradualStart = false,
   }) {
+    if (a.isIntro) return _buildIntro(a, now: now);
+
     final racePlan = RacePlanBuilder.build(
       currentWeeklyKm: baselineKmOverride ?? a.baselineWeeklyKm,
       goalRace: a.goal,
@@ -212,8 +251,7 @@ class PlanProjection {
         ? a.selectedDays
         : const [0, 1, 2, 3];
     final days =
-        (runsPerWeekOverride != null &&
-            runsPerWeekOverride != baseDays.length)
+        (runsPerWeekOverride != null && runsPerWeekOverride != baseDays.length)
         ? spreadTrainingDays(runsPerWeekOverride, a.longRunDayIndex)
         : baseDays;
 
@@ -269,6 +307,61 @@ class PlanProjection {
     );
   }
 
+  /// Intro to running: the walk/run program's own weeks (the same
+  /// [WalkRunProgram.resolveWeek] the materialiser uses), at the beginner
+  /// start VDOT the plan will pace from. No quality, no long run.
+  static PlanProjection _buildIntro(OnboardingAnswers a, {DateTime? now}) {
+    final racePlan = RacePlanBuilder.build(
+      currentWeeklyKm: a.baselineWeeklyKm,
+      goalRace: a.goal,
+      raceDate: a.raceDate,
+      experienceLevel: a.experienceBridged,
+      now: now,
+      durationWeeks: a.planWeeks.clamp(3, 20),
+      runsPerWeek: a.runsPerWeek,
+    );
+    final total = racePlan.weeks.length;
+    final vdot = IntroPacing.effectiveVdot(a.vdot);
+    final days = a.selectedDays.isNotEmpty ? a.selectedDays : const [0, 2, 4];
+    final resolutions = [
+      for (final w in racePlan.weeks)
+        WalkRunProgram.resolveWeek(
+          weekNumber: w.week,
+          totalWeeks: total,
+          trainingDayIndices: days,
+          vdot: vdot,
+        ),
+    ];
+    final points = [
+      for (final r in resolutions)
+        PlanWeekPoint(
+          week: r.weekNumber,
+          effectiveKm: r.targetKm,
+          phase: TrainingPhase.base,
+          isCutback: false,
+          longRunKm: 0,
+          qualityCount: 0,
+        ),
+    ];
+    final typical = resolutions.last;
+    final preview = resolutions.length >= 2 ? resolutions[1] : resolutions.last;
+    final peak = points.reduce((x, y) => y.effectiveKm > x.effectiveKm ? y : x);
+    return PlanProjection(
+      weeks: points,
+      typicalWeek: typical.days,
+      typicalWeekNumber: typical.weekNumber,
+      previewWeek: preview.days,
+      previewWeekNumber: preview.weekNumber,
+      minWeeklyKm: points.map((p) => p.effectiveKm).reduce(_min),
+      peakWeeklyKm: peak.effectiveKm,
+      peakWeekNumber: peak.week,
+      minLongRunKm: 0,
+      maxLongRunKm: 0,
+      minQuality: 0,
+      maxQuality: 0,
+    );
+  }
+
   /// The biggest non-cutback build/peak week — the week that best represents
   /// what training actually looks like. Week 1 is the least informative week in
   /// the plan, and on a 4-week multiple it can even be a cutback.
@@ -302,9 +395,8 @@ List<int> spreadTrainingDays(int count, int? longRunDayIndex) {
   final n = count.clamp(2, 7);
   if (n >= 7) return const [0, 1, 2, 3, 4, 5, 6];
 
-  final hasLr = longRunDayIndex != null &&
-      longRunDayIndex >= 0 &&
-      longRunDayIndex < 7;
+  final hasLr =
+      longRunDayIndex != null && longRunDayIndex >= 0 && longRunDayIndex < 7;
   final anchor = hasLr ? longRunDayIndex : 6;
 
   // Phase-shifted even spread that lands ON the anchor.
@@ -322,13 +414,16 @@ List<int> spreadTrainingDays(int count, int? longRunDayIndex) {
   if (hasLr && out.length == n) {
     final before = (anchor + 6) % 7;
     if (out.contains(before)) {
-      final free = [
-        for (var d = 0; d < 7; d++)
-          if (!out.contains(d) && d != anchor && d != before) d,
-      ]..sort(
-          (a, b) =>
-              _adjacentPickCount(a, out).compareTo(_adjacentPickCount(b, out)),
-        );
+      final free =
+          [
+            for (var d = 0; d < 7; d++)
+              if (!out.contains(d) && d != anchor && d != before) d,
+          ]..sort(
+            (a, b) => _adjacentPickCount(
+              a,
+              out,
+            ).compareTo(_adjacentPickCount(b, out)),
+          );
       if (free.isNotEmpty) {
         out = (out.where((d) => d != before).toList()..add(free.first))..sort();
       }
@@ -351,8 +446,8 @@ int _adjacentPickCount(int day, List<int> picks) {
 /// Which page (if any) must be visited before returning to the reveal, because
 /// the edit the user just made invalidated a downstream answer.
 ///
-/// Extracted as a pure function so every branch is unit testable — driving it
-/// through the real PageView would need Supabase for the race picker.
+/// Extracted as a pure function so every branch is unit testable without
+/// driving the real PageView.
 ///
 /// Returns null when the user can go straight back to the reveal.
 PlanEditFollowUp? planEditFollowUp({
@@ -363,15 +458,25 @@ PlanEditFollowUp? planEditFollowUp({
   required bool needsTargetTime,
   required int? longRunDayIndex,
   required bool daysNeedConfirming,
+  bool planStartNeedsConfirming = false,
 }) {
   // Changing the goal can flip targetTime from skipped to required. The edit
   // short-circuit bypasses the normal conditional skip, so without this the
-  // page would never be shown and the time would stay null.
-  if (edited == PlanEditTarget.goal && needsTargetTime) {
+  // page would never be shown and the time would stay null. A race edit that
+  // changed the distance clears the old target (a 5K time is not a 10K
+  // target), so it lands here too.
+  if ((edited == PlanEditTarget.goal || edited == PlanEditTarget.race) &&
+      needsTargetTime) {
     final missing = raceGoal == 'pr'
         ? timeToBeatSec == null
         : targetFinishSec == null;
     if (missing) return PlanEditFollowUp.targetTime;
+  }
+
+  // A new race date changes the start options (weeks to race), so the start
+  // has to be picked again.
+  if (edited == PlanEditTarget.race && planStartNeedsConfirming) {
+    return PlanEditFollowUp.planStart;
   }
 
   // runsPerWeek resets selectedDays AND nulls longRunDayIndex, so both get

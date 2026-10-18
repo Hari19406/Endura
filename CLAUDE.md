@@ -6,7 +6,7 @@ After completing any code change (feature, bug fix, refactor, cleanup), always:
 
 1. **Save a memory entry** summarizing what was done — what changed, why, and any key decisions made. Keep it short (3–5 lines max). Use type `project` for ongoing work or `feedback` if a pattern emerged about how to approach this codebase.
 
-2. **Git commit** is handled automatically by the Stop hook — no need to do it manually unless asked.
+2. **Git:** Never commit, amend, push, reset, or switch branches unless the user explicitly approves the action in the current conversation.
 
 ## Supabase schema changes
 

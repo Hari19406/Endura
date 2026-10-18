@@ -54,8 +54,9 @@ class PlanRunway {
   String get verdict => switch (regime) {
     RunwayRegime.short => 'Fast-track training',
     RunwayRegime.matched => 'Recommended for optimal performance',
-    RunwayRegime.surplus =>
-      '$foundationWeeks week base phase, then the race block',
+    // No week count: the builder gives base the first ~40% of the non-taper
+    // weeks, not exactly [foundationWeeks], so a number would overpromise.
+    RunwayRegime.surplus => 'A longer base phase, then the race block',
   };
 
   /// Amber note shown under the options. Null when the runway is fine.

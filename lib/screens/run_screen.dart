@@ -46,6 +46,7 @@ import '../utils/run_title.dart';
 import '../utils/plan_access.dart';
 import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
+import '../widgets/map_attribution.dart';
 
 enum RunMode { warmup, mainSet, cooldown }
 
@@ -1556,6 +1557,14 @@ class _RunScreenState extends State<RunScreen>
           hasRoute: polyline.isNotEmpty,
         );
 
+        // The pair this run counts toward (default, or the only active one);
+        // the athlete can change it on the activity screen.
+        String? shoeId;
+        try {
+          shoeId = (await ShoeService.instance.shoeForNewRun())?.id;
+        } catch (e) {
+          debugPrint('[run save] shoe lookup skipped: $e');
+        }
         final newRun = RunRecord(
           distanceKm: _capturedMainDistanceM / 1000,
           averagePace: _capturedMainPace,
@@ -1578,6 +1587,7 @@ class _RunScreenState extends State<RunScreen>
           scheduledDayId: _isFreeRun ? null : _sched?.dayId,
           title: runTitle,
           weather: runWeather,
+          shoeId: shoeId,
         );
         final insertedId = await DatabaseService.instance.insertRun(newRun);
         CloudSyncService.instance.syncPendingRuns().then(
@@ -1627,12 +1637,15 @@ class _RunScreenState extends State<RunScreen>
         }
 
         // Social/offline-first side effects — best-effort, never block the
-        // summary screen. Accrue mileage on the default shoe and refresh the
+        // summary screen. Accrue mileage on the run's shoe and refresh the
         // denormalized run aggregates on the public profile.
         try {
-          await ShoeService.instance.addDistanceToDefaultShoe(
-            _capturedMainDistanceM,
-          );
+          if (insertedId > 0) {
+            await ShoeService.instance.addDistanceMeters(
+              shoeId,
+              _capturedMainDistanceM,
+            );
+          }
           final allRuns = await DatabaseService.instance.getAllRuns();
           await ProfileService.instance.pushRunAggregates(allRuns);
         } catch (e) {
@@ -1920,7 +1933,7 @@ class _RunScreenState extends State<RunScreen>
                   children: [
                     TileLayer(
                       urlTemplate: mapTilerStreetsUrl(isDark: isDark),
-                      userAgentPackageName: 'com.example.runtracker',
+                      userAgentPackageName: mapUserAgentPackageName,
                       maxZoom: 19,
                       subdomains: const ['a', 'b', 'c'],
                       tileProvider: _tileProvider,
@@ -1973,6 +1986,7 @@ class _RunScreenState extends State<RunScreen>
                           ),
                         ],
                       ),
+                    const MapAttribution(),
                   ],
                 ),
           if (_isFirstRun && _runState == RunState.ready)
