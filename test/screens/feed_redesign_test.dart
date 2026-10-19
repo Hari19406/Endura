@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/models/feed_run.dart';
 import 'package:run_app/screens/feed_screen.dart';
 import 'package:run_app/theme/app_colors.dart';
@@ -185,7 +186,7 @@ void main() {
         '2h · Bengaluru, India',
       );
       expect(find.textContaining('Endura Tracker'), findsNothing);
-      expect(find.byIcon(Icons.public), findsNothing);
+      expect(find.byIcon(PhosphorIconsRegular.globe), findsNothing);
     });
 
     testWidgets('plan info stays; the dead "View" button is gone', (t) async {
@@ -261,7 +262,7 @@ void main() {
         greaterThanOrEqualTo(12),
       );
       // One reaction icon family: no fire icon any more.
-      expect(find.byIcon(Icons.local_fire_department_outlined), findsNothing);
+      expect(find.byIcon(PhosphorIconsRegular.fire), findsNothing);
     });
   });
 

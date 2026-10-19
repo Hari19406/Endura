@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/models/activity_telemetry.dart';
 import 'package:run_app/screens/activity_detail_screen.dart';
 import 'package:run_app/theme/app_colors.dart';
@@ -42,7 +43,7 @@ void main() {
   ) async {
     await tester.pumpWidget(_host());
 
-    await tester.tap(find.byIcon(Icons.ios_share));
+    await tester.tap(find.widgetWithIcon(IconButton, PhosphorIconsRegular.export));
     await tester.pump(); // sheet animation start
     await tester.pump(const Duration(milliseconds: 300));
 

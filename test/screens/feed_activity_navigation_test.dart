@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/models/feed_run.dart';
 import 'package:run_app/screens/activity_detail_screen.dart';
 import 'package:run_app/screens/feed_screen.dart';
@@ -80,7 +81,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.tap(find.byIcon(PhosphorIconsRegular.arrowLeft));
       await tester.pumpAndSettle();
 
       // Back on the card — it reflects the *final* (rolled-back) state via

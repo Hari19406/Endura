@@ -9,6 +9,7 @@ library;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/engines/plan/run_faster_targets.dart';
 import 'package:run_app/engines/plan/walk_run_program.dart';
 import 'package:run_app/onboarding/onboarding_pages.dart';
@@ -114,7 +115,7 @@ void main() {
         await tester.pumpWidget(
           host(onRunFaster: () {}, onIntro: () {}, selected: key),
         );
-        expect(find.byIcon(Icons.check), findsOneWidget, reason: key);
+        expect(find.byIcon(PhosphorIconsRegular.check), findsOneWidget, reason: key);
       }
     });
 

@@ -5,6 +5,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/activity_comment.dart';
 import '../models/athlete_profile.dart';
@@ -12,6 +13,7 @@ import '../screens/athlete_list_screen.dart' show AthleteAvatar;
 import '../services/social_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/date_format_utils.dart';
+import 'glass_surface.dart';
 
 /// Opens the comments sheet for [runId]. Resolves to the final comment count
 /// once the sheet is dismissed (>= [initialCount]).
@@ -20,10 +22,9 @@ Future<int> showRunCommentsSheet(
   required int runId,
   int initialCount = 0,
 }) async {
-  final result = await showModalBottomSheet<int>(
+  final result = await showGlassBottomSheet<int>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => _RunCommentsSheet(runId: runId, initialCount: initialCount),
   );
   return result ?? initialCount;
@@ -186,14 +187,9 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
       expand: false,
       builder: (context, sheetScroll) {
         return Container(
-          decoration: BoxDecoration(
-            color: context.colors.surface,
+          // Background + rim come from the GlassSheet wrapper.
+          decoration: const BoxDecoration(
             borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            border: Border(
-              top: BorderSide(color: context.colors.border),
-              left: BorderSide(color: context.colors.border),
-              right: BorderSide(color: context.colors.border),
-            ),
           ),
           child: Column(
             children: [
@@ -234,7 +230,7 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
         ),
         const Spacer(),
         IconButton(
-          icon: Icon(Icons.close, color: context.colors.textSecondary, size: 22),
+          icon: Icon(PhosphorIconsRegular.x, color: context.colors.textSecondary, size: 22),
           onPressed: () => Navigator.pop(context, _count),
         ),
       ],
@@ -260,7 +256,7 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
           child: Column(
             children: [
               Icon(
-                Icons.mode_comment_outlined,
+                PhosphorIconsRegular.chatCircle,
                 size: 34,
                 color: context.colors.textTertiary,
               ),
@@ -351,7 +347,7 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
                         color: context.colors.chartAccent,
                       ),
                     )
-                  : Icon(Icons.send_rounded, color: context.colors.chartAccent),
+                  : Icon(PhosphorIconsRegular.paperPlaneRight, color: context.colors.chartAccent),
               onPressed: _sending ? null : _send,
             ),
           ],
@@ -426,7 +422,7 @@ class _CommentTile extends StatelessWidget {
           if (onDelete != null)
             IconButton(
               icon: Icon(
-                Icons.delete_outline,
+                PhosphorIconsRegular.trash,
                 size: 17,
                 color: context.colors.textTertiary,
               ),

@@ -222,6 +222,19 @@ class Analytics {
 
   static Future<void> paywallDismissed() => capture('paywall_dismissed');
 
+  // ── Watch import (Health Connect / Apple Health) ───────────────────────────
+  static Future<void> healthImportEnabled({required bool granted}) =>
+      capture('health_import_enabled', properties: {'granted': granted});
+
+  static Future<void> healthRunsImported({
+    required int count,
+    required int withRoute,
+    required List<String> sources,
+  }) => capture(
+    'health_runs_imported',
+    properties: {'count': count, 'with_route': withRoute, 'sources': sources},
+  );
+
   // ── Errors ─────────────────────────────────────────────────────────────────
   static Future<void> runSaveFailed(String reason) =>
       capture('run_save_failed', properties: {'reason': reason});

@@ -1,12 +1,77 @@
 // lib/services/health_bridge_service.dart
 
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:health/health.dart';
 
 class HealthHrSample {
   final DateTime time;
   final int bpm;
   const HealthHrSample(this.time, this.bpm);
+}
+
+/// A running workout another app (Garmin Connect, Apple Watch, Samsung
+/// Health ...) wrote to Health Connect / HealthKit.
+class HealthRunWorkout {
+  /// Health Connect record id / HealthKit sample UUID - stable across reads.
+  final String id;
+  final DateTime start;
+  final DateTime end;
+
+  /// Total distance as reported by the plugin. On Android this sums every
+  /// app's distance over the window, so prefer [HealthRoute.distanceM].
+  final double? distanceM;
+  final double? calories;
+  final int? steps;
+
+  /// Android: package name of the writing app. iOS: its display name.
+  final String sourceName;
+
+  /// True when the athlete typed it in by hand (no route, no samples).
+  final bool manualEntry;
+
+  const HealthRunWorkout({
+    required this.id,
+    required this.start,
+    required this.end,
+    required this.sourceName,
+    this.distanceM,
+    this.calories,
+    this.steps,
+    this.manualEntry = false,
+  });
+}
+
+/// One GPS fix of an imported workout's route.
+class HealthRoutePoint {
+  final DateTime time;
+  final double lat;
+  final double lng;
+  final double? altitudeM;
+  const HealthRoutePoint(this.time, this.lat, this.lng, [this.altitudeM]);
+}
+
+/// The route (and the session's own distance) of a [HealthRunWorkout].
+class HealthRoute {
+  /// data | consent_required | none | unavailable
+  final String status;
+  final List<HealthRoutePoint> points;
+
+  /// Distance written by the same app as the workout (Android), or the
+  /// workout's own total (iOS). Null when unknown.
+  final double? distanceM;
+
+  const HealthRoute({
+    required this.status,
+    this.points = const [],
+    this.distanceM,
+  });
+
+  static const unavailable = HealthRoute(status: 'unavailable');
+
+  bool get needsConsent => status == 'consent_required';
 }
 
 /// Bridge to Android Health Connect / iOS HealthKit via the `health` package.
@@ -23,6 +88,27 @@ class HealthBridgeService {
   bool _configured = false;
 
   static const _types = [HealthDataType.HEART_RATE, HealthDataType.STEPS];
+
+  /// Everything a watch-run import reads. Android's workout read also pulls
+  /// distance / calories / steps for the session window and silently returns
+  /// nothing if any of them is missing, so they're all requested together.
+  static List<HealthDataType> get _importTypes => Platform.isIOS
+      ? const [
+          HealthDataType.WORKOUT,
+          HealthDataType.HEART_RATE,
+          HealthDataType.STEPS,
+          HealthDataType.DISTANCE_WALKING_RUNNING,
+          HealthDataType.ACTIVE_ENERGY_BURNED,
+        ]
+      : const [
+          HealthDataType.WORKOUT,
+          HealthDataType.HEART_RATE,
+          HealthDataType.STEPS,
+          HealthDataType.DISTANCE_DELTA,
+          HealthDataType.TOTAL_CALORIES_BURNED,
+        ];
+
+  static const _routeChannel = MethodChannel('endura/health_routes');
 
   Future<void> _ensureConfigured() async {
     if (_configured) return;
@@ -53,6 +139,123 @@ class HealthBridgeService {
     } catch (e) {
       debugPrint('[HealthBridgeService] hasPermissions failed: $e');
       return false;
+    }
+  }
+
+  /// Asks for everything watch-run import needs, plus GPS route access. Only
+  /// from an explicit user action - it shows the OS consent screens. Returns
+  /// true when the core read access was granted (route access is optional: a
+  /// run without it imports without a map).
+  Future<bool> requestImportPermissions() async {
+    try {
+      await _ensureConfigured();
+      final granted = await _health.requestAuthorization(List.of(_importTypes));
+      if (!granted) return false;
+      try {
+        await _routeChannel.invokeMethod<bool>('requestRouteAccess');
+      } catch (e) {
+        debugPrint('[HealthBridgeService] route access request failed: $e');
+      }
+      return true;
+    } catch (e) {
+      debugPrint('[HealthBridgeService] requestImportPermissions failed: $e');
+      return false;
+    }
+  }
+
+  /// Whether import read access is granted. HealthKit never reveals read
+  /// grants (null), so iOS reports true and lets the read itself come back
+  /// empty - callers also gate on the athlete having opted in.
+  Future<bool> hasImportPermissions() async {
+    try {
+      await _ensureConfigured();
+      final has = await _health.hasPermissions(List.of(_importTypes));
+      return has ?? Platform.isIOS;
+    } catch (e) {
+      debugPrint('[HealthBridgeService] hasImportPermissions failed: $e');
+      return false;
+    }
+  }
+
+  /// Running workouts (outdoor + treadmill) within [start, end].
+  Future<List<HealthRunWorkout>> fetchRunWorkouts(
+    DateTime start,
+    DateTime end,
+  ) async {
+    try {
+      await _ensureConfigured();
+      final points = await _health.getHealthDataFromTypes(
+        types: [HealthDataType.WORKOUT],
+        startTime: start,
+        endTime: end,
+      );
+      final runs = <HealthRunWorkout>[];
+      for (final p in points) {
+        final v = p.value;
+        if (v is! WorkoutHealthValue) continue;
+        if (v.workoutActivityType != HealthWorkoutActivityType.RUNNING &&
+            v.workoutActivityType !=
+                HealthWorkoutActivityType.RUNNING_TREADMILL) {
+          continue;
+        }
+        if (p.uuid.isEmpty) continue;
+        runs.add(
+          HealthRunWorkout(
+            id: p.uuid,
+            start: p.dateFrom,
+            end: p.dateTo,
+            distanceM: v.totalDistance?.toDouble(),
+            calories: v.totalEnergyBurned?.toDouble(),
+            steps: v.totalSteps,
+            sourceName: p.sourceName,
+            manualEntry: p.recordingMethod == RecordingMethod.manual,
+          ),
+        );
+      }
+      return runs;
+    } catch (e) {
+      debugPrint('[HealthBridgeService] fetchRunWorkouts failed: $e');
+      return [];
+    }
+  }
+
+  /// GPS route + same-app distance of workout [id]. With [allowPrompt] the
+  /// Android per-run consent screen may show when blanket route access isn't
+  /// granted - only pass it from a user tap.
+  Future<HealthRoute> fetchWorkoutRoute(
+    String id, {
+    bool allowPrompt = false,
+  }) async {
+    try {
+      final raw = await _routeChannel.invokeMapMethod<String, dynamic>(
+        'readSession',
+        {'id': id, 'allowPrompt': allowPrompt},
+      );
+      if (raw == null) return HealthRoute.unavailable;
+      final points = <HealthRoutePoint>[];
+      for (final p in (raw['route'] as List? ?? const [])) {
+        if (p is! Map) continue;
+        final t = (p['t'] as num?)?.toInt();
+        final lat = (p['lat'] as num?)?.toDouble();
+        final lng = (p['lng'] as num?)?.toDouble();
+        if (t == null || lat == null || lng == null) continue;
+        points.add(
+          HealthRoutePoint(
+            DateTime.fromMillisecondsSinceEpoch(t),
+            lat,
+            lng,
+            (p['alt'] as num?)?.toDouble(),
+          ),
+        );
+      }
+      return HealthRoute(
+        status: raw['routeStatus'] as String? ?? 'unavailable',
+        points: points,
+        distanceM: (raw['distanceM'] as num?)?.toDouble(),
+      );
+    } catch (e) {
+      debugPrint('[HealthBridgeService] fetchWorkoutRoute failed: $e');
+      return HealthRoute.unavailable;
     }
   }
 

@@ -61,3 +61,10 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // HealthRouteChannel reads exercise routes directly (the `health` plugin
+    // can't). Same connect-client version the plugin pins, so one copy ships.
+    implementation("androidx.health.connect:connect-client:1.1.0-rc03")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+}

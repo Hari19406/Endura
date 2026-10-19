@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import 'screens/history_tab.dart';
 import 'theme/app_colors.dart';
@@ -110,12 +111,12 @@ class _HistoryPreviewAppState extends State<HistoryPreviewApp> {
               actions: [
                 IconButton(
                   tooltip: 'Toggle empty state',
-                  icon: Icon(Icons.inbox_outlined, color: c.textSecondary),
+                  icon: Icon(PhosphorIconsRegular.tray, color: c.textSecondary),
                   onPressed: () => setState(() => _empty = !_empty),
                 ),
                 IconButton(
                   tooltip: 'Toggle theme',
-                  icon: Icon(Icons.brightness_6, color: c.textSecondary),
+                  icon: Icon(PhosphorIconsRegular.circleHalf, color: c.textSecondary),
                   onPressed: () => setState(
                     () => _mode = Theme.of(context).brightness == Brightness.dark
                         ? ThemeMode.light

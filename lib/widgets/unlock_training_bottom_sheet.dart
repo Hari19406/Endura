@@ -7,10 +7,12 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../screens/paywall_screen.dart';
 import '../services/analytics_service.dart' show Analytics;
 import '../theme/app_colors.dart';
+import 'glass_surface.dart';
 
 class UnlockTrainingBottomSheet extends StatelessWidget {
   const UnlockTrainingBottomSheet({super.key});
@@ -20,9 +22,8 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
   /// way.
   static Future<void> show(BuildContext context) {
     Analytics.capture('locked_workout_tapped');
-    return showModalBottomSheet<void>(
+    return showGlassBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => const UnlockTrainingBottomSheet(),
     );
@@ -57,7 +58,6 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: c.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
       ),
       child: SafeArea(
@@ -72,7 +72,7 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
                 Align(
                   alignment: Alignment.topLeft,
                   child: IconButton(
-                    icon: Icon(Icons.close_rounded, color: c.textSecondary),
+                    icon: Icon(PhosphorIconsRegular.x, color: c.textSecondary),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ),
@@ -85,7 +85,7 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      Icons.lock_rounded,
+                      PhosphorIconsRegular.lock,
                       size: 28,
                       color: c.premiumGold,
                     ),
@@ -153,17 +153,17 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
                       const SizedBox(height: 12),
                       _perk(
                         context,
-                        Icons.tune_rounded,
+                        PhosphorIconsRegular.slidersHorizontal,
                         'Personalized workouts tailored to your pace and goal',
                       ),
                       _perk(
                         context,
-                        Icons.auto_graph_rounded,
+                        PhosphorIconsRegular.chartLineUp,
                         'A plan that adapts week to week as you progress',
                       ),
                       _perk(
                         context,
-                        Icons.calendar_month_rounded,
+                        PhosphorIconsRegular.calendar,
                         'Your full multi-week training calendar, unlocked',
                       ),
                     ],

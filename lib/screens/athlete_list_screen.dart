@@ -4,6 +4,7 @@
 // Tapping a row opens that athlete's profile.
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/athlete_profile.dart';
 import '../services/social_service.dart';
@@ -161,7 +162,7 @@ class AthleteRow extends StatelessWidget {
               style: TextStyle(color: c.textTertiary, fontSize: 12),
             )
           : null,
-      trailing: Icon(Icons.chevron_right, color: c.textFaint, size: 20),
+      trailing: Icon(PhosphorIconsRegular.caretRight, color: c.textFaint, size: 20),
     );
   }
 }

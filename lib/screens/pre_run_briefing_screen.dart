@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../services/coach_message_builder.dart' as message;
 import '../engines/config/workout_template_library.dart';
 import '../engines/daily/weather_scaler.dart';
@@ -13,6 +14,7 @@ import '../theme/app_colors.dart';
 import '../utils/database_service.dart';
 import '../utils/workout_type_style.dart' show dayColorForIntent;
 import '../widgets/ambient_scaffold.dart';
+import '../widgets/glass_surface.dart';
 import '../widgets/workout_step_timeline.dart' show StepPaceBand;
 import '../models/scheduled_workout_context.dart';
 import 'activity_detail_screen.dart';
@@ -22,6 +24,7 @@ import '../services/athlete_pace_zones.dart';
 import '../services/athlete_physiology.dart';
 import '../services/best_efforts_service.dart';
 import '../utils/unit_utils.dart';
+import '../widgets/glass_card.dart';
 
 enum BlockState { pending, done }
 
@@ -238,7 +241,9 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
     if (!_weatherPacingEnabled || weather == null) {
       return widget.coachMessage.resolvedWorkout;
     }
-    return _weatherScaler.scale(widget.coachMessage.resolvedWorkout, weather).workout;
+    return _weatherScaler
+        .scale(widget.coachMessage.resolvedWorkout, weather)
+        .workout;
   }
 
   @override
@@ -345,7 +350,9 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
   /// completed day swaps the whole button for an outlined "Run Again".
   String get _primaryLabel {
     if (_isSkipped) return 'Run Anyway';
-    return widget.coachMessage.hasWarmupCooldown ? 'Start Workout' : 'Start Run';
+    return widget.coachMessage.hasWarmupCooldown
+        ? 'Start Workout'
+        : 'Start Run';
   }
 
   // ── Link Activity ─────────────────────────────────────────────────────
@@ -366,9 +373,8 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
     final runs = await DatabaseService.instance.getUnlinkedRuns();
     if (!mounted) return;
 
-    final picked = await showModalBottomSheet<RunRecord>(
+    final picked = await showGlassBottomSheet<RunRecord>(
       context: context,
-      backgroundColor: context.colors.surface,
       showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => _LinkActivitySheet(runs: runs, useMiles: _useMiles),
@@ -455,7 +461,9 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
         final c = ctx.colors;
         return AlertDialog(
           backgroundColor: c.surface,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           title: Text(
             'Skip this workout?',
             style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700),
@@ -559,9 +567,8 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: c.surface,
-          border: Border.all(color: c.border, width: 1),
+        decoration: glassCardDecoration(
+          c,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Row(
@@ -599,11 +606,11 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
     final (tier, tierLabel, tierColor) = _impactTier(percent, c);
     final markerFraction = (percent.clamp(0, 10) / 10).toDouble();
     final icon = switch (weather.condition) {
-      WeatherCondition.clear => Icons.wb_sunny_outlined,
-      WeatherCondition.cloudy => Icons.cloud_outlined,
-      WeatherCondition.rain => Icons.water_drop_outlined,
-      WeatherCondition.snow => Icons.ac_unit,
-      WeatherCondition.fog => Icons.foggy,
+      WeatherCondition.clear => PhosphorIconsRegular.sun,
+      WeatherCondition.cloudy => PhosphorIconsRegular.cloud,
+      WeatherCondition.rain => PhosphorIconsRegular.drop,
+      WeatherCondition.snow => PhosphorIconsRegular.snowflake,
+      WeatherCondition.fog => PhosphorIconsRegular.cloudFog,
     };
     final conditionLabel = switch (weather.condition) {
       WeatherCondition.clear => 'Clear',
@@ -619,9 +626,8 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: c.surface,
-          border: Border.all(color: c.border, width: 1),
+        decoration: glassCardDecoration(
+          c,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
@@ -673,7 +679,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right_rounded, color: c.textTertiary),
+                Icon(PhosphorIconsRegular.caretRight, color: c.textTertiary),
               ],
             ),
             const SizedBox(height: 14),
@@ -754,7 +760,10 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
   String _subtitle() {
     final date = widget.scheduledContext?.scheduledDate ?? DateTime.now();
     final dateStr = DateFormat('MMMM d, yyyy').format(date);
-    final dist = UnitUtils.displayDistance(_displayedWorkout.totalDistanceKm, _useMiles);
+    final dist = UnitUtils.displayDistance(
+      _displayedWorkout.totalDistanceKm,
+      _useMiles,
+    );
     final unit = _useMiles ? 'miles' : 'kilometers';
     return '$dateStr · ${dist.toStringAsFixed(1)} $unit total';
   }
@@ -768,7 +777,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
           ? ' · ${UnitUtils.displayDistance(km, _useMiles).toStringAsFixed(2)} ${UnitUtils.unitLabel(_useMiles)} logged'
           : '';
       return _StatusChip(
-        icon: Icons.check_circle_rounded,
+        icon: PhosphorIconsFill.checkCircle,
         label: 'Completed$loggedText',
         color: c.success,
         background: c.success.withValues(alpha: 0.12),
@@ -776,7 +785,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
       );
     }
     return _StatusChip(
-      icon: Icons.skip_next_rounded,
+      icon: PhosphorIconsRegular.skipForward,
       label: 'Skipped',
       color: c.textTertiary,
     );
@@ -794,10 +803,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
           gradient: RadialGradient(
             center: Alignment.topCenter,
             radius: 1.1,
-            colors: [
-              intentColor.withValues(alpha: 0.30),
-              Colors.transparent,
-            ],
+            colors: [intentColor.withValues(alpha: 0.30), Colors.transparent],
           ),
         ),
       ),
@@ -934,7 +940,10 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
   Widget build(BuildContext context) {
     final workout = _displayedWorkout;
     final c = context.colors;
-    final intentColor = dayColorForIntent(context, widget.coachMessage.workoutIntent);
+    final intentColor = dayColorForIntent(
+      context,
+      widget.coachMessage.workoutIntent,
+    );
 
     final insets = MediaQuery.paddingOf(context);
 
@@ -949,7 +958,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: c.textPrimary),
+          icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -1037,11 +1046,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
     return Column(
       children: [
         for (final block in blocks)
-          _StepCard(
-            block: block,
-            intent: workout.intent,
-            useMiles: _useMiles,
-          ),
+          _StepCard(block: block, intent: workout.intent, useMiles: _useMiles),
       ],
     );
   }
@@ -1128,7 +1133,9 @@ class _StepCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             decoration: BoxDecoration(
               color: headerColor,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(16),
+              ),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1158,13 +1165,15 @@ class _StepCard extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: c.surface,
+              color: glassCardFill(c),
               border: Border(
                 left: BorderSide(color: c.border, width: 1),
                 right: BorderSide(color: c.border, width: 1),
                 bottom: BorderSide(color: c.border, width: 1),
               ),
-              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(16),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1180,7 +1189,7 @@ class _StepCard extends StatelessWidget {
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
-                        Icons.directions_run_rounded,
+                        PhosphorIconsRegular.personSimpleRun,
                         size: 14,
                         color: headerColor,
                       ),
@@ -1390,7 +1399,7 @@ class _LinkActivitySheet extends StatelessWidget {
                         style: TextStyle(color: c.textSecondary, fontSize: 12),
                       ),
                       trailing: Icon(
-                        Icons.chevron_right_rounded,
+                        PhosphorIconsRegular.caretRight,
                         color: c.textTertiary,
                       ),
                       onTap: () => Navigator.of(context).pop(run),

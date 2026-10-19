@@ -10,6 +10,7 @@
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
@@ -97,7 +98,7 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
                   trailing: AnimatedRotation(
                     turns: _expanded ? 0.5 : 0,
                     duration: const Duration(milliseconds: 200),
-                    child: Icon(Icons.expand_more, size: 22, color: p.label),
+                    child: Icon(PhosphorIconsRegular.caretDown, size: 22, color: p.label),
                   ),
                 ),
                 _heatImpact(c, p, report),
@@ -171,7 +172,7 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
       TextButton.icon(
         key: const Key('weather-about'),
         onPressed: () => setState(() => _aboutOpen = !_aboutOpen),
-        icon: Icon(Icons.info_outline, size: 16, color: p.label),
+        icon: Icon(PhosphorIconsRegular.info, size: 16, color: p.label),
         label: Text(
           'About this data',
           style: TextStyle(

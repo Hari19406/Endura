@@ -43,6 +43,12 @@ class CloudSyncService {
           await _client.from('runs').upsert(body);
           break;
         } on PostgrestException catch (e) {
+          // An imported watch run the cloud already holds (imported on
+          // another device / before a reinstall): nothing left to upload.
+          if (e.code == '23505' && body.containsKey('external_id')) {
+            debugPrint('CloudSync: imported run already in cloud - skipping');
+            break;
+          }
           final reduced = withoutMissingOptionalColumn(body, e);
           if (reduced == null || attempt >= 3) rethrow;
           debugPrint('CloudSync: optional runs column missing - retrying');
@@ -84,6 +90,9 @@ class CloudSyncService {
     if (run.title != null) 'title': run.title,
     if (run.weather != null) 'weather': run.weather!.toJson(),
     if (run.shoeId != null) 'shoe_id': run.shoeId,
+    if (run.source != null) 'source': run.source,
+    if (run.sourceApp != null) 'source_app': run.sourceApp,
+    if (run.externalId != null) 'external_id': run.externalId,
     'plan_name': ?planName,
     'plan_progress': ?planProgress,
     if (splits.isNotEmpty) 'splits': splits,
@@ -108,6 +117,15 @@ class CloudSyncService {
       (e.code == 'PGRST204' || e.code == '42703') &&
       e.message.toLowerCase().contains('shoe_id');
 
+  /// True when [e] is PostgREST saying one of the import-provenance columns
+  /// (`source`, `source_app`, `external_id`) doesn't exist yet.
+  @visibleForTesting
+  static bool isMissingSourceColumn(PostgrestException e) =>
+      (e.code == 'PGRST204' || e.code == '42703') &&
+      _sourceColumns.any(e.message.toLowerCase().contains);
+
+  static const _sourceColumns = ['source', 'source_app', 'external_id'];
+
   /// [payload] minus the optional column [e] says is missing, or null when [e]
   /// isn't a missing-optional-column error for something in [payload].
   @visibleForTesting
@@ -123,6 +141,9 @@ class CloudSyncService {
     }
     if (payload.containsKey('shoe_id') && isMissingShoeColumn(e)) {
       return Map.of(payload)..remove('shoe_id');
+    }
+    if (_sourceColumns.any(payload.containsKey) && isMissingSourceColumn(e)) {
+      return Map.of(payload)..removeWhere((k, _) => _sourceColumns.contains(k));
     }
     return null;
   }
@@ -473,6 +494,9 @@ class CloudSyncService {
             title: row['title'] as String?,
             weather: RunWeather.tryParse(row['weather']),
             shoeId: row['shoe_id'] as String?,
+            source: row['source'] as String?,
+            sourceApp: row['source_app'] as String?,
+            externalId: row['external_id'] as String?,
           );
 
           await DatabaseService.instance.insertRun(run);
@@ -531,6 +555,9 @@ class CloudSyncService {
               title: row['title'] as String?,
               weather: RunWeather.tryParse(row['weather']),
               shoeId: row['shoe_id'] as String?,
+              source: row['source'] as String?,
+              sourceApp: row['source_app'] as String?,
+              externalId: row['external_id'] as String?,
             ),
           );
           restored++;

@@ -11,6 +11,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/models/feed_run.dart';
 import 'package:run_app/screens/feed_screen.dart';
 import 'package:run_app/theme/app_colors.dart';
@@ -47,19 +48,19 @@ void main() {
         _host(_run(), toggler: (_, {required currentlyReacted}) => gate.future),
       );
 
-      expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.heart), findsOneWidget);
       expect(find.text('Be the first to react'), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.favorite_border));
+      await tester.tap(find.byIcon(PhosphorIconsRegular.heart));
       await tester.pump(); // optimistic frame; the toggle call is still open
 
-      expect(find.byIcon(Icons.favorite), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.heart), findsOneWidget);
       expect(find.text('You reacted'), findsOneWidget);
 
       gate.complete(true); // persist succeeds
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(Icons.favorite), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.heart), findsOneWidget);
       expect(find.text('You reacted'), findsOneWidget);
     },
   );
@@ -72,14 +73,14 @@ void main() {
       _host(_run(), toggler: (_, {required currentlyReacted}) => gate.future),
     );
 
-    await tester.tap(find.byIcon(Icons.favorite_border));
+    await tester.tap(find.byIcon(PhosphorIconsRegular.heart));
     await tester.pump();
-    expect(find.byIcon(Icons.favorite), findsOneWidget); // still optimistic
+    expect(find.byIcon(PhosphorIconsFill.heart), findsOneWidget); // still optimistic
 
     gate.complete(null); // persist failed
     await tester.pumpAndSettle();
 
-    expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsRegular.heart), findsOneWidget);
     expect(find.text('Be the first to react'), findsOneWidget);
     expect(
       find.textContaining("Couldn't update your reaction"),
@@ -100,7 +101,7 @@ void main() {
 
     expect(find.text('You + 3 reacted'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.favorite));
+    await tester.tap(find.byIcon(PhosphorIconsFill.heart));
     await tester.pump();
     expect(find.text('3 reacted'), findsOneWidget); // optimistic un-react
 
@@ -123,10 +124,10 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byIcon(Icons.favorite_border));
+      await tester.tap(find.byIcon(PhosphorIconsRegular.heart));
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.heart), findsOneWidget);
       expect(
         find.textContaining("Couldn't update your reaction"),
         findsOneWidget,

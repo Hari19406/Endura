@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/database_service.dart';
 import '../services/cloud_sync_service.dart';
@@ -16,6 +17,7 @@ import '../main.dart';
 import '../services/ble_heart_rate_service.dart';
 import '../services/ble_cadence_service.dart';
 import '../services/health_bridge_service.dart';
+import '../services/health_import_service.dart';
 import '../services/athlete_physiology.dart';
 import 'device_pairing_screen.dart';
 import 'paywall_screen.dart';
@@ -27,6 +29,82 @@ import 'package:url_launcher/url_launcher.dart';
 class _MaxHrEdit {
   final int? bpm;
   const _MaxHrEdit(this.bpm);
+}
+
+/// The max-HR editor. Owns its text controller so it is disposed only after
+/// the dialog's exit animation has finished — disposing it as soon as
+/// `showDialog` returns crashed the closing dialog (`_dependents.isEmpty`).
+class _MaxHrDialog extends StatefulWidget {
+  final int? current;
+  const _MaxHrDialog({required this.current});
+
+  @override
+  State<_MaxHrDialog> createState() => _MaxHrDialogState();
+}
+
+class _MaxHrDialogState extends State<_MaxHrDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.current?.toString() ?? '',
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final v = int.tryParse(_controller.text.trim());
+    if (!AthletePhysiology.isPlausibleMaxHr(v)) {
+      setState(
+        () => _error =
+            'Enter ${AthletePhysiology.minMaxHr}–'
+            '${AthletePhysiology.maxMaxHr} bpm',
+      );
+      return;
+    }
+    Navigator.pop(context, _MaxHrEdit(v));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return AlertDialog(
+      backgroundColor: c.surface,
+      title: const Text('Max heart rate'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Used for heart-rate zones. Leave it unset to estimate it '
+            'from your age or your highest recorded heart rate.',
+            style: TextStyle(fontSize: 13, color: c.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: InputDecoration(suffixText: 'bpm', errorText: _error),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        if (widget.current != null)
+          TextButton(
+            onPressed: () => Navigator.pop(context, const _MaxHrEdit(null)),
+            child: const Text('Use automatic'),
+          ),
+        TextButton(onPressed: _save, child: const Text('Save')),
+      ],
+    );
+  }
 }
 
 class SettingsScreen extends StatefulWidget {
@@ -45,6 +123,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _hrDeviceId;
   String? _cadenceDeviceId;
   bool _healthConnected = false;
+  bool _watchImportOn = false;
   MaxHrResolution _maxHr = MaxHrResolution.fallback;
 
   @override
@@ -58,6 +137,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final hrId = await BleHeartRateService.instance.lastDeviceId();
     final cadenceId = await BleCadenceService.instance.lastDeviceId();
     final healthGranted = await HealthBridgeService.instance.hasPermissions();
+    final watchImportOn = await HealthImportService.instance.isEnabled();
     final maxHr = await AthletePhysiology.instance.resolveMaxHr();
     if (!mounted) return;
     setState(() {
@@ -65,6 +145,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _hrDeviceId = hrId;
       _cadenceDeviceId = cadenceId;
       _healthConnected = healthGranted;
+      _watchImportOn = watchImportOn;
     });
   }
 
@@ -73,68 +154,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final physiology = AthletePhysiology.instance;
     final current = await physiology.loadUserMaxHr();
     if (!mounted) return;
-    final controller = TextEditingController(text: current?.toString() ?? '');
     final result = await showDialog<_MaxHrEdit>(
       context: context,
-      builder: (dctx) {
-        final c = dctx.colors;
-        String? error;
-        return StatefulBuilder(
-          builder: (dctx, setDialogState) => AlertDialog(
-            backgroundColor: c.surface,
-            title: const Text('Max heart rate'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Used for heart-rate zones. Leave it unset to estimate it '
-                  'from your age or your highest recorded heart rate.',
-                  style: TextStyle(fontSize: 13, color: c.textSecondary),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: controller,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: InputDecoration(
-                    suffixText: 'bpm',
-                    errorText: error,
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dctx),
-                child: const Text('Cancel'),
-              ),
-              if (current != null)
-                TextButton(
-                  onPressed: () => Navigator.pop(dctx, const _MaxHrEdit(null)),
-                  child: const Text('Use automatic'),
-                ),
-              TextButton(
-                onPressed: () {
-                  final v = int.tryParse(controller.text.trim());
-                  if (!AthletePhysiology.isPlausibleMaxHr(v)) {
-                    setDialogState(
-                      () => error =
-                          'Enter ${AthletePhysiology.minMaxHr}–'
-                          '${AthletePhysiology.maxMaxHr} bpm',
-                    );
-                    return;
-                  }
-                  Navigator.pop(dctx, _MaxHrEdit(v));
-                },
-                child: const Text('Save'),
-              ),
-            ],
-          ),
-        );
-      },
+      builder: (_) => _MaxHrDialog(current: current),
     );
-    controller.dispose();
     if (result == null) return;
     await physiology.setUserMaxHr(result.bpm);
     final resolved = await physiology.resolveMaxHr();
@@ -404,7 +427,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: c.textPrimary),
+          icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () {
             HapticFeedback.lightImpact();
             Navigator.pop(context);
@@ -474,7 +497,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Column(
                         children: [
                           _deviceRow(
-                            icon: Icons.favorite_border,
+                            icon: PhosphorIconsRegular.heart,
                             title: 'Heart rate monitor',
                             subtitle: _hrDeviceId != null
                                 ? 'Paired'
@@ -494,7 +517,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           Divider(height: 24, color: context.colors.divider),
                           _deviceRow(
-                            icon: Icons.directions_run,
+                            icon: PhosphorIconsRegular.personSimpleRun,
                             title: 'Running cadence sensor',
                             subtitle: _cadenceDeviceId != null
                                 ? 'Paired'
@@ -514,22 +537,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           Divider(height: 24, color: context.colors.divider),
                           _deviceRow(
-                            icon: Icons.health_and_safety_outlined,
+                            icon: PhosphorIconsRegular.shieldPlus,
                             title: 'Health Connect / Apple Health',
-                            subtitle: _healthConnected
-                                ? 'Connected'
-                                : 'Not connected',
+                            subtitle: _watchImportOn
+                                ? 'Importing runs from your watch'
+                                : _healthConnected
+                                ? 'Connected · tap to import watch runs'
+                                : 'Not connected · import watch runs',
                             onTap: () async {
                               HapticFeedback.lightImpact();
-                              final granted = await HealthBridgeService.instance
-                                  .requestPermissions();
+                              // Requests heart rate + steps (live backfill)
+                              // and workouts + routes (watch-run import).
+                              final granted = await HealthImportService
+                                  .instance
+                                  .enable();
                               if (!mounted) return;
-                              setState(() => _healthConnected = granted);
+                              setState(() {
+                                _watchImportOn = granted;
+                                if (granted) _healthConnected = true;
+                              });
                             },
                           ),
                           Divider(height: 24, color: context.colors.divider),
                           _deviceRow(
-                            icon: Icons.favorite_border,
+                            icon: PhosphorIconsRegular.heart,
                             title: 'Max heart rate',
                             subtitle:
                                 '${_maxHr.bpm} bpm · ${_maxHr.sourceLabel}',
@@ -616,7 +647,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Row(
             children: [
               Icon(
-                isPro ? Icons.verified : Icons.workspace_premium,
+                isPro ? PhosphorIconsFill.sealCheck : PhosphorIconsRegular.crown,
                 size: 24,
                 color: gold,
               ),
@@ -643,7 +674,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
-              if (!isPro) Icon(Icons.chevron_right, size: 20, color: gold),
+              if (!isPro) Icon(PhosphorIconsRegular.caretRight, size: 20, color: gold),
             ],
           ),
         ),
@@ -656,7 +687,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 12),
         _buildCard(
           child: _deviceRow(
-            icon: Icons.credit_card,
+            icon: PhosphorIconsRegular.creditCard,
             title: 'Manage Subscription',
             subtitle: 'Opens Google Play subscriptions',
             onTap: () {
@@ -789,7 +820,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
-          Icon(Icons.chevron_right, size: 20, color: c.textFaint),
+          Icon(PhosphorIconsRegular.caretRight, size: 20, color: c.textFaint),
         ],
       ),
     );
@@ -864,7 +895,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
-            Icon(Icons.logout, color: c.textTertiary, size: 20),
+            Icon(PhosphorIconsRegular.signOut, color: c.textTertiary, size: 20),
           ],
         ),
       ),
@@ -904,7 +935,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
-            Icon(Icons.chevron_right, color: c.textTertiary, size: 20),
+            Icon(PhosphorIconsRegular.caretRight, color: c.textTertiary, size: 20),
           ],
         ),
       ),

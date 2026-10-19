@@ -6,6 +6,7 @@
 // pumped and tested without the rest of YouScreen's Supabase/DB wiring.
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../services/best_efforts_service.dart';
 import '../theme/app_colors.dart';
@@ -71,7 +72,7 @@ class BestEffortsPreviewCard extends StatelessWidget {
                         color: c.accent,
                       ),
                     ),
-                    Icon(Icons.chevron_right, size: 16, color: c.accent),
+                    Icon(PhosphorIconsRegular.caretRight, size: 16, color: c.accent),
                   ],
                 ),
               ),

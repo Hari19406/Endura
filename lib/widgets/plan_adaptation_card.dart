@@ -8,9 +8,11 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../services/plan_adaptation_service.dart' show MissedWindow;
 import '../theme/app_colors.dart';
+import 'glass_card.dart';
 
 class PlanAdaptationCard extends StatelessWidget {
   /// Max's plain-language explanation of the change ([PlanRecalibration.
@@ -49,10 +51,10 @@ class PlanAdaptationCard extends StatelessWidget {
     final c = context.colors;
     return Container(
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: c.surface,
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.chartAccent.withValues(alpha: 0.45)),
+        borderColor: c.chartAccent.withValues(alpha: 0.45),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
@@ -69,7 +71,7 @@ class PlanAdaptationCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(9),
                   ),
                   child: Icon(
-                    Icons.auto_fix_high_rounded,
+                    PhosphorIconsRegular.magicWand,
                     size: 16,
                     color: c.chartAccent,
                   ),
@@ -107,7 +109,9 @@ class PlanAdaptationCard extends StatelessWidget {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: c.accent,
                         foregroundColor: c.onAccent,
-                        disabledBackgroundColor: c.accent.withValues(alpha: 0.5),
+                        disabledBackgroundColor: c.accent.withValues(
+                          alpha: 0.5,
+                        ),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),

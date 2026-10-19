@@ -6,6 +6,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../theme/app_colors.dart';
 import '../utils/run_title.dart';
@@ -85,7 +86,7 @@ class _RunTitleFieldState extends State<RunTitleField> {
                 tooltip: 'Edit title',
                 padding: EdgeInsets.zero,
                 icon: Icon(
-                  Icons.edit_outlined,
+                  PhosphorIconsRegular.pencilSimple,
                   size: 18,
                   color: c.textTertiary,
                 ),

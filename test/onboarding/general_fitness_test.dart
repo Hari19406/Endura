@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/engines/config/archetype_envelope.dart';
 import 'package:run_app/engines/config/archetype_table.dart'
     show ExperienceLevel;
@@ -103,7 +104,7 @@ void main() {
 
       // Exactly one check: the General-fitness row ("Upcoming race" and the
       // first-timer rows stay unselected).
-      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.check), findsOneWidget);
     });
   });
 

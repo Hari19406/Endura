@@ -109,6 +109,16 @@ class AppColors extends ThemeExtension<AppColors> {
   /// empty slot); neutral gray on light, where near-white vanished on cards.
   final Color workoutRest;
 
+  /// Liquid-glass surfaces (floating nav, tab pill, sheets) — see
+  /// GlassSurface. [glassFill] is the translucent tint laid over the blur,
+  /// [glassBorder] the hairline rim, [glassHighlight] the brighter top edge,
+  /// [glassShadow] a soft lift (transparent on dark, where glass reads from
+  /// the glow alone).
+  final Color glassFill;
+  final Color glassBorder;
+  final Color glassHighlight;
+  final Color glassShadow;
+
   const AppColors({
     required this.background,
     required this.surface,
@@ -140,6 +150,10 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.workoutInterval,
     required this.workoutLong,
     required this.workoutRest,
+    required this.glassFill,
+    required this.glassBorder,
+    required this.glassHighlight,
+    required this.glassShadow,
   });
 
   static const AppColors light = AppColors(
@@ -177,6 +191,10 @@ class AppColors extends ThemeExtension<AppColors> {
     workoutInterval: Color(0xFFD6006A), // Deep Magenta
     workoutLong: Color(0xFF0072C6), // Strong Blue
     workoutRest: Color(0xFF8E8E93), // gray dot, visible on white
+    glassFill: Color(0xB8FFFFFF),
+    glassBorder: Color(0xD9FFFFFF),
+    glassHighlight: Color(0xFFFFFFFF),
+    glassShadow: Color(0x1F3C145A),
   );
 
   static const AppColors dark = AppColors(
@@ -214,6 +232,10 @@ class AppColors extends ThemeExtension<AppColors> {
     workoutInterval: Color(0xFFFF007F), // Hot Magenta
     workoutLong: Color(0xFF00B0FF), // Electric Sky Blue
     workoutRest: Color(0xFFF4F4F6),
+    glassFill: Color(0x1FFFFFFF),
+    glassBorder: Color(0x26FFFFFF),
+    glassHighlight: Color(0x40FFFFFF),
+    glassShadow: Color(0x00000000),
   );
 
   @override
@@ -248,6 +270,10 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? workoutInterval,
     Color? workoutLong,
     Color? workoutRest,
+    Color? glassFill,
+    Color? glassBorder,
+    Color? glassHighlight,
+    Color? glassShadow,
   }) {
     return AppColors(
       background: background ?? this.background,
@@ -280,6 +306,10 @@ class AppColors extends ThemeExtension<AppColors> {
       workoutInterval: workoutInterval ?? this.workoutInterval,
       workoutLong: workoutLong ?? this.workoutLong,
       workoutRest: workoutRest ?? this.workoutRest,
+      glassFill: glassFill ?? this.glassFill,
+      glassBorder: glassBorder ?? this.glassBorder,
+      glassHighlight: glassHighlight ?? this.glassHighlight,
+      glassShadow: glassShadow ?? this.glassShadow,
     );
   }
 
@@ -321,6 +351,10 @@ class AppColors extends ThemeExtension<AppColors> {
       workoutInterval: Color.lerp(workoutInterval, other.workoutInterval, t)!,
       workoutLong: Color.lerp(workoutLong, other.workoutLong, t)!,
       workoutRest: Color.lerp(workoutRest, other.workoutRest, t)!,
+      glassFill: Color.lerp(glassFill, other.glassFill, t)!,
+      glassBorder: Color.lerp(glassBorder, other.glassBorder, t)!,
+      glassHighlight: Color.lerp(glassHighlight, other.glassHighlight, t)!,
+      glassShadow: Color.lerp(glassShadow, other.glassShadow, t)!,
     );
   }
 }

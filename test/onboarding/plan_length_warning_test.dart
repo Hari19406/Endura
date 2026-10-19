@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/engines/core/vdot_calculator.dart';
 import 'package:run_app/onboarding/onboarding_pages.dart';
 import 'package:run_app/onboarding/open_goals.dart';
@@ -176,7 +177,7 @@ void main() {
       expect(find.text('Short walk/run plan'), findsNothing);
 
       await pump(tester, introPage(null));
-      expect(find.byIcon(Icons.warning_amber_rounded), findsNothing);
+      expect(find.byIcon(PhosphorIconsRegular.warning), findsNothing);
     });
 
     testWidgets('racer: a short runway and an extra warning both render', (

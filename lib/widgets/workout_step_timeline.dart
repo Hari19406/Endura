@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../engines/config/workout_template_library.dart';
 import '../engines/plan/walk_run_program.dart';
@@ -307,14 +308,14 @@ class _StepRow extends StatelessWidget {
                             ? band.value
                             : '${band.zone} · ${band.value}',
                         icon: band.effortOnly
-                            ? Icons.favorite_border_rounded
-                            : Icons.speed_rounded,
+                            ? PhosphorIconsRegular.heart
+                            : PhosphorIconsRegular.gauge,
                         color: accent,
                       ),
                       if (_recovery() != null)
                         _Badge(
                           text: _recovery()!,
-                          icon: Icons.pause_circle_outline_rounded,
+                          icon: PhosphorIconsRegular.pauseCircle,
                           color: c.textTertiary,
                         ),
                     ],

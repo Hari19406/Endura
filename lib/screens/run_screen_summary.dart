@@ -12,6 +12,7 @@ import '../services/coach_message_builder.dart' as message;
 import '../services/cloud_sync_service.dart';
 import '../engines/config/workout_template_library.dart';
 import '../engines/config/archetype_table.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../engines/memory/engine_memory_service.dart';
 import '../engines/plan/plan_store.dart';
@@ -36,7 +37,10 @@ import '../utils/map_tile_support.dart';
 import '../utils/plan_goal_copy.dart';
 import '../engines/plan/walk_run_program.dart' show isIntroGoal;
 import '../widgets/map_attribution.dart';
+import '../widgets/route_endpoint_markers.dart';
+import 'route_map_fullscreen_screen.dart';
 import '../widgets/stats/stats_card.dart' show StatsPalette;
+import '../widgets/glass_card.dart';
 
 class RunSummaryScreen extends StatefulWidget {
   final double distanceKm;
@@ -430,7 +434,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
       ),
       child: Row(
         children: [
-          Icon(Icons.event_available_rounded, size: 16, color: c.success),
+          Icon(PhosphorIconsRegular.calendarCheck, size: 16, color: c.success),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -521,7 +525,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                                       onPressed: _shareRun,
                                       tooltip: 'Share run',
                                       icon: Icon(
-                                        Icons.share,
+                                        PhosphorIconsRegular.export,
                                         size: 22,
                                         color: context.colors.textPrimary,
                                       ),
@@ -813,7 +817,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                     borderRadius: BorderRadius.circular(7),
                   ),
                   child: Icon(
-                    Icons.trending_up,
+                    PhosphorIconsRegular.trendUp,
                     color: context.colors.success,
                     size: 15,
                   ),
@@ -1246,10 +1250,9 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
       duration: const Duration(milliseconds: 400),
       child: Container(
         width: double.infinity,
-        decoration: BoxDecoration(
-          color: context.colors.surface,
+        decoration: glassCardDecoration(
+          context.colors,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: context.colors.border, width: 0.5),
         ),
         child: IntrinsicHeight(
           child: Row(
@@ -1334,7 +1337,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                     borderRadius: BorderRadius.circular(7),
                   ),
                   child: Icon(
-                    Icons.calendar_today_outlined,
+                    PhosphorIconsRegular.calendar,
                     color: context.colors.paceAccent,
                     size: 14,
                   ),
@@ -1623,7 +1626,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
         color: context.colors.divider,
         child: Center(
           child: Icon(
-            Icons.map_outlined,
+            PhosphorIconsRegular.mapTrifold,
             size: 48,
             color: context.colors.textFaint,
           ),
@@ -1642,72 +1645,63 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
         lngs.reduce((a, b) => a > b ? a : b),
       ),
     );
-    return SizedBox(
-      height: 240,
-      child: FlutterMap(
-        options: MapOptions(
-          initialCameraFit: CameraFit.bounds(
-            bounds: bounds,
-            padding: const EdgeInsets.all(40),
-          ),
-          interactionOptions: const InteractionOptions(
-            flags: InteractiveFlag.none,
-          ),
+    // Static inline map (the page scrolls); tap → full-screen, zoomable map.
+    return GestureDetector(
+      key: const Key('summary-route-map-tap'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => RouteMapFullscreenScreen.open(context, widget.routePoints),
+      child: SizedBox(
+        height: 240,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            IgnorePointer(child: _staticMap(bounds)),
+            const Positioned(top: 10, right: 10, child: MapExpandHint()),
+          ],
         ),
-        children: [
-          TileLayer(
-            // Dark / light streets to match the app theme.
-            urlTemplate: mapTilerStreetsUrl(
-              isDark: Theme.of(context).brightness == Brightness.dark,
-            ),
-            userAgentPackageName: mapUserAgentPackageName,
-            maxZoom: 19,
-            subdomains: const ['a', 'b', 'c'],
-            tileProvider: _tileProvider,
-            errorTileCallback: (tile, error, stack) =>
-                _tileErrors.report(error, stack),
-          ),
-          PolylineLayer(
-            polylines: [
-              // Theme route colour (a black line vanishes on the dark map).
-              Polyline(
-                points: widget.routePoints,
-                strokeWidth: 4,
-                color: StatsPalette.of(context).chart,
-                borderStrokeWidth: 2,
-                borderColor: context.colors.surface,
-              ),
-            ],
-          ),
-          MarkerLayer(
-            markers: [
-              Marker(
-                point: widget.routePoints.first,
-                width: 14,
-                height: 14,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: context.colors.success,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-              Marker(
-                point: widget.routePoints.last,
-                width: 14,
-                height: 14,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: context.colors.danger,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const MapAttribution(),
-        ],
       ),
+    );
+  }
+
+  Widget _staticMap(LatLngBounds bounds) {
+    return FlutterMap(
+      options: MapOptions(
+        initialCameraFit: CameraFit.bounds(
+          bounds: bounds,
+          padding: const EdgeInsets.all(40),
+        ),
+        interactionOptions: const InteractionOptions(
+          flags: InteractiveFlag.none,
+        ),
+      ),
+      children: [
+        TileLayer(
+          // Dark / light streets to match the app theme.
+          urlTemplate: mapTilerStreetsUrl(
+            isDark: Theme.of(context).brightness == Brightness.dark,
+          ),
+          userAgentPackageName: mapUserAgentPackageName,
+          maxZoom: 19,
+          subdomains: const ['a', 'b', 'c'],
+          tileProvider: _tileProvider,
+          errorTileCallback: (tile, error, stack) =>
+              _tileErrors.report(error, stack),
+        ),
+        PolylineLayer(
+          polylines: [
+            // Theme route colour (a black line vanishes on the dark map).
+            Polyline(
+              points: widget.routePoints,
+              strokeWidth: 4,
+              color: StatsPalette.of(context).chart,
+              borderStrokeWidth: 2,
+              borderColor: context.colors.surface,
+            ),
+          ],
+        ),
+        MarkerLayer(markers: routeEndpointMarkers(widget.routePoints)),
+        const MapAttribution(),
+      ],
     );
   }
 
@@ -1777,12 +1771,12 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
       dayColorForIntent(context, intent);
 
   IconData _intentIcon(WorkoutIntent? intent) => switch (intent) {
-    WorkoutIntent.threshold => Icons.bolt,
-    WorkoutIntent.vo2max => Icons.repeat_rounded,
-    WorkoutIntent.speed => Icons.flash_on,
-    WorkoutIntent.endurance => Icons.landscape_outlined,
-    WorkoutIntent.raceSpecific => Icons.flag_outlined,
-    _ => Icons.directions_run,
+    WorkoutIntent.threshold => PhosphorIconsRegular.lightning,
+    WorkoutIntent.vo2max => PhosphorIconsRegular.repeat,
+    WorkoutIntent.speed => PhosphorIconsRegular.lightning,
+    WorkoutIntent.endurance => PhosphorIconsRegular.mountains,
+    WorkoutIntent.raceSpecific => PhosphorIconsRegular.flag,
+    _ => PhosphorIconsRegular.personSimpleRun,
   };
 
   String _weekdayName(int dayIndex) {
@@ -1819,10 +1813,9 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: context.colors.surface,
+      decoration: glassCardDecoration(
+        context.colors,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.colors.border, width: 0.5),
       ),
       child: child,
     );

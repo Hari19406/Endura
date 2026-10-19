@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/athlete_profile.dart';
 import '../services/profile_service.dart';
@@ -276,7 +277,7 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
             backgroundColor: c.surfaceAlt,
             backgroundImage: image,
             child: image == null
-                ? Icon(Icons.person, size: 40, color: c.textTertiary)
+                ? Icon(PhosphorIconsRegular.user, size: 40, color: c.textTertiary)
                 : null,
           ),
           Container(
@@ -295,7 +296,7 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
                       valueColor: AlwaysStoppedAnimation<Color>(c.onAccent),
                     ),
                   )
-                : Icon(Icons.camera_alt, size: 14, color: c.onAccent),
+                : Icon(PhosphorIconsRegular.camera, size: 14, color: c.onAccent),
           ),
         ],
       ),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../services/ble_heart_rate_service.dart';
 import '../services/ble_cadence_service.dart';
 import '../services/ble_connection_state.dart';
@@ -125,7 +126,7 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: c.textPrimary),
+          icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -155,7 +156,7 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
                         color: c.onAccent,
                       ),
                     )
-                  : const Icon(Icons.refresh),
+                  : const Icon(PhosphorIconsRegular.arrowClockwise),
               label: Text(_scanning ? 'Scanning…' : 'Scan again'),
             ),
     );
@@ -167,7 +168,7 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.bluetooth_disabled, size: 48, color: c.textFaint),
+          Icon(PhosphorIconsRegular.bluetoothSlash, size: 48, color: c.textFaint),
           const SizedBox(height: 16),
           Text(
             'Bluetooth permission needed',
@@ -204,7 +205,7 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
       ),
       child: Row(
         children: [
-          Icon(Icons.check_circle, color: c.success, size: 20),
+          Icon(PhosphorIconsFill.checkCircle, color: c.success, size: 20),
           const SizedBox(width: 12),
           Expanded(
             child: Text(

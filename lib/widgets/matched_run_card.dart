@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../utils/matched_run_comparison.dart';
 import '../utils/unit_utils.dart';
+import 'glass_card.dart';
 
 /// "You ran this route before" card for Activity Detail. Renders nothing when
 /// there is no match. Compares today's run with the previous and best matched
@@ -34,10 +35,9 @@ class MatchedRunCard extends StatelessWidget {
     return Container(
       key: const Key('matched-run-card'),
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: c.surface,
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
       ),
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -130,11 +130,7 @@ class MatchedRunCard extends StatelessWidget {
         ' than $label';
   }
 
-  Widget _section(
-    AppColors c,
-    String title,
-    MatchedRunComparison cmp,
-  ) {
+  Widget _section(AppColors c, String title, MatchedRunComparison cmp) {
     final rows = <Widget>[
       _row(
         c,

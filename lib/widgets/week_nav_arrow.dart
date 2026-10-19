@@ -5,6 +5,7 @@
 // itself is 20px, so the arrows stay easy to hit next to the date label.
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../theme/app_colors.dart';
 
@@ -24,7 +25,7 @@ class WeekNavArrow extends StatelessWidget {
     final c = context.colors;
     return IconButton(
       icon: Icon(
-        forward ? Icons.chevron_right : Icons.chevron_left,
+        forward ? PhosphorIconsRegular.caretRight : PhosphorIconsRegular.caretLeft,
         size: 20,
         color: onPressed == null ? c.textFaint : c.textTertiary,
       ),

@@ -13,6 +13,7 @@
 import 'dart:math' as math;
 
 import '../services/athlete_physiology.dart';
+import 'run_source.dart';
 import '../services/best_efforts_service.dart';
 import '../utils/database_service.dart' show RunRecord, decodePolylineToPoints;
 import '../utils/gap_calculator.dart';
@@ -774,7 +775,10 @@ class ActivityDetail {
       workoutType: record.workoutType,
       runnerName: runnerName,
       timestamp: record.date.toLocal(),
-      source: 'Endura Tracker',
+      source: RunSource.label(
+        source: record.source,
+        sourceApp: record.sourceApp,
+      ),
       location: location ?? '',
       title:
           RunTitle.normalize(record.title) ??

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../engines/memory/engine_memory.dart';
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
+import '../widgets/glass_card.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PLAN COMPLETE SCREEN
@@ -54,10 +56,9 @@ class PlanCompleteCard extends StatelessWidget {
 
     final c = context.colors;
     return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
@@ -120,7 +121,7 @@ class PlanCompleteCard extends StatelessWidget {
                   context,
                   label: 'Runs',
                   value: '$totalRuns',
-                  icon: Icons.directions_run_rounded,
+                  icon: PhosphorIconsRegular.personSimpleRun,
                 ),
                 const SizedBox(width: 10),
                 _statChip(
@@ -130,7 +131,7 @@ class PlanCompleteCard extends StatelessWidget {
                     totalKmCompleted,
                     useMiles,
                   ).toStringAsFixed(0),
-                  icon: Icons.straighten_rounded,
+                  icon: PhosphorIconsRegular.ruler,
                 ),
                 if (vdotGain > 0) ...[
                   const SizedBox(width: 10),
@@ -138,7 +139,7 @@ class PlanCompleteCard extends StatelessWidget {
                     context,
                     label: 'vDOT',
                     value: '$vdotBefore → $vdotAfter',
-                    icon: Icons.trending_up_rounded,
+                    icon: PhosphorIconsRegular.trendUp,
                     highlight: true,
                   ),
                 ],
@@ -211,25 +212,16 @@ class PlanCompleteCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
-          color: highlight
-              ? c.success.withValues(alpha: 0.12)
-              : c.divider,
+          color: highlight ? c.success.withValues(alpha: 0.12) : c.divider,
           borderRadius: BorderRadius.circular(10),
           border: highlight
-              ? Border.all(
-                  color: c.success.withValues(alpha: 0.25),
-                  width: 1,
-                )
+              ? Border.all(color: c.success.withValues(alpha: 0.25), width: 1)
               : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              icon,
-              size: 13,
-              color: highlight ? c.success : c.textTertiary,
-            ),
+            Icon(icon, size: 13, color: highlight ? c.success : c.textTertiary),
             const SizedBox(height: 4),
             Text(
               value,

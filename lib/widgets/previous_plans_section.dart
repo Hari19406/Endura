@@ -6,11 +6,14 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/plan_history_entry.dart';
 import '../services/plan_history_repository.dart';
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
+import 'glass_surface.dart';
+import 'glass_card.dart';
 
 class PreviousPlansSection extends StatefulWidget {
   final bool useMiles;
@@ -41,15 +44,12 @@ class _PreviousPlansSectionState extends State<PreviousPlansSection> {
   }
 
   void _openDetail(PlanHistoryEntry entry) {
-    showModalBottomSheet<void>(
+    showGlassBottomSheet<void>(
       context: context,
-      backgroundColor: context.colors.surface,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => _PlanHistoryDetailSheet(
-        entry: entry,
-        useMiles: widget.useMiles,
-      ),
+      builder: (_) =>
+          _PlanHistoryDetailSheet(entry: entry, useMiles: widget.useMiles),
     );
   }
 
@@ -60,7 +60,9 @@ class _PreviousPlansSectionState extends State<PreviousPlansSection> {
 
     final c = context.colors;
     final textTheme = Theme.of(context).textTheme;
-    final visible = _expanded ? entries : entries.take(_collapsedCount).toList();
+    final visible = _expanded
+        ? entries
+        : entries.take(_collapsedCount).toList();
     final canExpand = entries.length > _collapsedCount;
 
     return Column(
@@ -100,8 +102,8 @@ class _PreviousPlansSectionState extends State<PreviousPlansSection> {
                   padding: const EdgeInsets.all(4),
                   child: Icon(
                     _expanded
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
+                        ? PhosphorIconsRegular.caretUp
+                        : PhosphorIconsRegular.caretDown,
                     color: c.textTertiary,
                   ),
                 ),
@@ -157,10 +159,9 @@ class ArchivedPlanCard extends StatelessWidget {
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: c.surface,
+          decoration: glassCardDecoration(
+            c,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: c.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -178,17 +179,14 @@ class ArchivedPlanCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: c.textTertiary,
-                  ),
+                  Icon(PhosphorIconsRegular.caretRight, color: c.textTertiary),
                 ],
               ),
               const SizedBox(height: 6),
               Row(
                 children: [
                   Icon(
-                    Icons.military_tech_outlined,
+                    PhosphorIconsRegular.medal,
                     size: 14,
                     color: c.textTertiary,
                   ),

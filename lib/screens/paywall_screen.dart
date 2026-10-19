@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -289,7 +290,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
                     child: Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: IconButton(
-                        icon: Icon(Icons.close, color: c.textTertiary),
+                        icon: Icon(PhosphorIconsRegular.x, color: c.textTertiary),
                         onPressed: () {
                           HapticFeedback.lightImpact();
                           Navigator.pop(context, false);
@@ -743,7 +744,7 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
               errorBuilder: (_, _, _) => Container(
                 color: c.heroGradientStart,
                 child: Icon(
-                  Icons.directions_run_rounded,
+                  PhosphorIconsRegular.personSimpleRun,
                   color: c.onAccent,
                   size: 30,
                 ),
@@ -903,7 +904,7 @@ class _PlanCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.workspace_premium_rounded,
+                      PhosphorIconsRegular.crown,
                       color: c.goldAccent,
                       size: 12,
                     ),
@@ -926,8 +927,8 @@ class _PlanCard extends StatelessWidget {
               children: [
                 Icon(
                   isSelected
-                      ? Icons.check_circle_rounded
-                      : Icons.circle_outlined,
+                      ? PhosphorIconsFill.checkCircle
+                      : PhosphorIconsRegular.circle,
                   color: isSelected ? c.goldAccent : c.textTertiary,
                   size: 24,
                 ),
@@ -979,7 +980,7 @@ class _PlanCard extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Icon(Icons.lock_clock_rounded, color: c.goldAccent, size: 14),
+                  Icon(PhosphorIconsRegular.clockCountdown, color: c.goldAccent, size: 14),
                   const SizedBox(width: 6),
                   Text(
                     trialTag!,
@@ -997,7 +998,7 @@ class _PlanCard extends StatelessWidget {
               Row(
                 children: [
                   Icon(
-                    Icons.workspace_premium_rounded,
+                    PhosphorIconsRegular.crown,
                     color: c.goldAccent,
                     size: 14,
                   ),
@@ -1043,7 +1044,7 @@ class _OfferingUnavailableCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.cloud_off_rounded, color: c.textTertiary, size: 22),
+          Icon(PhosphorIconsRegular.cloudSlash, color: c.textTertiary, size: 22),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -1126,7 +1127,7 @@ class _FeatureTable extends StatelessWidget {
                   ),
                 ),
                 Icon(
-                  Icons.workspace_premium_rounded,
+                  PhosphorIconsRegular.crown,
                   color: c.goldAccent,
                   size: 14,
                 ),
@@ -1156,7 +1157,7 @@ class _FeatureTable extends StatelessWidget {
                     ),
                   ),
                   Icon(
-                    Icons.check_circle_rounded,
+                    PhosphorIconsFill.checkCircle,
                     color: c.goldAccent,
                     size: 20,
                   ),
@@ -1186,9 +1187,9 @@ class _TrainingPillar {
 }
 
 const _kTrainingPillars = [
-  _TrainingPillar(Icons.bolt_rounded, 'Adaptive', 'VDOT pace matching'),
-  _TrainingPillar(Icons.volume_up_rounded, 'Audio Cues', 'Live pace coaching'),
-  _TrainingPillar(Icons.lock_open_rounded, 'No Lock-in', 'Cancel anytime'),
+  _TrainingPillar(PhosphorIconsRegular.lightning, 'Adaptive', 'VDOT pace matching'),
+  _TrainingPillar(PhosphorIconsRegular.speakerHigh, 'Audio Cues', 'Live pace coaching'),
+  _TrainingPillar(PhosphorIconsRegular.lockOpen, 'No Lock-in', 'Cancel anytime'),
 ];
 
 class _TrainingProofRow extends StatelessWidget {
@@ -1301,7 +1302,7 @@ class _GuaranteeCard extends StatelessWidget {
               shape: BoxShape.circle,
             ),
             child: Icon(
-              Icons.verified_user_rounded,
+              PhosphorIconsRegular.shieldCheck,
               color: c.goldAccent,
               size: 22,
             ),
@@ -1337,9 +1338,9 @@ class _TrustChip {
 }
 
 const _kTrustChips = [
-  _TrustChip(Icons.tune_rounded, 'No generic templates'),
-  _TrustChip(Icons.autorenew_rounded, 'Adapts every week'),
-  _TrustChip(Icons.event_busy_rounded, 'Cancel anytime'),
+  _TrustChip(PhosphorIconsRegular.slidersHorizontal, 'No generic templates'),
+  _TrustChip(PhosphorIconsRegular.arrowsClockwise, 'Adapts every week'),
+  _TrustChip(PhosphorIconsRegular.calendarX, 'Cancel anytime'),
 ];
 
 class _TrustRow extends StatelessWidget {

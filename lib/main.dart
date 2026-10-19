@@ -3,6 +3,7 @@ import 'screens/main_screen.dart';
 import 'services/first_run_service.dart';
 import 'onboarding/onboarding_screen.dart';
 import 'utils/database_service.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'screens/auth_screen.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -125,7 +126,7 @@ class _StartupErrorApp extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.error_outline, size: 48, color: Colors.red),
+                const Icon(PhosphorIconsRegular.warningCircle, size: 48, color: Colors.red),
                 const SizedBox(height: 16),
                 Text(
                   displayMessage,
@@ -347,7 +348,7 @@ class _AppInitializerState extends State<AppInitializer> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, size: 48, color: context.colors.danger),
+              Icon(PhosphorIconsRegular.warningCircle, size: 48, color: context.colors.danger),
               const SizedBox(height: 16),
               Text(
                 'Failed to initialize app',

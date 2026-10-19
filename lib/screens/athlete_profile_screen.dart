@@ -6,6 +6,7 @@
 // Stats tab is a privacy placeholder because `runs` is RLS-private per user.
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../engines/pr_engine.dart';
@@ -19,11 +20,13 @@ import '../theme/app_colors.dart';
 import '../utils/database_service.dart';
 import '../utils/unit_utils.dart';
 import '../widgets/athlete_profile_header.dart';
+import '../widgets/glass_surface.dart';
 import '../widgets/shoe_edit_sheet.dart';
 import '../widgets/shoe_locker_view.dart';
 import 'athlete_list_screen.dart';
 import 'edit_athlete_profile_screen.dart';
 import '../widgets/ambient_scaffold.dart';
+import '../widgets/glass_card.dart';
 
 class AthleteProfileScreen extends StatefulWidget {
   /// Null → the signed-in user's own profile.
@@ -152,10 +155,9 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
   }
 
   Future<void> _addOrEditShoe([Shoe? existing]) async {
-    final changed = await showModalBottomSheet<bool>(
+    final changed = await showGlassBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: context.colors.background,
       builder: (_) => ShoeEditSheet(existing: existing),
     );
     if (changed == true) {
@@ -255,7 +257,7 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
     final s = _stats;
     if (s == null || s.totalActivities == 0) {
       return _Placeholder(
-        icon: Icons.timeline,
+        icon: PhosphorIconsRegular.chartLine,
         text: 'No runs yet. Your stats will appear here.',
       );
     }
@@ -317,11 +319,7 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(10),
-      ),
+      decoration: glassCardDecoration(c),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -368,7 +366,10 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
   Widget _publicStatsTab(BuildContext context) {
     final p = _profile!;
     if (!p.hasPublicStats) {
-      return _Placeholder(icon: Icons.timeline, text: 'No public stats yet.');
+      return _Placeholder(
+        icon: PhosphorIconsRegular.chartLine,
+        text: 'No public stats yet.',
+      );
     }
     return ValueListenableBuilder<bool>(
       valueListenable: UnitUtils.useMilesNotifier,
@@ -450,9 +451,8 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
     final c = context.colors;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 4),
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(color: c.border),
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(

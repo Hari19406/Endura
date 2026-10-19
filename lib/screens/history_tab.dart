@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../theme/app_colors.dart';
 import '../utils/database_service.dart';
 import '../utils/unit_utils.dart';
 import '../utils/workout_type_style.dart';
 import '../widgets/route_trace_painter.dart';
+import '../widgets/glass_card.dart';
+import '../widgets/watch_import_card.dart';
+import '../models/run_source.dart';
 
 /// The You screen's History tab.
 ///
@@ -129,12 +133,27 @@ class _HistoryTabState extends State<HistoryTab> {
       return RefreshIndicator(
         color: c.accent,
         onRefresh: widget.onRefresh,
-        child: _scrollableCenter(_buildEmptyState()),
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: WatchImportCard(
+                onImported: widget.onRefresh,
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+              ),
+            ),
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: _buildEmptyState()),
+            ),
+          ],
+        ),
       );
     }
 
     final sections = _sections(runs);
-    final bottomInset = 24 + MediaQuery.of(context).viewPadding.bottom;
+    // padding (not viewPadding) includes the floating nav's height.
+    final bottomInset = 24 + MediaQuery.paddingOf(context).bottom;
 
     return RefreshIndicator(
       color: c.accent,
@@ -142,6 +161,12 @@ class _HistoryTabState extends State<HistoryTab> {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          SliverToBoxAdapter(
+            child: WatchImportCard(
+              onImported: widget.onRefresh,
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+            ),
+          ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
             sliver: SliverToBoxAdapter(child: _buildSummaryCard(runs)),
@@ -177,16 +202,6 @@ class _HistoryTabState extends State<HistoryTab> {
     );
   }
 
-  Widget _scrollableCenter(Widget child) => LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: constraints.maxHeight),
-        child: Center(child: child),
-      ),
-    ),
-  );
-
   // ── Summary card ─────────────────────────────────────────────────────────
 
   Widget _buildSummaryCard(List<RunRecord> runs) {
@@ -204,9 +219,8 @@ class _HistoryTabState extends State<HistoryTab> {
     ].join('  ·  ');
 
     return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(color: c.border),
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(8),
       ),
       padding: const EdgeInsets.all(20),
@@ -507,14 +521,14 @@ class _HistoryTabState extends State<HistoryTab> {
       button: true,
       label: '$typeLabel run',
       child: Material(
-        color: c.surface,
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: () => widget.onOpenRun(record),
           child: Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: c.border),
+            decoration: glassCardDecoration(
+              c,
               borderRadius: BorderRadius.circular(8),
             ),
             padding: const EdgeInsets.all(16),
@@ -563,7 +577,7 @@ class _HistoryTabState extends State<HistoryTab> {
               )
             : Center(
                 child: Icon(
-                  Icons.directions_run,
+                  PhosphorIconsRegular.personSimpleRun,
                   size: 22,
                   color: typeColor.withOpacity(0.45),
                 ),
@@ -618,6 +632,21 @@ class _HistoryTabState extends State<HistoryTab> {
                 ),
               ),
             ),
+            // Imported from a watch: a quiet cue; the app name is on the
+            // activity screen's source chip.
+            if (RunSource.isImported(record.source)) ...[
+              const SizedBox(width: 6),
+              Semantics(
+                label:
+                    'Recorded with '
+                    '${RunSource.label(source: record.source, sourceApp: record.sourceApp)}',
+                child: Icon(
+                  PhosphorIconsRegular.watch,
+                  size: 13,
+                  color: c.textTertiary,
+                ),
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 10),
@@ -676,13 +705,16 @@ class _HistoryTabState extends State<HistoryTab> {
             children: [
               if (record.durationSeconds > 0)
                 _metaItem(
-                  Icons.schedule,
+                  PhosphorIconsRegular.clock,
                   _formatDuration(record.durationSeconds),
                 ),
               if (record.rpe != null)
-                _metaItem(Icons.speed, 'RPE ${record.rpe}/10'),
+                _metaItem(PhosphorIconsRegular.gauge, 'RPE ${record.rpe}/10'),
               if (record.elevationGain > 0)
-                _metaItem(Icons.terrain, '${record.elevationGain.round()} m'),
+                _metaItem(
+                  PhosphorIconsRegular.mountains,
+                  '${record.elevationGain.round()} m',
+                ),
             ],
           ),
         ],
@@ -732,7 +764,11 @@ class _HistoryTabState extends State<HistoryTab> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Center(
-              child: Icon(Icons.directions_run, size: 32, color: c.textFaint),
+              child: Icon(
+                PhosphorIconsRegular.personSimpleRun,
+                size: 32,
+                color: c.textFaint,
+              ),
             ),
           ),
           const SizedBox(height: 24),
@@ -765,7 +801,11 @@ class _HistoryTabState extends State<HistoryTab> {
       padding: const EdgeInsets.fromLTRB(40, 48, 40, 40),
       child: Column(
         children: [
-          Icon(Icons.filter_list_off, size: 28, color: c.textFaint),
+          Icon(
+            PhosphorIconsRegular.funnelSimpleX,
+            size: 28,
+            color: c.textFaint,
+          ),
           const SizedBox(height: 16),
           Text(
             'No $label yet',

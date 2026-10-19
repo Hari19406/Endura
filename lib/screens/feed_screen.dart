@@ -5,6 +5,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/activity_telemetry.dart';
@@ -23,6 +24,7 @@ import 'athlete_discovery_screen.dart';
 import 'athlete_list_screen.dart' show AthleteAvatar;
 import 'athlete_profile_screen.dart';
 import 'notifications_screen.dart';
+import '../widgets/glass_card.dart';
 
 class FeedScreen extends StatefulWidget {
   /// Test seam: replaces [SocialService.fetchFriendsFeed] so widget tests can
@@ -156,13 +158,17 @@ class _FeedScreenState extends State<FeedScreen>
         surfaceTintColor: Colors.transparent,
         actions: [
           IconButton(
-            icon: Icon(Icons.search, color: c.textSecondary, size: 22),
+            icon: Icon(
+              PhosphorIconsRegular.magnifyingGlass,
+              color: c.textSecondary,
+              size: 22,
+            ),
             tooltip: 'Find runners',
             onPressed: _openDiscovery,
           ),
           IconButton(
             icon: Icon(
-              Icons.notifications_outlined,
+              PhosphorIconsRegular.bell,
               color: c.textSecondary,
               size: 22,
             ),
@@ -197,7 +203,7 @@ class _FeedScreenState extends State<FeedScreen>
     if (_loading) return const _FeedSkeleton();
     if (_error != null && _runs.isEmpty) {
       return _FeedMessage(
-        icon: Icons.wifi_off_rounded,
+        icon: PhosphorIconsRegular.wifiSlash,
         title: "Couldn't load the feed",
         body: 'Check your connection and pull to refresh.',
       );
@@ -209,7 +215,12 @@ class _FeedScreenState extends State<FeedScreen>
     return ListView.builder(
       controller: _scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        8,
+        16,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
       // One trailing row: the load-more spinner, or the end-of-feed note.
       itemCount: _runs.length + 1,
       itemBuilder: (context, i) {
@@ -389,56 +400,58 @@ class _RunFeedCardState extends State<RunFeedCard> {
     return Semantics(
       container: true,
       label: _semanticSummary(),
-      child: Material(
-        color: c.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: c.border),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: _openActivity,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 8, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _header(),
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 6),
-                      Text(
-                        run.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
-                          letterSpacing: -0.2,
-                          height: 1.3,
+      child: DecoratedBox(
+        decoration: glassCardDecoration(c),
+        child: Material(
+          color: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _openActivity,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 8, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _header(),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 6),
+                        Text(
+                          run.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: c.textPrimary,
+                            letterSpacing: -0.2,
+                            height: 1.3,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      _stats(),
-                      if (run.planName != null) ...[
                         const SizedBox(height: 12),
-                        _planLine(),
+                        _stats(),
+                        if (run.planName != null) ...[
+                          const SizedBox(height: 12),
+                          _planLine(),
+                        ],
+                        if (points.length > 1) ...[
+                          const SizedBox(height: 12),
+                          _map(points),
+                        ],
+                        const SizedBox(height: 8),
+                        Divider(height: 1, thickness: 1, color: c.divider),
                       ],
-                      if (points.length > 1) ...[
-                        const SizedBox(height: 12),
-                        _map(points),
-                      ],
-                      const SizedBox(height: 8),
-                      Divider(height: 1, thickness: 1, color: c.divider),
-                    ],
+                    ),
                   ),
-                ),
-                _socialBar(),
-              ],
+                  _socialBar(),
+                ],
+              ),
             ),
           ),
         ),
@@ -520,7 +533,11 @@ class _RunFeedCardState extends State<RunFeedCard> {
                               ),
                               if (run.isSubscribed) ...[
                                 const SizedBox(width: 5),
-                                Icon(Icons.verified, size: 14, color: p.chart),
+                                Icon(
+                                  PhosphorIconsFill.sealCheck,
+                                  size: 14,
+                                  color: p.chart,
+                                ),
                               ],
                             ],
                           ),
@@ -543,7 +560,11 @@ class _RunFeedCardState extends State<RunFeedCard> {
         ),
         PopupMenuButton<String>(
           tooltip: 'More options',
-          icon: Icon(Icons.more_horiz, size: 20, color: c.textSecondary),
+          icon: Icon(
+            PhosphorIconsRegular.dotsThree,
+            size: 20,
+            color: c.textSecondary,
+          ),
           color: c.surfaceAlt,
           onSelected: (v) {
             if (v == 'profile') {
@@ -629,7 +650,7 @@ class _RunFeedCardState extends State<RunFeedCard> {
     return Row(
       key: const Key('feed-card-plan'),
       children: [
-        Icon(Icons.bolt, size: 16, color: p.chart),
+        Icon(PhosphorIconsRegular.lightning, size: 16, color: p.chart),
         const SizedBox(width: 6),
         Flexible(
           child: Text.rich(
@@ -698,7 +719,7 @@ class _RunFeedCardState extends State<RunFeedCard> {
           tooltip: _kudosed ? 'Remove reaction' : 'React',
           isSelected: _kudosed,
           icon: Icon(
-            _kudosed ? Icons.favorite : Icons.favorite_border,
+            _kudosed ? PhosphorIconsFill.heart : PhosphorIconsRegular.heart,
             size: 20,
             color: _kudosed ? p.chart : c.textSecondary,
           ),
@@ -734,7 +755,7 @@ class _RunFeedCardState extends State<RunFeedCard> {
                 children: [
                   const SizedBox(width: 8),
                   Icon(
-                    Icons.mode_comment_outlined,
+                    PhosphorIconsRegular.chatCircle,
                     size: 19,
                     color: c.textSecondary,
                   ),
@@ -759,7 +780,11 @@ class _RunFeedCardState extends State<RunFeedCard> {
         IconButton(
           key: const Key('feed-card-share'),
           tooltip: 'Share',
-          icon: Icon(Icons.ios_share, size: 20, color: c.textSecondary),
+          icon: Icon(
+            PhosphorIconsRegular.export,
+            size: 20,
+            color: c.textSecondary,
+          ),
           onPressed: _share,
         ),
       ],
@@ -961,11 +986,7 @@ class _FeedSkeleton extends StatelessWidget {
     );
     Widget card() => Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(10),
-      ),
+      decoration: glassCardDecoration(c),
       child: LayoutBuilder(
         builder: (context, box) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1009,7 +1030,12 @@ class _FeedSkeleton extends StatelessWidget {
       child: ListView(
         key: const Key('feed-loading'),
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          24 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [card(), const SizedBox(height: 12), card()],
       ),
     );
@@ -1026,18 +1052,19 @@ class _EmptyFeed extends StatelessWidget {
     final p = StatsPalette.of(context);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 56, 16, 24),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        56,
+        16,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         Container(
           padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
-          decoration: BoxDecoration(
-            color: c.surface,
-            border: Border.all(color: c.border),
-            borderRadius: BorderRadius.circular(10),
-          ),
+          decoration: glassCardDecoration(c),
           child: Column(
             children: [
-              Icon(Icons.group_outlined, size: 40, color: p.label),
+              Icon(PhosphorIconsRegular.users, size: 40, color: p.label),
               const SizedBox(height: 14),
               Text(
                 'See what friends are up to',
@@ -1114,7 +1141,12 @@ class _FeedMessage extends StatelessWidget {
     final c = context.colors;
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(24, 100, 24, 24),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        100,
+        24,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         Icon(icon, size: 40, color: StatsPalette.of(context).label),
         const SizedBox(height: 16),

@@ -5,6 +5,7 @@
 // Completely self-contained — no engine imports, no state management.
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../services/coach_message_builder.dart' as message;
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
@@ -130,13 +131,13 @@ class TargetPaceIndicator extends StatelessWidget {
   IconData _statusIcon(PaceStatus s) {
     switch (s) {
       case PaceStatus.onPace:
-        return Icons.check_circle_outline;
+        return PhosphorIconsRegular.checkCircle;
       case PaceStatus.tooSlow:
-        return Icons.arrow_downward_rounded;
+        return PhosphorIconsRegular.arrowDown;
       case PaceStatus.tooFast:
-        return Icons.arrow_upward_rounded;
+        return PhosphorIconsRegular.arrowUp;
       case PaceStatus.noData:
-        return Icons.hourglass_empty_rounded;
+        return PhosphorIconsRegular.hourglass;
     }
   }
 
@@ -238,7 +239,7 @@ class TargetPaceIndicator extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(Icons.directions_run, size: 15, color: c.textTertiary),
+              Icon(PhosphorIconsRegular.personSimpleRun, size: 15, color: c.textTertiary),
               const SizedBox(width: 8),
               Text(
                 'FREE RUN',

@@ -14,6 +14,7 @@
 // never does. Every wait below uses explicit `pump(duration)` calls instead.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/onboarding/onboarding_pages.dart';
 import 'package:run_app/onboarding/onboarding_screen.dart';
 
@@ -148,7 +149,7 @@ void main() {
       // Back to race details (weekly volume → race goal → experience → race
       // details) and switch distance.
       for (var i = 0; i < 3; i++) {
-        await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+        await tester.tap(find.byIcon(PhosphorIconsRegular.caretLeft));
         await _settle(tester);
       }
       expect(find.text(_raceDetailsTitle), findsOneWidget);
@@ -179,7 +180,7 @@ void main() {
       expect(find.textContaining(note), findsOneWidget);
       // The old 0 km pick was lifted onto the lowest allowed tier, so exactly
       // one row shows as selected without the athlete touching anything.
-      expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

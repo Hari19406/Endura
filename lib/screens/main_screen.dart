@@ -1,6 +1,6 @@
 // lib/screens/main_screen.dart
 //
-// The persistent app shell — a 4-tab BottomNavigationBar over a swipeable
+// The persistent app shell — a 4-tab floating glass nav over a swipeable
 // PageView (each tab keeps its scroll position and state while off-screen,
 // since AutomaticKeepAliveClientMixin below pins every tab's element tree
 // alive rather than letting PageView dispose it):
@@ -11,11 +11,13 @@
 //   3  You    — athlete identity, career stats, history, shoe locker
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../services/coach_message_builder.dart' as message;
 import '../models/scheduled_workout_context.dart';
 import '../theme/app_colors.dart';
 import '../utils/refreshable.dart';
+import '../widgets/glass_surface.dart';
 import 'feed_screen.dart';
 import 'home_screen.dart';
 import 'run_screen.dart';
@@ -114,6 +116,10 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // The glass nav floats over the tabs; Scaffold reports its height as
+      // MediaQuery bottom padding so tab content can clear it.
+      extendBody: true,
+      backgroundColor: context.colors.background,
       body: PageView(
         controller: _pageController,
         // A run in progress must not be swiped away from by accident, and a
@@ -145,46 +151,9 @@ class _MainScreenState extends State<MainScreen> {
           YouScreenWrapper(key: _youKey),
         ],
       ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: context.colors.divider, width: 1),
-          ),
-        ),
-        child: BottomNavigationBar(
-          currentIndex: _currentIndex,
-          onTap: _goToTab,
-          type: BottomNavigationBarType.fixed,
-          backgroundColor: context.colors.surface,
-          selectedItemColor: context.colors.accent,
-          unselectedItemColor: context.colors.textTertiary,
-          selectedFontSize: 12,
-          unselectedFontSize: 12,
-          selectedLabelStyle: const TextStyle(fontWeight: FontWeight.bold),
-          elevation: 0,
-          items: const [
-            BottomNavigationBarItem(
-              icon: Icon(Icons.home_outlined),
-              activeIcon: Icon(Icons.home),
-              label: 'Feed',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.fitness_center_outlined),
-              activeIcon: Icon(Icons.fitness_center),
-              label: 'Coach',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.radio_button_checked),
-              activeIcon: Icon(Icons.radio_button_checked),
-              label: 'Record',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.account_circle_outlined),
-              activeIcon: Icon(Icons.account_circle),
-              label: 'You',
-            ),
-          ],
-        ),
+      bottomNavigationBar: _FloatingNavBar(
+        currentIndex: _currentIndex,
+        onTap: _goToTab,
       ),
     );
   }
@@ -291,5 +260,131 @@ class _YouScreenWrapperState extends State<YouScreenWrapper> {
   @override
   Widget build(BuildContext context) {
     return YouScreen(key: _childKey);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Floating liquid-glass bottom nav.
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _NavItem {
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+  const _NavItem(this.icon, this.activeIcon, this.label);
+}
+
+class _FloatingNavBar extends StatelessWidget {
+  final int currentIndex;
+  final ValueChanged<int> onTap;
+
+  const _FloatingNavBar({required this.currentIndex, required this.onTap});
+
+  static const _items = [
+    _NavItem(PhosphorIconsRegular.house, PhosphorIconsFill.house, 'Feed'),
+    _NavItem(PhosphorIconsRegular.barbell, PhosphorIconsFill.barbell, 'Coach'),
+    _NavItem(PhosphorIconsRegular.record, PhosphorIconsFill.record, 'Record'),
+    _NavItem(
+      PhosphorIconsRegular.userCircle,
+      PhosphorIconsFill.userCircle,
+      'You',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: GlassSurface(
+          borderRadius: BorderRadius.circular(32),
+          child: SizedBox(
+            height: 64,
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Row(
+                children: [
+                  for (var i = 0; i < _items.length; i++)
+                    Expanded(
+                      child: _NavButton(
+                        item: _items[i],
+                        selected: i == currentIndex,
+                        onTap: () => onTap(i),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavButton extends StatelessWidget {
+  final _NavItem item;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _NavButton({
+    required this.item,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color = selected ? c.textPrimary : c.textTertiary;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: item.label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+          decoration: BoxDecoration(
+            // Raised inner pill marks the active tab.
+            color: selected
+                ? (isDark ? c.textPrimary.withValues(alpha: 0.12) : c.surface)
+                : c.surface.withValues(alpha: 0),
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(
+              color: selected
+                  ? c.glassBorder
+                  : c.glassBorder.withValues(alpha: 0),
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                selected ? item.activeIcon : item.icon,
+                size: 22,
+                color: color,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                item.label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

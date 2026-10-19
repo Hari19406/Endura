@@ -1,9 +1,12 @@
+import '../widgets/glass_surface.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/activity_telemetry.dart';
 import '../models/shoe.dart';
@@ -27,6 +30,9 @@ import '../widgets/run_comments_sheet.dart';
 import '../widgets/run_share_card.dart';
 import '../widgets/split_strategy_card.dart';
 import '../widgets/route_map_preview.dart';
+import '../widgets/route_endpoint_markers.dart';
+import 'route_map_fullscreen_screen.dart';
+import '../widgets/glass_card.dart';
 
 /// Modern running-telemetry detail view: header + summary grid, route preview,
 /// kilometre splits, a grade-adjusted-pace block, and up to four scrubbable
@@ -217,9 +223,8 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       for (final s in _shoes)
         if (!s.isRetired || s.id == _shoeId) s,
     ];
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showGlassBottomSheet<String>(
       context: context,
-      backgroundColor: c.background,
       builder: (sheetCtx) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -247,7 +252,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   style: TextStyle(color: c.textTertiary, fontSize: 12),
                 ),
                 trailing: s.id == _shoeId
-                    ? Icon(Icons.check, color: c.chartAccent)
+                    ? Icon(PhosphorIconsRegular.check, color: c.chartAccent)
                     : null,
                 onTap: () => Navigator.pop(sheetCtx, s.id),
               ),
@@ -256,7 +261,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
               contentPadding: const EdgeInsets.symmetric(horizontal: 24),
               title: Text('No shoes', style: TextStyle(color: c.textPrimary)),
               trailing: _shoeId == null
-                  ? Icon(Icons.check, color: c.chartAccent)
+                  ? Icon(PhosphorIconsRegular.check, color: c.chartAccent)
                   : null,
               onTap: () => Navigator.pop(sheetCtx, ''),
             ),
@@ -290,7 +295,11 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       child: _card(
         c,
         title: 'SHOES',
-        trailing: Icon(Icons.chevron_right, color: c.textTertiary, size: 20),
+        trailing: Icon(
+          PhosphorIconsRegular.caretRight,
+          color: c.textTertiary,
+          size: 20,
+        ),
         child: shoe == null
             ? Text(
                 'Add the shoes you ran in',
@@ -601,7 +610,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             scrolledUnderElevation: 0,
             elevation: 0,
             leading: IconButton(
-              icon: Icon(Icons.arrow_back, color: c.textPrimary),
+              icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
               onPressed: () {
                 HapticFeedback.lightImpact();
                 Navigator.of(context).maybePop();
@@ -619,7 +628,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
               if (widget.onDelete != null)
                 IconButton(
                   icon: Icon(
-                    Icons.delete_outline,
+                    PhosphorIconsRegular.trash,
                     color: c.textPrimary,
                     size: 20,
                   ),
@@ -630,7 +639,9 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 IconButton(
                   key: const Key('mark-race-button'),
                   icon: Icon(
-                    _isRace ? Icons.flag : Icons.flag_outlined,
+                    _isRace
+                        ? PhosphorIconsRegular.flag
+                        : PhosphorIconsRegular.flag,
                     color: _isRace ? c.chartAccent : c.textPrimary,
                     size: 20,
                   ),
@@ -638,7 +649,11 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   onPressed: _toggleRace,
                 ),
               IconButton(
-                icon: Icon(Icons.ios_share, color: c.textPrimary, size: 20),
+                icon: Icon(
+                  PhosphorIconsRegular.export,
+                  color: c.textPrimary,
+                  size: 20,
+                ),
                 tooltip: 'Share',
                 onPressed: _shareCard,
               ),
@@ -773,7 +788,11 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.watch_outlined, size: 12, color: c.textSecondary),
+                  Icon(
+                    PhosphorIconsRegular.watch,
+                    size: 12,
+                    color: c.textSecondary,
+                  ),
                   const SizedBox(width: 4),
                   Text(
                     a.source,
@@ -801,7 +820,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         const SizedBox(height: 4),
         Row(
           children: [
-            Icon(Icons.place_outlined, size: 13, color: c.textTertiary),
+            Icon(PhosphorIconsRegular.mapPin, size: 13, color: c.textTertiary),
             const SizedBox(width: 4),
             Text(
               a.location,
@@ -865,10 +884,9 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     );
 
     return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
       ),
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -929,10 +947,9 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
 
   Widget _routeCard(AppColors c) {
     return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -942,24 +959,43 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             width: double.infinity,
             child: a.routePoints.length > 1
                 // Real map tiles, with the plain trace underneath as the
-                // offline / still-loading fallback.
-                ? RouteMapPreview(
-                    points: a.routePoints,
-                    fallback: CustomPaint(
-                      painter: _RoutePreviewPainter(
-                        points: a.routePoints,
-                        lineColor: c.chartAccent,
-                        backgroundColor: c.background,
-                        routeColor: c.textPrimary,
-                        startColor: c.success,
-                      ),
+                // offline / still-loading fallback. Tap → full-screen,
+                // zoomable map.
+                ? GestureDetector(
+                    key: const Key('activity-route-map-tap'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => RouteMapFullscreenScreen.open(context, [
+                      for (final p in a.routePoints)
+                        LatLng(p['lat']!, p['lng']!),
+                    ]),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        RouteMapPreview(
+                          points: a.routePoints,
+                          fallback: CustomPaint(
+                            painter: _RoutePreviewPainter(
+                              points: a.routePoints,
+                              lineColor: c.chartAccent,
+                              backgroundColor: c.background,
+                              routeColor: c.textPrimary,
+                              startColor: c.success,
+                            ),
+                          ),
+                        ),
+                        const Positioned(
+                          top: 10,
+                          right: 10,
+                          child: MapExpandHint(),
+                        ),
+                      ],
                     ),
                   )
                 : Container(
                     color: c.background,
                     child: Center(
                       child: Icon(
-                        Icons.map_outlined,
+                        PhosphorIconsRegular.mapTrifold,
                         color: c.textPrimary.withValues(alpha: 0.12),
                         size: 56,
                       ),
@@ -973,8 +1009,8 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 _socialPill(
                   c,
                   icon: _reacted
-                      ? Icons.local_fire_department
-                      : Icons.local_fire_department_outlined,
+                      ? PhosphorIconsRegular.fire
+                      : PhosphorIconsRegular.fire,
                   label: _reacted
                       ? (_reactionCount > 1
                             ? 'Reacted · $_reactionCount'
@@ -987,7 +1023,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 ),
                 _socialPill(
                   c,
-                  icon: Icons.mode_comment_outlined,
+                  icon: PhosphorIconsRegular.chatCircle,
                   label: _commentCount > 0
                       ? 'Comment · $_commentCount'
                       : 'Comment',
@@ -995,7 +1031,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 ),
                 _socialPill(
                   c,
-                  icon: Icons.share_outlined,
+                  icon: PhosphorIconsRegular.export,
                   label: 'Share',
                   onTap: _shareCard,
                 ),
@@ -1722,10 +1758,9 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     Widget? trailing,
   }) {
     return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
       ),
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -2028,10 +2063,9 @@ class _HrZonesCardState extends State<_HrZonesCard> {
     final xMax = spots.isEmpty ? 1.0 : spots.last.x;
 
     return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
       ),
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -2214,7 +2248,9 @@ class _HrZonesCardState extends State<_HrZonesCard> {
                     ),
                   ),
                   Icon(
-                    _expanded ? Icons.expand_less : Icons.expand_more,
+                    _expanded
+                        ? PhosphorIconsRegular.caretUp
+                        : PhosphorIconsRegular.caretDown,
                     size: 18,
                     color: c.textSecondary,
                   ),
@@ -2555,10 +2591,9 @@ class _EffortCardState extends State<_EffortCard> {
     final c = context.colors;
     final channels = widget.effort.availableChannels;
     return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
       ),
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -2972,7 +3007,7 @@ class _RoutePreviewPainter extends CustomPainter {
     );
 
     canvas.drawCircle(toOffset(points.first), 5, Paint()..color = startColor);
-    canvas.drawCircle(toOffset(points.last), 5, Paint()..color = lineColor);
+    paintRouteFinishMarker(canvas, toOffset(points.last));
   }
 
   @override

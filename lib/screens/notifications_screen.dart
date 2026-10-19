@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../theme/app_colors.dart';
 import '../widgets/ambient_scaffold.dart';
 
@@ -28,7 +29,7 @@ class NotificationsScreen extends StatelessWidget {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: c.textPrimary),
+          icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -47,7 +48,7 @@ class NotificationsScreen extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Icon(
-                  Icons.notifications_outlined,
+                  PhosphorIconsRegular.bell,
                   size: 32,
                   color: c.textFaint,
                 ),

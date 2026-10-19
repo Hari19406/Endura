@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/engines/config/workout_template_library.dart';
 import 'package:run_app/engines/plan/materialized_plan.dart';
 import 'package:run_app/models/training_phase.dart';
@@ -180,11 +181,11 @@ void main() {
     ));
 
     // The completed day shows a check.
-    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsRegular.check), findsOneWidget);
     // The missed training day shows the missed dash.
-    expect(find.byIcon(Icons.remove_rounded), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsRegular.minus), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.check_rounded));
+    await tester.tap(find.byIcon(PhosphorIconsRegular.check));
     await tester.pump();
     expect(tapped, isNotNull);
     expect(tapped!.weekday, 0);

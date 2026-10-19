@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../theme/app_colors.dart';
 import '../models/race_plan.dart';
 import '../models/training_phase.dart';
@@ -25,12 +26,14 @@ import '../utils/plan_calendar.dart';
 import '../utils/unit_utils.dart';
 import '../utils/workout_type_style.dart';
 import '../widgets/ambient_scaffold.dart';
+import '../widgets/glass_surface.dart';
 import '../widgets/restart_plan_banner.dart';
 import '../widgets/unlock_training_bottom_sheet.dart';
 import '../widgets/workout_step_timeline.dart';
 import 'calendar_day_status.dart';
 import 'paywall_screen.dart';
 import 'pre_run_briefing_screen.dart';
+import '../widgets/glass_card.dart';
 
 /// Full multi-week plan overview / calendar (Runna/Endorphins-style).
 ///
@@ -318,7 +321,7 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: c.textPrimary),
+          icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -524,9 +527,8 @@ void showPlanDayDetailSheet(
 }) {
   final now = DateTime.now();
   final status = calendarDayStatus(day, scheduledDate: date, now: now);
-  showModalBottomSheet<void>(
+  showGlassBottomSheet<void>(
     context: context,
-    backgroundColor: context.colors.surface,
     showDragHandle: true,
     isScrollControlled: true,
     builder: (ctx) => _DayDetailSheet(
@@ -606,13 +608,10 @@ class _WeekCard extends StatelessWidget {
     return GestureDetector(
       onTap: onLockedTap,
       child: Container(
-        decoration: BoxDecoration(
-          color: c.surface,
+        decoration: glassCardDecoration(
+          c,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isCurrent ? c.accent : c.border,
-            width: isCurrent ? 1.5 : 1,
-          ),
+          borderColor: isCurrent ? c.accent : null,
         ),
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -661,7 +660,7 @@ class _WeekCard extends StatelessWidget {
                       children: [
                         if (isLocked) ...[
                           Icon(
-                            Icons.lock_outline,
+                            PhosphorIconsRegular.lock,
                             size: 14,
                             color: c.textTertiary,
                           ),
@@ -874,13 +873,17 @@ class _DayCircle extends StatelessWidget {
 
     Widget? child;
     if (done) {
-      child = Icon(Icons.check_rounded, size: 15, color: c.onAccent);
+      child = Icon(PhosphorIconsRegular.check, size: 15, color: c.onAccent);
     } else if (skipped) {
       // A forward-skip glyph (not the "−" used for missed) so an intentional
       // skip never reads as an overdue/forgotten session.
-      child = Icon(Icons.skip_next_rounded, size: 15, color: c.textTertiary);
+      child = Icon(
+        PhosphorIconsRegular.skipForward,
+        size: 15,
+        color: c.textTertiary,
+      );
     } else if (missed) {
-      child = Icon(Icons.remove_rounded, size: 14, color: c.textTertiary);
+      child = Icon(PhosphorIconsRegular.minus, size: 14, color: c.textTertiary);
     }
 
     final fill = switch (status) {
@@ -1184,7 +1187,7 @@ class _DayDetailSheet extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      Icons.check_circle_rounded,
+                      PhosphorIconsFill.checkCircle,
                       size: 16,
                       color: c.success,
                     ),

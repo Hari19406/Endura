@@ -12,18 +12,26 @@ import '../config/map_config.dart';
 import '../theme/app_colors.dart';
 
 class MapAttribution extends StatelessWidget {
-  const MapAttribution({super.key});
+  /// Lifts the credit above overlaid chrome (the floating nav on Record).
+  final double bottomInset;
+
+  const MapAttribution({super.key, this.bottomInset = 0});
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return SimpleAttributionWidget(
+    final credit = SimpleAttributionWidget(
       key: const Key('map-attribution'),
       backgroundColor: c.surface.withValues(alpha: 0.8),
       source: Text(
         mapAttributionText,
         style: TextStyle(fontSize: 10, color: c.textSecondary),
       ),
+    );
+    if (bottomInset <= 0) return credit;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: credit,
     );
   }
 }

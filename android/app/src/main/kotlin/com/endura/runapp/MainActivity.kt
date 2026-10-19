@@ -10,8 +10,15 @@ import java.io.File
 
 class MainActivity : FlutterFragmentActivity() {
 
+    private var healthRoutes: HealthRouteChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Constructed here (inside onCreate) so its activity-result launchers
+        // register before the activity starts.
+        healthRoutes = HealthRouteChannel(this).also {
+            it.register(flutterEngine.dartExecutor.binaryMessenger)
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "endura/social_share")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -27,6 +34,11 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onDestroy() {
+        healthRoutes?.dispose()
+        super.onDestroy()
     }
 
     /** Returns false when the target app isn't installed so Dart can fall

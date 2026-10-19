@@ -19,6 +19,7 @@ import '../theme/app_colors.dart';
 import '../utils/map_tile_support.dart';
 import 'stats/stats_card.dart' show StatsPalette;
 import 'map_attribution.dart';
+import 'route_endpoint_markers.dart';
 
 class RouteMapPreview extends StatefulWidget {
   /// Route as `{lat, lng}` maps (the app's decoded polyline format).
@@ -153,24 +154,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
                     ),
                   ],
                 ),
-                CircleLayer(
-                  circles: [
-                    CircleMarker(
-                      point: _route.first,
-                      radius: 6,
-                      color: c.success,
-                      borderStrokeWidth: 2,
-                      borderColor: c.surface,
-                    ),
-                    CircleMarker(
-                      point: _route.last,
-                      radius: 6,
-                      color: p.chart,
-                      borderStrokeWidth: 2,
-                      borderColor: c.surface,
-                    ),
-                  ],
-                ),
+                MarkerLayer(markers: routeEndpointMarkers(_route)),
                 const MapAttribution(),
               ],
             ),

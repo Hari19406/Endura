@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_colors.dart';
 import '../widgets/ambient_scaffold.dart';
@@ -90,21 +91,21 @@ class FeedbackScreen extends StatelessWidget {
               child: Column(
                 children: [
                   _FeedbackTile(
-                    icon: Icons.bug_report_outlined,
+                    icon: PhosphorIconsRegular.bug,
                     title: 'Report a Bug',
                     subtitle: 'Something not working as expected?',
                     onTap: () => _openUrl(context, _bugReportUrl),
                     showDivider: true,
                   ),
                   _FeedbackTile(
-                    icon: Icons.lightbulb_outlined,
+                    icon: PhosphorIconsRegular.lightbulb,
                     title: 'Request a Feature',
                     subtitle: 'Got an idea to make the app better?',
                     onTap: () => _openUrl(context, _featureRequestUrl),
                     showDivider: true,
                   ),
                   _FeedbackTile(
-                    icon: Icons.mail_outline,
+                    icon: PhosphorIconsRegular.envelopeSimple,
                     title: 'Contact Support',
                     subtitle: _supportEmail,
                     onTap: () => _openEmail(context),
@@ -169,7 +170,7 @@ class _FeedbackTile extends StatelessWidget {
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right, color: c.textFaint, size: 20),
+                Icon(PhosphorIconsRegular.caretRight, color: c.textFaint, size: 20),
               ],
             ),
           ),

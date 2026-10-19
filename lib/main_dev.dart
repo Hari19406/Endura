@@ -14,6 +14,7 @@
 // data simply render empty instead of crashing.
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
@@ -274,7 +275,7 @@ class DevLauncherScreen extends StatelessWidget {
                     entry.subtitle!,
                     style: TextStyle(color: c.textTertiary, fontSize: 12),
                   ),
-            trailing: Icon(Icons.chevron_right, color: c.textTertiary),
+            trailing: Icon(PhosphorIconsRegular.caretRight, color: c.textTertiary),
             onTap: () => _open(context, entry),
           ),
         );
@@ -333,7 +334,7 @@ class _DevHost extends StatelessWidget {
                 heroTag: 'dev-back',
                 tooltip: 'Back to Dev Launcher ($title)',
                 onPressed: () => Navigator.of(context).maybePop(),
-                child: const Icon(Icons.arrow_back),
+                child: const Icon(PhosphorIconsRegular.arrowLeft),
               ),
             ),
           ),

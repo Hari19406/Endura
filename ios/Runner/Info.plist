@@ -54,7 +54,7 @@
     <key>NSBluetoothPeripheralUsageDescription</key>
     <string>Endura uses Bluetooth to connect to your heart rate monitor and cadence sensor.</string>
     <key>NSHealthShareUsageDescription</key>
-    <string>Endura reads your heart rate data to show it alongside your runs.</string>
+    <string>Endura reads your runs, routes and heart rate from Apple Health so runs recorded on your watch show up in Endura with their map, splits and heart rate.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Endura needs access to your photos so you can choose a profile picture.</string>
 	<key>NSAppTransportSecurity</key>

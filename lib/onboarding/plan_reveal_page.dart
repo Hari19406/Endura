@@ -11,6 +11,7 @@ library;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../engines/config/volume_model.dart';
 import '../engines/config/workout_template_library.dart' show WorkoutIntent;
@@ -1054,7 +1055,7 @@ List<PlanReceiptRow> buildReceiptRows(
     // instead of backing out through every page.
     if (a.isRace)
       PlanReceiptRow(
-        icon: Icons.emoji_events_outlined,
+        icon: PhosphorIconsRegular.trophy,
         label: 'Race',
         value: raceRowLabel(a),
         editTarget: PlanEditTarget.race,
@@ -1066,30 +1067,30 @@ List<PlanReceiptRow> buildReceiptRows(
     // (the race-goal page is not part of that funnel).
     a.isGeneralFitness
         ? const PlanReceiptRow(
-            icon: Icons.flag_outlined,
+            icon: PhosphorIconsRegular.flag,
             label: 'Goal',
             value: 'General fitness',
           )
         : a.isRunFaster
         ? const PlanReceiptRow(
-            icon: Icons.flag_outlined,
+            icon: PhosphorIconsRegular.flag,
             label: 'Goal',
             value: 'Run faster',
           )
         : a.isFirstTimer
         ? PlanReceiptRow(
-            icon: Icons.flag_outlined,
+            icon: PhosphorIconsRegular.flag,
             label: 'Goal',
             value: 'Finish my first ${_goalDistanceLabel(a.goal)}',
           )
         : PlanReceiptRow(
-            icon: Icons.flag_outlined,
+            icon: PhosphorIconsRegular.flag,
             label: 'Goal',
             value: goalLabel(a.raceGoalRaw),
             editTarget: PlanEditTarget.goal,
           ),
     PlanReceiptRow(
-      icon: Icons.directions_run_rounded,
+      icon: PhosphorIconsRegular.personSimpleRun,
       label: 'Runs per week',
       value: '${a.runsPerWeek}',
       editTarget: PlanEditTarget.runsPerWeek,
@@ -1099,7 +1100,7 @@ List<PlanReceiptRow> buildReceiptRows(
   if (p != null) {
     rows.add(
       PlanReceiptRow(
-        icon: Icons.show_chart_rounded,
+        icon: PhosphorIconsRegular.chartLine,
         label: 'Weekly volume',
         value:
             '${_km(p.minWeeklyKm, useMiles)}–${_km(p.peakWeeklyKm, useMiles)} $unit',
@@ -1108,7 +1109,7 @@ List<PlanReceiptRow> buildReceiptRows(
     );
     rows.add(
       PlanReceiptRow(
-        icon: Icons.bolt_rounded,
+        icon: PhosphorIconsRegular.lightning,
         // A fitness plan's only quality day is a controlled threshold run.
         label: a.isGeneralFitness ? 'Steady sessions' : 'Speed workouts',
         value: p.minQuality == p.maxQuality
@@ -1124,7 +1125,7 @@ List<PlanReceiptRow> buildReceiptRows(
     final t = RunFasterTargets.forVdot(a.vdot);
     rows.add(
       PlanReceiptRow(
-        icon: Icons.speed_rounded,
+        icon: PhosphorIconsRegular.gauge,
         label: 'Session paces',
         value:
             'Tempo ${_paceWindow(t.tempo.minSecondsPerKm, t.tempo.maxSecondsPerKm, useMiles)}'
@@ -1136,7 +1137,7 @@ List<PlanReceiptRow> buildReceiptRows(
 
   rows.add(
     PlanReceiptRow(
-      icon: Icons.calendar_today_rounded,
+      icon: PhosphorIconsRegular.calendar,
       label: 'Available days',
       value: dayListLabel(a.selectedDays),
       editTarget: PlanEditTarget.trainingDays,
@@ -1144,7 +1145,7 @@ List<PlanReceiptRow> buildReceiptRows(
   );
   rows.add(
     PlanReceiptRow(
-      icon: Icons.event_repeat_rounded,
+      icon: PhosphorIconsRegular.calendarDots,
       label: 'Long run day',
       value: a.longRunDayIndex == null
           ? 'Not set'
@@ -1156,7 +1157,7 @@ List<PlanReceiptRow> buildReceiptRows(
   if (p != null) {
     rows.add(
       PlanReceiptRow(
-        icon: Icons.timeline_rounded,
+        icon: PhosphorIconsRegular.chartLine,
         label: 'Long runs',
         value:
             '${_km(p.minLongRunKm, useMiles)}–${_km(p.maxLongRunKm, useMiles)} $unit',
@@ -1166,7 +1167,7 @@ List<PlanReceiptRow> buildReceiptRows(
 
   rows.add(
     PlanReceiptRow(
-      icon: Icons.speed_rounded,
+      icon: PhosphorIconsRegular.gauge,
       label: 'Current fitness',
       value: fitnessLabel(a),
       editTarget: PlanEditTarget.currentTime,
@@ -1187,36 +1188,36 @@ List<PlanReceiptRow> _introReceiptRows(
   final unit = UnitUtils.unitLabel(useMiles);
   return [
     const PlanReceiptRow(
-      icon: Icons.flag_outlined,
+      icon: PhosphorIconsRegular.flag,
       label: 'Goal',
       value: 'Run 30 minutes',
     ),
     PlanReceiptRow(
-      icon: Icons.directions_walk,
+      icon: PhosphorIconsRegular.personSimpleWalk,
       label: 'Sessions',
       value: '${a.runsPerWeek} walk/runs a week',
     ),
     PlanReceiptRow(
-      icon: Icons.calendar_today_rounded,
+      icon: PhosphorIconsRegular.calendar,
       label: 'Available days',
       value: dayListLabel(a.selectedDays),
       editTarget: PlanEditTarget.trainingDays,
     ),
     if (p != null)
       PlanReceiptRow(
-        icon: Icons.show_chart_rounded,
+        icon: PhosphorIconsRegular.chartLine,
         label: 'Weekly distance',
         value:
             '~${_km(p.minWeeklyKm, useMiles)}–${_km(p.peakWeeklyKm, useMiles)} $unit',
       ),
     PlanReceiptRow(
-      icon: Icons.event_repeat_rounded,
+      icon: PhosphorIconsRegular.calendarDots,
       label: 'Plan length',
       value: '${a.planWeeks} weeks',
       editTarget: PlanEditTarget.planStart,
     ),
     const PlanReceiptRow(
-      icon: Icons.speed_rounded,
+      icon: PhosphorIconsRegular.gauge,
       label: 'Current fitness',
       value: 'Starting from walk/run',
     ),
@@ -1362,7 +1363,7 @@ class _ReceiptRowTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 11),
           child: Row(
             children: [
-              const Icon(Icons.check_circle, size: 17, color: EC.teal),
+              const Icon(PhosphorIconsFill.checkCircle, size: 17, color: EC.teal),
               const SizedBox(width: 11),
               Expanded(
                 child: Column(
@@ -1393,7 +1394,7 @@ class _ReceiptRowTile extends StatelessWidget {
                   style: TextStyle(fontSize: 12.5, color: EC.muted),
                 ),
                 const Icon(
-                  Icons.chevron_right_rounded,
+                  PhosphorIconsRegular.caretRight,
                   size: 18,
                   color: EC.muted,
                 ),

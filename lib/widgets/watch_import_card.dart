@@ -1,0 +1,195 @@
+// lib/widgets/watch_import_card.dart
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+
+import '../services/health_bridge_service.dart';
+import '../services/health_import_service.dart';
+import '../theme/app_colors.dart';
+import '../utils/unit_utils.dart';
+
+/// "2 new runs from Garmin Connect — Import". Shows only while there are watch
+/// runs in Health Connect / Apple Health that aren't in Endura yet, and only
+/// after the athlete turned import on in Settings. Renders nothing otherwise.
+class WatchImportCard extends StatefulWidget {
+  /// Called after at least one run was imported, to reload the run list.
+  final Future<void> Function() onImported;
+
+  /// Space around the card, applied only while it is showing.
+  final EdgeInsetsGeometry padding;
+
+  const WatchImportCard({
+    super.key,
+    required this.onImported,
+    this.padding = EdgeInsets.zero,
+  });
+
+  @override
+  State<WatchImportCard> createState() => _WatchImportCardState();
+}
+
+class _WatchImportCardState extends State<WatchImportCard> {
+  List<HealthRunWorkout> _pending = const [];
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    HealthImportService.instance.changes.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    HealthImportService.instance.changes.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final pending = await HealthImportService.instance.pendingWorkouts();
+    if (!mounted) return;
+    setState(() => _pending = pending);
+  }
+
+  Future<void> _import() async {
+    if (_busy) return;
+    HapticFeedback.lightImpact();
+    setState(() => _busy = true);
+    final count = await HealthImportService.instance.importWorkouts(_pending);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (count > 0) await widget.onImported();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          count > 0
+              ? 'Imported $count ${count == 1 ? 'run' : 'runs'}'
+              : 'Nothing could be imported',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _skip() async {
+    HapticFeedback.selectionClick();
+    await HealthImportService.instance.skip(_pending);
+  }
+
+  String _title() {
+    final n = _pending.length;
+    final apps = {
+      for (final w in _pending)
+        HealthImportService.friendlySourceName(w.sourceName),
+    };
+    final from = apps.length == 1 ? apps.first : 'your watch';
+    return '$n new ${n == 1 ? 'run' : 'runs'} from $from';
+  }
+
+  String _subtitle() {
+    final useMiles = UnitUtils.useMilesNotifier.value;
+    final unit = UnitUtils.unitLabel(useMiles);
+    final fmt = DateFormat('EEE d MMM');
+    final shown = _pending.take(2).map((w) {
+      final m = w.distanceM;
+      final dist = m == null
+          ? ''
+          : ' · ${(useMiles ? m / 1609.344 : m / 1000).toStringAsFixed(1)} $unit';
+      return '${fmt.format(w.start)}$dist';
+    });
+    final more = _pending.length > 2 ? ' · +${_pending.length - 2} more' : '';
+    return shown.join('  ·  ') + more;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_pending.isEmpty) return const SizedBox.shrink();
+    final c = context.colors;
+    return Padding(
+      padding: widget.padding,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: c.border, width: 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  PhosphorIconsRegular.watch,
+                  size: 20,
+                  color: c.textPrimary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _title(),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _subtitle(),
+              style: TextStyle(fontSize: 12, color: c.textTertiary),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: _busy ? null : _import,
+                    child: Container(
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: c.heroGradient,
+                        borderRadius: BorderRadius.circular(28),
+                      ),
+                      child: _busy
+                          ? SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: c.onAccent,
+                              ),
+                            )
+                          : Text(
+                              'Import',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: c.onAccent,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                TextButton(
+                  onPressed: _busy ? null : _skip,
+                  child: Text(
+                    'Skip',
+                    style: TextStyle(fontSize: 14, color: c.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

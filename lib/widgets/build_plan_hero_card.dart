@@ -6,8 +6,10 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../theme/app_colors.dart';
+import 'glass_card.dart';
 
 class BuildPlanHeroCard extends StatelessWidget {
   /// "Start my new plan" — launches the plan-creation wizard.
@@ -23,10 +25,9 @@ class BuildPlanHeroCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: c.surface,
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: c.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -69,13 +70,16 @@ class BuildPlanHeroCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              _FeatureTag(icon: Icons.tune_rounded, label: 'Adaptive'),
               _FeatureTag(
-                icon: Icons.calendar_today_rounded,
+                icon: PhosphorIconsRegular.slidersHorizontal,
+                label: 'Adaptive',
+              ),
+              _FeatureTag(
+                icon: PhosphorIconsRegular.calendar,
                 label: 'Schedule-friendly',
               ),
               _FeatureTag(
-                icon: Icons.verified_user_outlined,
+                icon: PhosphorIconsRegular.shieldCheck,
                 label: 'Coach-backed',
               ),
             ],
@@ -110,7 +114,7 @@ class BuildPlanHeroCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.schedule_rounded, size: 14, color: c.textTertiary),
+              Icon(PhosphorIconsRegular.clock, size: 14, color: c.textTertiary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -174,10 +178,9 @@ class CoachPrinciplesCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: c.surface,
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: c.border),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -242,7 +245,7 @@ class _AvatarCluster extends StatelessWidget {
                   border: Border.all(color: color.surface, width: 2),
                 ),
                 child: Icon(
-                  Icons.person_rounded,
+                  PhosphorIconsRegular.user,
                   size: 16,
                   color: color.textPrimary,
                 ),

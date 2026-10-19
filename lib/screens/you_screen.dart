@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_colors.dart';
 import '../engines/pr_engine.dart';
@@ -20,6 +21,7 @@ import '../utils/unit_utils.dart';
 import '../widgets/achievement_tile.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/athlete_profile_header.dart';
+import '../widgets/glass_surface.dart';
 import '../widgets/observed_performance_card.dart';
 import '../widgets/shoe_edit_sheet.dart';
 import '../widgets/shoe_locker_view.dart';
@@ -308,10 +310,9 @@ class _YouScreenState extends State<YouScreen>
   }
 
   Future<void> _addOrEditShoe([Shoe? existing]) async {
-    final changed = await showModalBottomSheet<bool>(
+    final changed = await showGlassBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: context.colors.background,
       builder: (_) => ShoeEditSheet(existing: existing),
     );
     if (changed == true) {
@@ -371,7 +372,7 @@ class _YouScreenState extends State<YouScreen>
         surfaceTintColor: Colors.transparent,
         actions: [
           IconButton(
-            icon: Icon(Icons.search, color: c.textSecondary, size: 22),
+            icon: Icon(PhosphorIconsRegular.magnifyingGlass, color: c.textSecondary, size: 22),
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const AthleteDiscoveryScreen()),
@@ -380,7 +381,7 @@ class _YouScreenState extends State<YouScreen>
           ),
           IconButton(
             icon: Icon(
-              Icons.settings_outlined,
+              PhosphorIconsRegular.gear,
               color: c.textSecondary,
               size: 22,
             ),
@@ -402,7 +403,7 @@ class _YouScreenState extends State<YouScreen>
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.error_outline, size: 48, color: c.textTertiary),
+                    Icon(PhosphorIconsRegular.warningCircle, size: 48, color: c.textTertiary),
                     const SizedBox(height: 16),
                     Text(
                       _errorMessage,
@@ -478,7 +479,7 @@ class _YouScreenState extends State<YouScreen>
       onRefresh: loadData,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
         children: [
           // ① THIS WEEK — the hero
           _buildWeekHero(),
@@ -558,7 +559,7 @@ class _YouScreenState extends State<YouScreen>
               'Feedback & Support',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
             ),
-            Icon(Icons.chevron_right, size: 16, color: c.textSecondary),
+            Icon(PhosphorIconsRegular.caretRight, size: 16, color: c.textSecondary),
           ],
         ),
       ),
@@ -718,8 +719,9 @@ class _SliverTabBarDelegate extends SliverPersistentHeaderDelegate {
       oldDelegate.tabBar != tabBar;
 }
 
-/// Stats / History / Gear as an elevated segmented pill instead of a flat
-/// full-width bar with a Material underline indicator.
+/// Stats / History / Gear as a liquid-glass segmented pill (pinned, so the
+/// glass blurs the list scrolling beneath it) instead of a flat full-width
+/// bar with a Material underline indicator.
 class _SegmentedTabBar extends StatelessWidget implements PreferredSizeWidget {
   final TabController controller;
 
@@ -731,6 +733,7 @@ class _SegmentedTabBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     // The pill is drawn 36px tall exactly as before, but each tab's tap area
     // fills the full 52px header row (≥48dp target).
     return Padding(
@@ -740,12 +743,9 @@ class _SegmentedTabBar extends StatelessWidget implements PreferredSizeWidget {
           Positioned.fill(
             top: 8,
             bottom: 8,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: c.surface.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: c.border, width: 1),
-              ),
+            child: GlassSurface(
+              borderRadius: BorderRadius.circular(18),
+              child: const SizedBox.expand(),
             ),
           ),
           Padding(
@@ -763,16 +763,12 @@ class _SegmentedTabBar extends StatelessWidget implements PreferredSizeWidget {
                 horizontal: 2,
                 vertical: 13,
               ),
+              // Raised glass bubble — same treatment as the floating nav's
+              // active tab.
               indicator: BoxDecoration(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(8),
-                boxShadow: [
-                  BoxShadow(
-                    color: c.accent.withValues(alpha: 0.28),
-                    blurRadius: 10,
-                    spreadRadius: -1,
-                  ),
-                ],
+                color: isDark ? c.textPrimary.withValues(alpha: 0.12) : c.surface,
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: c.glassBorder, width: 1),
               ),
               // No ink: a splash would now spill outside the visible pill.
               overlayColor: WidgetStateProperty.all(Colors.transparent),

@@ -12,8 +12,10 @@
 // Dark mode uses the existing tokens unchanged.
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../theme/app_colors.dart';
+import '../glass_card.dart';
 
 class StatsPalette {
   /// Current / selected bucket, line series and PR dots.
@@ -78,11 +80,7 @@ class StatsCard extends StatelessWidget {
     final c = context.colors;
     return Container(
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(10),
-      ),
+      decoration: glassCardDecoration(c),
       padding: padding,
       child: child,
     );
@@ -136,7 +134,11 @@ class StatsLink extends StatelessWidget {
                   color: c.textSecondary,
                 ),
               ),
-              Icon(Icons.chevron_right, size: 16, color: c.textSecondary),
+              Icon(
+                PhosphorIconsRegular.caretRight,
+                size: 16,
+                color: c.textSecondary,
+              ),
             ],
           ),
         ),

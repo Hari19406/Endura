@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/onboarding/onboarding_pages.dart';
 import 'package:run_app/onboarding/onboarding_screen.dart';
 
@@ -56,7 +57,7 @@ void main() {
       _host(selected: 'half_marathon', isFirstTimer: true),
     );
     // The "first half" row shows a check mark once its distance is the goal.
-    expect(find.byIcon(Icons.check), findsWidgets);
+    expect(find.byIcon(PhosphorIconsRegular.check), findsWidgets);
   });
 
   testWidgets('a first-timer pick leaves "Upcoming race" unselected', (
@@ -67,14 +68,14 @@ void main() {
     await tester.pumpWidget(_host(selected: '5k', isFirstTimer: true));
 
     // Exactly one row (the first-5K one) is selected.
-    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsRegular.check), findsOneWidget);
     expect(
       find.descendant(
         of: find.ancestor(
           of: find.text('Train for your first 5K'),
           matching: find.byType(Container),
         ).first,
-        matching: find.byIcon(Icons.check),
+        matching: find.byIcon(PhosphorIconsRegular.check),
       ),
       findsOneWidget,
     );
@@ -87,14 +88,14 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(_host(selected: '5k'));
 
-    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsRegular.check), findsOneWidget);
     expect(
       find.descendant(
         of: find.ancestor(
           of: find.text('Upcoming race'),
           matching: find.byType(Container),
         ).first,
-        matching: find.byIcon(Icons.check),
+        matching: find.byIcon(PhosphorIconsRegular.check),
       ),
       findsOneWidget,
     );
@@ -154,7 +155,7 @@ void main() {
     await tester.pump();
 
     // Back to the goal page and switch distance.
-    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.tap(find.byIcon(PhosphorIconsRegular.caretLeft));
     await settle();
     await tester.tap(find.text('Train for your first half'));
     await settle();
@@ -163,7 +164,7 @@ void main() {
     expect(find.textContaining('at least 15 km/week'), findsOneWidget);
     // The previously chosen 0 km was lifted onto the 15 km tier, which now
     // shows as the selected row.
-    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

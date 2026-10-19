@@ -10,8 +10,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'glass_surface.dart';
 import 'route_trace_painter.dart';
 import 'share_card_painters.dart';
 import '../services/analytics_service.dart';
@@ -154,7 +156,8 @@ String _labelOf(ShareCardTemplate t) => switch (t) {
 
 /// Templates that need data a run may not have are left out of the picker.
 bool _templateAvailable(ShareCardTemplate t, ShareRunData d) => switch (t) {
-  ShareCardTemplate.splitReceipt => d.splits.isNotEmpty,
+  // Split Receipt always works: without recorded splits it shows only the
+  // totals block (TOTAL / TIME / AVG PACE / ELEV GAIN).
   ShareCardTemplate.elevationStrip => d.elevationProfileM.length >= 2,
   _ => true,
 };
@@ -194,10 +197,9 @@ Future<void> showRunShareSheet(
   ShareRunData data, {
   required String source,
 }) {
-  return showModalBottomSheet<void>(
+  return showGlassBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => _RunShareSheet(data: data, source: source),
   );
 }
@@ -407,10 +409,9 @@ class _RunShareSheetState extends State<_RunShareSheet> {
 
   Future<void> _openLayoutPicker() async {
     HapticFeedback.selectionClick();
-    final picked = await showModalBottomSheet<ShareCardTemplate>(
+    final picked = await showGlassBottomSheet<ShareCardTemplate>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (_) => _LayoutPickerSheet(
         data: widget.data,
         selected: _template,
@@ -432,7 +433,6 @@ class _RunShareSheetState extends State<_RunShareSheet> {
 
     return Container(
       decoration: BoxDecoration(
-        color: c.surfaceAlt,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.only(
@@ -492,7 +492,11 @@ class _RunShareSheetState extends State<_RunShareSheet> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.grid_view_rounded, size: 15, color: c.accent),
+                    Icon(
+                      PhosphorIconsRegular.gridFour,
+                      size: 15,
+                      color: c.accent,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       '$_templateLabel · Change layout',
@@ -536,13 +540,13 @@ class _RunShareSheetState extends State<_RunShareSheet> {
                   ),
                   _buildQuickAction(
                     label: 'Save',
-                    icon: Icons.download_outlined,
+                    icon: PhosphorIconsRegular.downloadSimple,
                     color: c.textPrimary,
                     onTap: _saveToGallery,
                   ),
                   _buildQuickAction(
                     label: 'More',
-                    icon: Icons.share,
+                    icon: PhosphorIconsRegular.export,
                     color: c.textPrimary,
                     onTap: _share,
                   ),
@@ -620,7 +624,7 @@ class _RunShareSheetState extends State<_RunShareSheet> {
             _chip(
               label: _backdropLabel(b),
               icon: b == ShareBackdrop.photo
-                  ? Icons.add_photo_alternate_outlined
+                  ? PhosphorIconsRegular.image
                   : null,
               selected: _backdrop == b,
               onTap: () => _selectBackdrop(b),
@@ -981,7 +985,6 @@ class _LayoutPickerSheet extends StatelessWidget {
       builder: (context, scrollController) {
         return Container(
           decoration: BoxDecoration(
-            color: c.surfaceAlt,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: Column(
@@ -1011,7 +1014,10 @@ class _LayoutPickerSheet extends StatelessWidget {
                     ),
                     IconButton(
                       onPressed: () => Navigator.of(context).pop(),
-                      icon: Icon(Icons.close, color: c.textSecondary),
+                      icon: Icon(
+                        PhosphorIconsRegular.x,
+                        color: c.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -1851,9 +1857,9 @@ class RunShareCard extends StatelessWidget {
   /// interpolating the cumulative time at each km/mile boundary. A trailing
   /// remainder of at least 5% of a unit becomes a partial split.
   List<_UnitSplit> _unitSplits() {
+    final unitKm = _miles ? _kmPerMile : 1.0;
     final src = data.splits;
     if (src.isEmpty) return const [];
-    final unitKm = _miles ? _kmPerMile : 1.0;
     final cumKm = <double>[0];
     final cumSec = <double>[0];
     for (final s in src) {
@@ -2076,19 +2082,23 @@ class RunShareCard extends StatelessWidget {
                     ),
                   ),
                   rule(),
-                  leader(
-                    'SPLIT',
-                    grouped ? 'TIME' : 'PACE',
-                    style: mono.copyWith(color: ink.withValues(alpha: 0.6)),
-                  ),
-                  for (final r in rows)
+                  // No recorded splits (e.g. a run under 1 km): skip the
+                  // split block and go straight to the totals.
+                  if (rows.isNotEmpty) ...[
                     leader(
-                      '$_unitUpper ${r.label}',
-                      grouped ? _clockOf(r.seconds) : _mmss(r.pace),
-                      style: identical(r, fastest) ? bold : null,
-                      tag: identical(r, fastest) ? tag : null,
+                      'SPLIT',
+                      grouped ? 'TIME' : 'PACE',
+                      style: mono.copyWith(color: ink.withValues(alpha: 0.6)),
                     ),
-                  rule(),
+                    for (final r in rows)
+                      leader(
+                        '$_unitUpper ${r.label}',
+                        grouped ? _clockOf(r.seconds) : _mmss(r.pace),
+                        style: identical(r, fastest) ? bold : null,
+                        tag: identical(r, fastest) ? tag : null,
+                      ),
+                    rule(),
+                  ],
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [

@@ -5,6 +5,7 @@
 // opens the run it came from.
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/activity_telemetry.dart';
 import '../services/athlete_pace_zones.dart';
@@ -263,7 +264,7 @@ class _BestEffortsDetailScreenState extends State<BestEffortsDetailScreen>
                           ),
                           const SizedBox(width: 6),
                           Icon(
-                            Icons.chevron_right,
+                            PhosphorIconsRegular.caretRight,
                             size: 18,
                             color: c.textFaint,
                           ),

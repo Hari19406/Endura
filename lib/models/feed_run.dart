@@ -5,6 +5,7 @@
 // SocialService.fetchFriendsFeed from the `runs` + `profiles` tables.
 
 import '../utils/database_service.dart' show decodePolylineToPoints;
+import 'run_source.dart';
 
 class FeedRun {
   final int runId; // runs.id (bigint)
@@ -66,7 +67,7 @@ class FeedRun {
     this.workoutType = 'easy',
     this.routePolyline = '',
     this.isSubscribed = false,
-    this.source = 'Endura Tracker',
+    this.source = RunSource.liveLabel,
     this.planName,
     this.planProgress,
     this.splits = const [],
@@ -139,12 +140,18 @@ class FeedRun {
       routePolyline: runRow['route_polyline'] as String? ?? '',
       isSubscribed: profileRow?['is_pro'] as bool? ?? false,
       planName: (planName != null && planName.isNotEmpty) ? planName : null,
-      planProgress: (runRow['plan_progress'] as String?)?.trim().isNotEmpty ==
-              true
+      planProgress:
+          (runRow['plan_progress'] as String?)?.trim().isNotEmpty == true
           ? (runRow['plan_progress'] as String).trim()
           : null,
       splits: _decodeSplits(runRow['splits']),
       customTitle: runRow['title'] as String?,
+      // Imported watch runs carry their app ("Garmin Connect"); live runs and
+      // projects without the provenance columns fall back to Endura Tracker.
+      source: RunSource.label(
+        source: runRow['source'] as String?,
+        sourceApp: runRow['source_app'] as String?,
+      ),
       commentCount: commentCount,
       reactionCount: reactionCount,
       viewerReacted: viewerReacted,

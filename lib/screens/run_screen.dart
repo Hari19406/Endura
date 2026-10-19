@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -16,9 +17,7 @@ import '../screens/pre_run_check.dart';
 import '../screens/paywall_screen.dart';
 import '../services/revenue_cat_service.dart';
 import '../services/audio_cue_service.dart';
-import '../services/cloud_sync_service.dart';
 import '../services/shoe_service.dart';
-import '../services/profile_service.dart';
 import '../services/coach_message_builder.dart' as message;
 import '../widgets/target_pace_indicator.dart';
 import '../widgets/workout_step_hud.dart';
@@ -35,7 +34,7 @@ import '../services/hr_session.dart';
 import '../utils/hr_analytics.dart';
 import '../utils/elevation_gain.dart';
 import '../utils/gap_calculator.dart';
-import '../services/best_efforts_service.dart';
+import '../services/run_ingestion_service.dart';
 import '../models/run_weather.dart';
 import '../services/weather_service.dart';
 import '../theme/app_colors.dart';
@@ -1589,31 +1588,9 @@ class _RunScreenState extends State<RunScreen>
           weather: runWeather,
           shoeId: shoeId,
         );
-        final insertedId = await DatabaseService.instance.insertRun(newRun);
-        CloudSyncService.instance.syncPendingRuns().then(
-          (r) => debugPrint('Sync: $r'),
-        );
-
-        // Best Efforts — rolling-window PR extraction. Computed once here via
-        // the canonical BestEffortsService.analyzeRun (the same function the
-        // historical rebuild uses), off the main-set track samples plus the
-        // run's true totals; best-effort and never blocks the summary screen.
-        if (insertedId > 0) {
-          try {
-            final results = BestEffortsService.analyzeRun(
-              capturedTrackSamples,
-              finalDistanceMeters: _capturedMainDistanceM,
-              finalSeconds: _capturedMainSeconds.toDouble(),
-            );
-            await DatabaseService.instance.insertBestEffortsForRun(
-              insertedId.toString(),
-              results,
-              recordedAt: runDate,
-            );
-          } catch (e) {
-            debugPrint('[run save] best-efforts calc skipped: $e');
-          }
-        }
+        // Store + sync + best efforts + shoe mileage + profile aggregates —
+        // the same path imported watch runs take.
+        final insertedId = await RunIngestionService.instance.ingest(newRun);
 
         // Link the completed run straight onto the plan day — no post-hoc
         // fuzzy distance scan. Best-effort; never blocks the summary.
@@ -1636,21 +1613,6 @@ class _RunScreenState extends State<RunScreen>
           }
         }
 
-        // Social/offline-first side effects — best-effort, never block the
-        // summary screen. Accrue mileage on the run's shoe and refresh the
-        // denormalized run aggregates on the public profile.
-        try {
-          if (insertedId > 0) {
-            await ShoeService.instance.addDistanceMeters(
-              shoeId,
-              _capturedMainDistanceM,
-            );
-          }
-          final allRuns = await DatabaseService.instance.getAllRuns();
-          await ProfileService.instance.pushRunAggregates(allRuns);
-        } catch (e) {
-          debugPrint('[run save] shoe/aggregate update skipped: $e');
-        }
         await Analytics.workoutCompleted(
           durationSeconds: _capturedMainSeconds,
           distanceKm: double.parse(
@@ -1914,6 +1876,9 @@ class _RunScreenState extends State<RunScreen>
     }
     final c = context.colors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Height of the floating glass nav (MainScreen extends the body behind
+    // it) — bottom-anchored controls sit above it.
+    final navInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       body: Stack(
         children: [
@@ -1977,7 +1942,7 @@ class _RunScreenState extends State<RunScreen>
                                   ],
                                 ),
                                 child: Icon(
-                                  Icons.navigation,
+                                  PhosphorIconsFill.navigationArrow,
                                   color: c.onAccent,
                                   size: 20,
                                 ),
@@ -1986,7 +1951,7 @@ class _RunScreenState extends State<RunScreen>
                           ),
                         ],
                       ),
-                    const MapAttribution(),
+                    MapAttribution(bottomInset: navInset),
                   ],
                 ),
           if (_isFirstRun && _runState == RunState.ready)
@@ -1995,12 +1960,12 @@ class _RunScreenState extends State<RunScreen>
             Positioned(top: 60, left: 20, right: 20, child: _buildStatsCard()),
           if (_currentLocation != null)
             Positioned(
-              bottom: _runState == RunState.paused ? 140 : 110,
+              bottom: (_runState == RunState.paused ? 140 : 110) + navInset,
               right: 20,
               child: _buildCompassIcon(),
             ),
           Positioned(
-            bottom: 40,
+            bottom: 24 + navInset,
             left: 20,
             right: 20,
             child: _buildActionButtons(),
@@ -2066,18 +2031,18 @@ class _RunScreenState extends State<RunScreen>
       case PermissionStatus.checking:
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
       case PermissionStatus.serviceDisabled:
-        icon = Icons.location_off;
+        icon = PhosphorIconsRegular.gpsSlash;
         title = 'Location is off';
         bodyMessage = 'Turn on location to track your runs.';
         buttonText = 'Turn on location';
       case PermissionStatus.denied:
-        icon = Icons.location_disabled;
+        icon = PhosphorIconsRegular.gpsSlash;
         title = 'Location needed';
         bodyMessage =
             'We need location to track your runs and show your route.';
         buttonText = 'Allow location';
       case PermissionStatus.deniedForever:
-        icon = Icons.settings_outlined;
+        icon = PhosphorIconsRegular.gear;
         title = 'Location blocked';
         bodyMessage =
             'You permanently blocked location access. To fix this:\n\n1. Tap "Open settings" below\n2. Tap "Permissions"\n3. Tap "Location"\n4. Select "While using the app"';
@@ -2493,7 +2458,7 @@ class _RunScreenState extends State<RunScreen>
               ),
               child: Row(
                 children: [
-                  Icon(Icons.check_circle_outline, size: 14, color: c.success),
+                  Icon(PhosphorIconsRegular.checkCircle, size: 14, color: c.success),
                   const SizedBox(width: 8),
                   Text(
                     _milestoneHint,
@@ -2958,7 +2923,7 @@ class _RunScreenState extends State<RunScreen>
                       ),
                     ),
                   ),
-                  Icon(Icons.gps_off, color: context.colors.onAccent, size: 16),
+                  Icon(PhosphorIconsRegular.gpsSlash, color: context.colors.onAccent, size: 16),
                 ],
               ),
             ),

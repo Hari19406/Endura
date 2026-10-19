@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:run_app/models/run_source.dart';
 import 'package:run_app/screens/history_tab.dart';
 import 'package:run_app/theme/app_theme.dart';
 import 'package:run_app/utils/database_service.dart';
@@ -307,6 +309,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel(RegExp(r'^Easy Run')), findsNothing);
       expect(find.bySemanticsLabel(RegExp(r'^Tempo run')), findsWidgets);
+      semantics.dispose();
+    });
+  });
+
+  group('HistoryTab imported runs', () {
+    testWidgets('only watch imports get the watch cue, labelled by app', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await _pump(
+        tester,
+        records: [
+          RunRecord(
+            id: 9,
+            distanceKm: 5,
+            averagePace: '5:00',
+            durationSeconds: 1500,
+            date: DateTime(2026, 10, 18),
+            routePolyline: '',
+            source: RunSource.healthConnect,
+            sourceApp: 'Garmin Connect',
+            externalId: 'hc-9',
+          ),
+          _records.first,
+        ],
+      );
+
+      expect(find.byIcon(PhosphorIconsRegular.watch), findsOneWidget);
+      // Merged into the card's button node, so check the annotation itself.
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.label == 'Recorded with Garmin Connect',
+        ),
+        findsOneWidget,
+      );
       semantics.dispose();
     });
   });

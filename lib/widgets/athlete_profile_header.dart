@@ -6,6 +6,7 @@
 // (Edit Profile for self, Follow / Following toggle for others).
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/athlete_profile.dart';
 import '../screens/athlete_list_screen.dart' show AthleteAvatar;
@@ -31,7 +32,7 @@ class _ProBadge extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.workspace_premium_rounded, size: 11, color: gold),
+            Icon(PhosphorIconsRegular.crown, size: 11, color: gold),
             const SizedBox(width: 3),
             Text(
               'PRO',
@@ -134,7 +135,7 @@ class AthleteProfileHeader extends StatelessWidget {
                       Row(
                         children: [
                           Icon(
-                            Icons.place_outlined,
+                            PhosphorIconsRegular.mapPin,
                             size: 13,
                             color: c.textTertiary,
                           ),

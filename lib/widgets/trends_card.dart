@@ -12,11 +12,13 @@
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../services/best_efforts_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/trend_analytics.dart';
 import '../utils/unit_utils.dart';
+import 'glass_surface.dart';
 import 'stats/stats_card.dart';
 
 typedef BestEffortSeriesLoader =
@@ -241,7 +243,7 @@ class _TrendsCardState extends State<TrendsCard> {
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(Icons.expand_more, size: 18, color: p.label),
+              Icon(PhosphorIconsRegular.caretDown, size: 18, color: p.label),
             ],
           ),
         ),
@@ -264,9 +266,8 @@ class _TrendsCardState extends State<TrendsCard> {
   Future<void> _openMetricSheet() async {
     final c = context.colors;
     final p = StatsPalette.of(context);
-    final picked = await showModalBottomSheet<TrendMetric>(
+    final picked = await showGlassBottomSheet<TrendMetric>(
       context: context,
-      backgroundColor: c.surface,
       showDragHandle: true,
       // Size to the content (not the default 9/16-of-screen cap), keep it
       // clear of the status bar / notch, and never taller than 85% of the
@@ -314,7 +315,7 @@ class _TrendsCardState extends State<TrendsCard> {
                         ),
                       ),
                       if (m == _metric)
-                        Icon(Icons.check, size: 18, color: p.chart),
+                        Icon(PhosphorIconsRegular.check, size: 18, color: p.chart),
                     ],
                   ),
                 ),

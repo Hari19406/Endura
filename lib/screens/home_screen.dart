@@ -19,6 +19,7 @@ import '../widgets/unlock_training_bottom_sheet.dart';
 import '../models/scheduled_workout_context.dart';
 import '../engines/progression_decision.dart';
 import 'package:intl/intl.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../engines/memory/engine_memory_service.dart';
 import '../engines/memory/engine_memory.dart';
@@ -53,6 +54,7 @@ import '../utils/unit_utils.dart';
 
 // Import the shortened onboarding for post-plan re-onboarding.
 import '../onboarding/onboarding_screen.dart' show OnboardingScreen;
+import '../widgets/glass_card.dart';
 
 enum WorkoutCategory { easy, tempo, interval, long, rest }
 
@@ -86,32 +88,32 @@ WorkoutDisplayStyle _workoutDisplayStyle(WorkoutIntent intent) {
     WorkoutIntent.aerobicBase => const WorkoutDisplayStyle(
       category: WorkoutCategory.easy,
       badgeLabel: 'EASY',
-      icon: Icons.directions_run,
+      icon: PhosphorIconsRegular.personSimpleRun,
     ),
     WorkoutIntent.endurance => const WorkoutDisplayStyle(
       category: WorkoutCategory.long,
       badgeLabel: 'ENDURANCE',
-      icon: Icons.landscape_outlined,
+      icon: PhosphorIconsRegular.mountains,
     ),
     WorkoutIntent.threshold => const WorkoutDisplayStyle(
       category: WorkoutCategory.tempo,
       badgeLabel: 'QUALITY',
-      icon: Icons.bolt,
+      icon: PhosphorIconsRegular.lightning,
     ),
     WorkoutIntent.vo2max => const WorkoutDisplayStyle(
       category: WorkoutCategory.interval,
       badgeLabel: 'QUALITY',
-      icon: Icons.repeat_rounded,
+      icon: PhosphorIconsRegular.repeat,
     ),
     WorkoutIntent.speed => const WorkoutDisplayStyle(
       category: WorkoutCategory.interval,
       badgeLabel: 'SPEED',
-      icon: Icons.flash_on,
+      icon: PhosphorIconsRegular.lightning,
     ),
     WorkoutIntent.raceSpecific => const WorkoutDisplayStyle(
       category: WorkoutCategory.tempo,
       badgeLabel: 'RACE PACE',
-      icon: Icons.flag_outlined,
+      icon: PhosphorIconsRegular.flag,
     ),
   };
 }
@@ -273,31 +275,31 @@ class WorkoutCard extends StatelessWidget {
         return const WorkoutDisplayStyle(
           category: WorkoutCategory.tempo,
           badgeLabel: 'QUALITY',
-          icon: Icons.bolt,
+          icon: PhosphorIconsRegular.lightning,
         );
       case WorkoutCategory.interval:
         return const WorkoutDisplayStyle(
           category: WorkoutCategory.interval,
           badgeLabel: 'QUALITY',
-          icon: Icons.repeat_rounded,
+          icon: PhosphorIconsRegular.repeat,
         );
       case WorkoutCategory.long:
         return const WorkoutDisplayStyle(
           category: WorkoutCategory.long,
           badgeLabel: 'ENDURANCE',
-          icon: Icons.landscape_outlined,
+          icon: PhosphorIconsRegular.mountains,
         );
       case WorkoutCategory.rest:
         return const WorkoutDisplayStyle(
           category: WorkoutCategory.rest,
           badgeLabel: 'REST',
-          icon: Icons.bedtime_outlined,
+          icon: PhosphorIconsRegular.moon,
         );
       case WorkoutCategory.easy:
         return const WorkoutDisplayStyle(
           category: WorkoutCategory.easy,
           badgeLabel: 'EASY',
-          icon: Icons.directions_run,
+          icon: PhosphorIconsRegular.personSimpleRun,
         );
     }
   }
@@ -313,11 +315,7 @@ class WorkoutCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: c.border, width: 1.0),
-      ),
+      decoration: glassCardDecoration(c),
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
@@ -368,7 +366,7 @@ class WorkoutCard extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            Icons.chat_bubble_outline_rounded,
+                            PhosphorIconsRegular.chatCircle,
                             size: 11,
                             color: c.chartAccent,
                           ),
@@ -393,7 +391,7 @@ class WorkoutCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
-                    Icons.lock_outline_rounded,
+                    PhosphorIconsRegular.lock,
                     size: 22,
                     color: c.textTertiary,
                   ),
@@ -468,7 +466,7 @@ class WorkoutCard extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      Icons.check_circle_rounded,
+                      PhosphorIconsFill.checkCircle,
                       size: 16,
                       color: c.success,
                     ),
@@ -505,7 +503,11 @@ class WorkoutCard extends StatelessWidget {
                 Row(
                   children: [
                     if (workout.distance != null)
-                      _chipWidget(context, Icons.straighten, workout.distance!),
+                      _chipWidget(
+                        context,
+                        PhosphorIconsRegular.ruler,
+                        workout.distance!,
+                      ),
                     const Spacer(),
                     if (!_isEmpty && onTap != null)
                       GestureDetector(
@@ -538,7 +540,7 @@ class WorkoutCard extends StatelessWidget {
                               ),
                               const SizedBox(width: 5),
                               const Icon(
-                                Icons.arrow_forward_rounded,
+                                PhosphorIconsRegular.arrowRight,
                                 size: 13,
                                 color: Colors.white,
                               ),
@@ -597,7 +599,7 @@ class _CompletedBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.check_rounded, size: 13, color: c.success),
+          Icon(PhosphorIconsRegular.check, size: 13, color: c.success),
           const SizedBox(width: 5),
           Text(
             'COMPLETED',
@@ -651,6 +653,7 @@ class _HomeScreenState extends State<HomeScreen>
   CoachMessage? _coachMessage;
   WorkoutDisplayModel? _workoutModel;
   bool _isLoading = true;
+
   /// Serialises loads: never two at once, and a refresh requested mid-load
   /// (e.g. a run completing) runs once more afterwards instead of being lost.
   late final SerialRefresh _refresh = SerialRefresh(_loadDataOnce);
@@ -1615,7 +1618,7 @@ class _HomeScreenState extends State<HomeScreen>
         actions: [
           IconButton(
             icon: Icon(
-              Icons.notifications_outlined,
+              PhosphorIconsRegular.bell,
               color: c.textTertiary,
               size: 22,
             ),
@@ -1648,7 +1651,12 @@ class _HomeScreenState extends State<HomeScreen>
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            24 + MediaQuery.paddingOf(context).bottom,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1793,7 +1801,7 @@ class _HomeScreenState extends State<HomeScreen>
                             ),
                             const SizedBox(width: 2),
                             Icon(
-                              Icons.chevron_right,
+                              PhosphorIconsRegular.caretRight,
                               size: 14,
                               color: context.colors.textTertiary,
                             ),
@@ -1841,11 +1849,11 @@ class _HomeScreenState extends State<HomeScreen>
     final c = context.colors;
     final weather = _weather!;
     final icon = switch (weather.condition) {
-      WeatherCondition.clear => Icons.wb_sunny_outlined,
-      WeatherCondition.cloudy => Icons.cloud_outlined,
-      WeatherCondition.rain => Icons.water_drop_outlined,
-      WeatherCondition.snow => Icons.ac_unit,
-      WeatherCondition.fog => Icons.foggy,
+      WeatherCondition.clear => PhosphorIconsRegular.sun,
+      WeatherCondition.cloudy => PhosphorIconsRegular.cloud,
+      WeatherCondition.rain => PhosphorIconsRegular.drop,
+      WeatherCondition.snow => PhosphorIconsRegular.snowflake,
+      WeatherCondition.fog => PhosphorIconsRegular.cloudFog,
     };
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -1888,11 +1896,7 @@ class _HomeScreenState extends State<HomeScreen>
     return Container(
       width: width,
       height: 190,
-      decoration: BoxDecoration(
-        color: context.colors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: context.colors.border, width: 1.0),
-      ),
+      decoration: glassCardDecoration(context.colors),
       padding: const EdgeInsets.all(18),
       child: child,
     );
@@ -1971,7 +1975,11 @@ class _HomeScreenState extends State<HomeScreen>
                     color: c.textSecondary,
                   ),
                 ),
-                Icon(Icons.chevron_right, size: 18, color: c.textSecondary),
+                Icon(
+                  PhosphorIconsRegular.caretRight,
+                  size: 18,
+                  color: c.textSecondary,
+                ),
               ],
             ),
             // Same MaterializedWeekStrip widget PlanOverviewScreen renders

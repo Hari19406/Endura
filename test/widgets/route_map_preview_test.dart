@@ -87,9 +87,12 @@ void main() {
     expect(line.polylines.single.points, hasLength(_route.length));
     expect(line.polylines.single.color, StatsPalette.lightChart);
 
-    final dots = t.widget<CircleLayer>(find.byType(CircleLayer)).circles;
+    final dots = t.widget<MarkerLayer>(find.byType(MarkerLayer)).markers;
     expect(dots.first.point.latitude, closeTo(_route.first['lat']!, 1e-9));
     expect(dots.last.point.latitude, closeTo(_route.last['lat']!, 1e-9));
+    // Start = green dot, finish = checkered circle.
+    expect(find.byKey(const Key('route-start-marker')), findsOneWidget);
+    expect(find.byKey(const Key('route-finish-marker')), findsOneWidget);
     provider.close();
   });
 
@@ -171,10 +174,7 @@ void main() {
       expect(tiles.urlTemplate, contains(style));
       expect(provider.headers['User-Agent'], contains('com.hari.endura'));
       expect(find.byKey(const Key('map-attribution')), findsOneWidget);
-      expect(
-        find.text('© OpenStreetMap'),
-        findsOneWidget,
-      );
+      expect(find.text('© OpenStreetMap'), findsOneWidget);
       provider.close();
     });
   }

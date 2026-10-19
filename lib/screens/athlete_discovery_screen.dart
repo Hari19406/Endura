@@ -8,6 +8,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/athlete_profile.dart';
 import '../services/social_service.dart';
@@ -117,11 +118,11 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
             decoration: InputDecoration(
               hintText: 'Search runners by name or city',
               hintStyle: TextStyle(color: c.textFaint, fontSize: 14),
-              prefixIcon: Icon(Icons.search, size: 20, color: c.textTertiary),
+              prefixIcon: Icon(PhosphorIconsRegular.magnifyingGlass, size: 20, color: c.textTertiary),
               suffixIcon: _query.isEmpty
                   ? null
                   : IconButton(
-                      icon: Icon(Icons.close, size: 18, color: c.textTertiary),
+                      icon: Icon(PhosphorIconsRegular.x, size: 18, color: c.textTertiary),
                       onPressed: _clear,
                       tooltip: 'Clear',
                     ),
@@ -155,7 +156,7 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
     if (_query.isEmpty) {
       if (_suggested.isEmpty) {
         return _Hint(
-          icon: Icons.search,
+          icon: PhosphorIconsRegular.magnifyingGlass,
           text: 'Search runners by name or city.',
         );
       }
@@ -188,7 +189,7 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
     final results = _results ?? const [];
     if (results.isEmpty) {
       return _Hint(
-        icon: Icons.person_off_outlined,
+        icon: PhosphorIconsRegular.userMinus,
         text: "No runners found matching '$_query'.",
       );
     }

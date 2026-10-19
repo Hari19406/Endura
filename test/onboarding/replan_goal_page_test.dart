@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/onboarding/next_goal.dart';
 import 'package:run_app/onboarding/onboarding_pages.dart';
 import 'package:run_app/onboarding/onboarding_screen.dart';
@@ -74,7 +75,7 @@ void main() {
     expect(
       find.descendant(
         of: _row('Intro to running'),
-        matching: find.byIcon(Icons.check),
+        matching: find.byIcon(PhosphorIconsRegular.check),
       ),
       findsOneWidget,
     );
@@ -138,7 +139,7 @@ void main() {
       findsOneWidget,
     );
     // Back on the race page returns to the goal page, not out of the flow.
-    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.tap(find.byIcon(PhosphorIconsRegular.caretLeft));
     await _settle(tester);
     expect(find.text(_goalTitle), findsOneWidget);
   });

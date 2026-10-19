@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_colors.dart';
 import '../engines/memory/engine_memory_service.dart';
@@ -11,6 +12,7 @@ import '../services/profile_service.dart';
 import '../services/training_days_service.dart';
 import '../utils/plan_goal_copy.dart';
 import '../widgets/ambient_scaffold.dart';
+import '../widgets/glass_surface.dart';
 
 class ManagePlanScreen extends StatefulWidget {
   final VoidCallback? onPlanChanged;
@@ -166,9 +168,8 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
   }
 
   Future<void> _confirmDeletePlan() async {
-    final confirmed = await showModalBottomSheet<bool>(
+    final confirmed = await showGlassBottomSheet<bool>(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) {
         final c = ctx.colors;
@@ -176,11 +177,8 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
         return SafeArea(
           top: false,
           child: Container(
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(22),
-              ),
+            decoration: const BoxDecoration(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
             ),
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             child: Column(
@@ -492,7 +490,7 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
-                Icons.calendar_today_rounded,
+                PhosphorIconsRegular.calendar,
                 size: 20,
                 color: c.accent,
               ),
@@ -630,7 +628,7 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.warning_amber_rounded, size: 16, color: c.danger),
+              Icon(PhosphorIconsRegular.warning, size: 16, color: c.danger),
               const SizedBox(width: 8),
               Text(
                 'DANGER ZONE',
@@ -697,7 +695,7 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: c.textPrimary),
+          icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),

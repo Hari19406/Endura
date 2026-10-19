@@ -15,6 +15,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../engines/plan/materialized_plan.dart';
@@ -23,6 +24,7 @@ import '../services/coaching_insights_loader.dart';
 import '../theme/app_colors.dart';
 import '../utils/coaching_insights.dart';
 import '../utils/unit_utils.dart';
+import 'glass_card.dart';
 
 const String kCoachingInsightSeenPref = 'coaching_insight_seen_fingerprint';
 
@@ -150,11 +152,7 @@ class _CoachingInsightCardState extends State<CoachingInsightCard> {
       key: const Key('coaching-insight-card'),
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: c.border),
-      ),
+      decoration: glassCardDecoration(c),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -249,7 +247,7 @@ class _CoachingInsightCardState extends State<CoachingInsightCard> {
               Row(
                 children: [
                   Icon(
-                    Icons.info_outline_rounded,
+                    PhosphorIconsRegular.info,
                     size: 13,
                     color: c.textTertiary,
                   ),

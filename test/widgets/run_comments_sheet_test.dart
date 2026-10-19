@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/models/feed_run.dart';
 import 'package:run_app/screens/feed_screen.dart';
 import 'package:run_app/theme/app_theme.dart';
@@ -57,7 +58,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(TextField), findsOneWidget);
-    expect(find.byIcon(Icons.send_rounded), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsRegular.paperPlaneRight), findsOneWidget);
   });
 
   testWidgets('send with a failed post rolls back and keeps the draft', (
@@ -78,7 +79,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), 'Nice pace!');
-    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.tap(find.byIcon(PhosphorIconsRegular.paperPlaneRight));
 
     // post fails (no Supabase) → rollback + snackbar + draft restored.
     // Explicit pumps rather than pumpAndSettle (SnackBar auto-dismiss timer).
@@ -111,7 +112,7 @@ void main() {
     // The card renders the "2" badge over the comment icon.
     expect(find.text('2'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.mode_comment_outlined));
+    await tester.tap(find.byIcon(PhosphorIconsRegular.chatCircle));
     await tester.pumpAndSettle();
 
     expect(find.text('Comments'), findsOneWidget);

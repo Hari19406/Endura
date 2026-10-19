@@ -10,10 +10,12 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../services/analytics_service.dart' show Analytics;
 import '../services/plan_restart_service.dart';
 import '../theme/app_colors.dart';
+import 'glass_surface.dart';
 
 class RestartPlanBanner extends StatelessWidget {
   /// Called after the plan has been successfully restarted, so the caller can
@@ -56,7 +58,7 @@ class RestartPlanBanner extends StatelessWidget {
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
-                  Icons.restart_alt_rounded,
+                  PhosphorIconsRegular.arrowCounterClockwise,
                   size: 20,
                   color: c.chartAccent,
                 ),
@@ -86,7 +88,7 @@ class RestartPlanBanner extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(Icons.chevron_right_rounded, color: c.textTertiary),
+              Icon(PhosphorIconsRegular.caretRight, color: c.textTertiary),
             ],
           ),
         ),
@@ -96,9 +98,8 @@ class RestartPlanBanner extends StatelessWidget {
 
   void _openSheet(BuildContext context) {
     Analytics.capture('restart_plan_banner_tapped');
-    showModalBottomSheet<void>(
+    showGlassBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => RestartPlanBottomSheet(onRestarted: onRestarted),
     );
@@ -172,7 +173,6 @@ class _RestartPlanBottomSheetState extends State<RestartPlanBottomSheet> {
 
     return Container(
       decoration: BoxDecoration(
-        color: c.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
       ),
       child: SafeArea(
@@ -187,7 +187,7 @@ class _RestartPlanBottomSheetState extends State<RestartPlanBottomSheet> {
                 Align(
                   alignment: Alignment.topLeft,
                   child: IconButton(
-                    icon: Icon(Icons.close_rounded, color: c.textSecondary),
+                    icon: Icon(PhosphorIconsRegular.x, color: c.textSecondary),
                     onPressed: _busy
                         ? null
                         : () => Navigator.of(context).pop(),
@@ -202,7 +202,7 @@ class _RestartPlanBottomSheetState extends State<RestartPlanBottomSheet> {
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      Icons.calendar_today_rounded,
+                      PhosphorIconsRegular.calendar,
                       size: 26,
                       color: c.chartAccent,
                     ),
@@ -260,7 +260,7 @@ class _RestartPlanBottomSheetState extends State<RestartPlanBottomSheet> {
                       Row(
                         children: [
                           Icon(
-                            Icons.info_outline_rounded,
+                            PhosphorIconsRegular.info,
                             size: 16,
                             color: c.textSecondary,
                           ),

@@ -11,12 +11,14 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../config/feature_flags.dart';
 import '../theme/app_colors.dart';
 import '../engines/daily/pre_run_scaler.dart';
 import '../engines/config/workout_template_library.dart';
 import '../services/coach_message_builder.dart' as message;
 import '../engines/memory/engine_memory_service.dart';
+import '../widgets/glass_surface.dart';
 
 // ============================================================================
 // ENTRY POINT
@@ -32,10 +34,9 @@ Future<void> showPreRunCheck({
     onProceed(coachMessage);
     return Future<void>.value();
   }
-  return showModalBottomSheet(
+  return showGlassBottomSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => _PreRunCheckSheet(
       coachMessage: coachMessage,
       onProceed: onProceed,
@@ -141,7 +142,6 @@ class _PreRunCheckSheetState extends State<_PreRunCheckSheet> {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: context.colors.background,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       ),
       padding: EdgeInsets.fromLTRB(
@@ -395,7 +395,7 @@ class _StepShell extends StatelessWidget {
             child: Row(
               children: [
                 Icon(
-                  Icons.arrow_back_ios_rounded,
+                  PhosphorIconsRegular.caretLeft,
                   size: 13,
                   color: c.textTertiary,
                 ),
@@ -475,7 +475,7 @@ class _OptionCard extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.arrow_forward_ios_rounded, size: 13, color: c.textFaint),
+            Icon(PhosphorIconsRegular.caretRight, size: 13, color: c.textFaint),
           ],
         ),
       ),

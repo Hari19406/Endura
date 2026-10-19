@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'dart:math' as math;
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
@@ -243,7 +244,7 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),
-                icon: const Icon(Icons.share, size: 20),
+                icon: const Icon(PhosphorIconsRegular.export, size: 20),
                 label: const Text(
                   'Share',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
@@ -266,7 +267,7 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
                     borderRadius: BorderRadius.circular(16),
                   ),
                 ),
-                icon: const Icon(Icons.delete_outline, size: 20),
+                icon: const Icon(PhosphorIconsRegular.trash, size: 20),
                 label: const Text(
                   'Delete workout',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
@@ -284,7 +285,7 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
             backgroundColor: const Color(0xFF0A0A0A),
             surfaceTintColor: Colors.transparent,
             leading: IconButton(
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              icon: const Icon(PhosphorIconsRegular.arrowLeft, color: Colors.white),
               onPressed: () {
                 HapticFeedback.lightImpact();
                 Navigator.pop(context);
@@ -316,7 +317,7 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
                             ),
                             child: const Center(
                               child: Icon(
-                                Icons.directions_run,
+                                PhosphorIconsRegular.personSimpleRun,
                                 color: Colors.white12,
                                 size: 80,
                               ),

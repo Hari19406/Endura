@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'onboarding_screen.dart' show EC, ET;
 import '../../engines/config/archetype_table.dart';
 import '../../engines/core/vdot_calculator.dart'
@@ -163,7 +164,7 @@ class _Row extends StatelessWidget {
                 ),
               ),
               child: selected
-                  ? const Icon(Icons.check, size: 13, color: EC.black)
+                  ? const Icon(PhosphorIconsRegular.check, size: 13, color: EC.black)
                   : null,
             ),
           ],
@@ -212,7 +213,7 @@ class OPageIntro extends StatelessWidget {
                 ),
               ),
               child: const Icon(
-                Icons.directions_run_rounded,
+                PhosphorIconsRegular.personSimpleRun,
                 size: 36,
                 color: EC.teal,
               ),
@@ -372,7 +373,7 @@ class OPageGoal extends StatelessWidget {
         const SizedBox(height: 10),
         _firstTimerRow(
           distanceKey: '5k',
-          icon: Icons.flag_outlined,
+          icon: PhosphorIconsRegular.flag,
           iconBg: EC.tealBg,
           iconFg: EC.teal,
           label: 'Train for your first 5K',
@@ -383,7 +384,7 @@ class OPageGoal extends StatelessWidget {
         const SizedBox(height: 10),
         _firstTimerRow(
           distanceKey: '10k',
-          icon: Icons.explore_outlined,
+          icon: PhosphorIconsRegular.compass,
           iconBg: EC.blueBg,
           iconFg: EC.teal,
           label: 'Train for your first 10K',
@@ -394,7 +395,7 @@ class OPageGoal extends StatelessWidget {
         const SizedBox(height: 10),
         _firstTimerRow(
           distanceKey: 'half_marathon',
-          icon: Icons.workspace_premium_outlined,
+          icon: PhosphorIconsRegular.crown,
           iconBg: EC.violetBg,
           iconFg: EC.violet,
           label: 'Train for your first half',
@@ -403,7 +404,7 @@ class OPageGoal extends StatelessWidget {
         const SizedBox(height: 10),
         _firstTimerRow(
           distanceKey: 'marathon',
-          icon: Icons.military_tech_outlined,
+          icon: PhosphorIconsRegular.medal,
           iconBg: EC.redBg,
           iconFg: EC.red,
           label: 'Train for your first marathon',
@@ -421,7 +422,7 @@ class OPageGoal extends StatelessWidget {
           _Row(
             leading: _iconBox(
               EC.tealBgAlt,
-              Icons.monitor_heart_outlined,
+              PhosphorIconsRegular.heartbeat,
               EC.teal,
             ),
             label: 'General fitness',
@@ -434,7 +435,7 @@ class OPageGoal extends StatelessWidget {
           )
         else
           const _ComingSoonRow(
-            icon: Icons.monitor_heart_outlined,
+            icon: PhosphorIconsRegular.heartbeat,
             iconBg: EC.tealBgAlt,
             iconFg: EC.teal,
             label: 'General fitness',
@@ -443,7 +444,7 @@ class OPageGoal extends StatelessWidget {
         const SizedBox(height: 10),
         if (onSelectRunFaster != null)
           _Row(
-            leading: _iconBox(EC.tealBgAlt, Icons.bolt, EC.teal),
+            leading: _iconBox(EC.tealBgAlt, PhosphorIconsRegular.lightning, EC.teal),
             label: 'Run faster',
             sub:
                 'No race date. A tempo run and an interval session most '
@@ -454,7 +455,7 @@ class OPageGoal extends StatelessWidget {
           )
         else
           const _ComingSoonRow(
-            icon: Icons.bolt,
+            icon: PhosphorIconsRegular.lightning,
             iconBg: EC.tealBgAlt,
             iconFg: EC.teal,
             label: 'Run faster (general fitness)',
@@ -468,7 +469,7 @@ class OPageGoal extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         const _ComingSoonRow(
-          icon: Icons.directions_walk,
+          icon: PhosphorIconsRegular.personSimpleWalk,
           iconBg: EC.blueBg,
           iconFg: EC.teal,
           label: 'Get back into running',
@@ -478,7 +479,7 @@ class OPageGoal extends StatelessWidget {
         const SizedBox(height: 10),
         if (onSelectIntro != null)
           _Row(
-            leading: _iconBox(EC.violetBg, Icons.auto_awesome, EC.violet),
+            leading: _iconBox(EC.violetBg, PhosphorIconsRegular.sparkle, EC.violet),
             label: 'Intro to running',
             sub:
                 'A friendly walk/run plan, three sessions a week, building to '
@@ -489,7 +490,7 @@ class OPageGoal extends StatelessWidget {
           )
         else
           const _ComingSoonRow(
-            icon: Icons.auto_awesome,
+            icon: PhosphorIconsRegular.sparkle,
             iconBg: EC.violetBg,
             iconFg: EC.violet,
             label: 'Intro to running',
@@ -497,7 +498,7 @@ class OPageGoal extends StatelessWidget {
           ),
         const SizedBox(height: 10),
         const _ComingSoonRow(
-          icon: Icons.medical_services_outlined,
+          icon: PhosphorIconsRegular.firstAidKit,
           iconBg: EC.orangeBg,
           iconFg: EC.orange,
           label: 'Return from injury',
@@ -543,7 +544,7 @@ class OPageGoal extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       child: const Center(
-        child: Icon(Icons.emoji_events_outlined, color: EC.amber, size: 22),
+        child: Icon(PhosphorIconsRegular.trophy, color: EC.amber, size: 22),
       ),
     ),
     label: 'Upcoming race',
@@ -703,7 +704,7 @@ class OPageExperience extends StatelessWidget {
   static const _opts = [
     (
       'just_starting',
-      Icons.spa_outlined,
+      PhosphorIconsRegular.flowerLotus,
       EC.blueBg,
       EC.teal,
       'Just getting started',
@@ -711,7 +712,7 @@ class OPageExperience extends StatelessWidget {
     ),
     (
       'early',
-      Icons.trending_up_rounded,
+      PhosphorIconsRegular.trendUp,
       EC.tealBgAlt,
       EC.teal,
       'Early stages',
@@ -719,7 +720,7 @@ class OPageExperience extends StatelessWidget {
     ),
     (
       'regular',
-      Icons.directions_run_rounded,
+      PhosphorIconsRegular.personSimpleRun,
       EC.violetBg,
       EC.violet,
       'Regular runner',
@@ -727,7 +728,7 @@ class OPageExperience extends StatelessWidget {
     ),
     (
       'seasoned',
-      Icons.military_tech_outlined,
+      PhosphorIconsRegular.medal,
       EC.orangeBg,
       EC.orange,
       'Seasoned runner',
@@ -735,7 +736,7 @@ class OPageExperience extends StatelessWidget {
     ),
     (
       'competitive',
-      Icons.emoji_events_outlined,
+      PhosphorIconsRegular.trophy,
       EC.redBg,
       EC.red,
       'Competitive athlete',
@@ -1165,7 +1166,7 @@ class OPageRunCapability extends StatelessWidget {
                   _Row(
                     leading: _iconBox(
                       EC.tealBgAlt,
-                      Icons.timer_outlined,
+                      PhosphorIconsRegular.timer,
                       EC.teal,
                     ),
                     label: c.label,
@@ -1254,7 +1255,7 @@ class OPageDaysCount extends StatelessWidget {
                           const Spacer(),
                           if (sel)
                             const Icon(
-                              Icons.check_circle_rounded,
+                              PhosphorIconsFill.checkCircle,
                               size: 20,
                               color: EC.teal,
                             ),
@@ -1400,7 +1401,7 @@ class OPageDayPicker extends StatelessWidget {
                           ),
                           child: sel
                               ? const Icon(
-                                  Icons.check,
+                                  PhosphorIconsRegular.check,
                                   size: 14,
                                   color: EC.black,
                                 )
@@ -1502,7 +1503,7 @@ class OPageLongRunDay extends StatelessWidget {
                         const Spacer(),
                         if (sel)
                           const Icon(
-                            Icons.check_circle_rounded,
+                            PhosphorIconsFill.checkCircle,
                             size: 20,
                             color: EC.teal,
                           ),
@@ -1551,7 +1552,7 @@ class OPageIntensity extends StatelessWidget {
           _Row(
             leading: _iconBox(
               EC.tealBg,
-              Icons.sentiment_satisfied_rounded,
+              PhosphorIconsRegular.smiley,
               EC.teal,
             ),
             label: 'Finish comfortably',
@@ -1563,7 +1564,7 @@ class OPageIntensity extends StatelessWidget {
           _Row(
             leading: _iconBox(
               EC.violetBg,
-              Icons.trending_up_rounded,
+              PhosphorIconsRegular.trendUp,
               EC.violet,
             ),
             label: 'Improve steadily',
@@ -1573,7 +1574,7 @@ class OPageIntensity extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           _Row(
-            leading: _iconBox(EC.orangeBg, Icons.bolt_rounded, EC.orange),
+            leading: _iconBox(EC.orangeBg, PhosphorIconsRegular.lightning, EC.orange),
             label: 'Peak performance',
             sub: 'Push limits and hit a PR',
             selected: selected == 'performance',
@@ -1832,7 +1833,7 @@ class _OPagePlanTimelineState extends State<OPagePlanTimeline> {
                       const Spacer(),
                       if (sel)
                         const Icon(
-                          Icons.check_circle_rounded,
+                          PhosphorIconsFill.checkCircle,
                           size: 20,
                           color: EC.teal,
                         ),
@@ -1890,8 +1891,8 @@ class _OPagePlanTimelineState extends State<OPagePlanTimeline> {
                   const Spacer(),
                   Icon(
                     widget.raceDate != null
-                        ? Icons.check_circle_rounded
-                        : Icons.chevron_right_rounded,
+                        ? PhosphorIconsFill.checkCircle
+                        : PhosphorIconsRegular.caretRight,
                     size: 20,
                     color: widget.raceDate != null ? EC.teal : EC.muted,
                   ),
@@ -2458,7 +2459,7 @@ class OPageRaceDay extends StatelessWidget {
                           ),
                         if (sel)
                           const Icon(
-                            Icons.check_circle_rounded,
+                            PhosphorIconsFill.checkCircle,
                             size: 20,
                             color: EC.teal,
                           )
@@ -2658,7 +2659,7 @@ class _OPageBuildPlanState extends State<OPageBuildPlan>
                         ),
                       ),
                       child: done
-                          ? const Icon(Icons.check, size: 13, color: EC.black)
+                          ? const Icon(PhosphorIconsRegular.check, size: 13, color: EC.black)
                           : null,
                     ),
                     const SizedBox(width: 12),
@@ -2679,7 +2680,7 @@ class _OPageBuildPlanState extends State<OPageBuildPlan>
             Row(
               children: const [
                 Icon(
-                  Icons.cloud_off_rounded,
+                  PhosphorIconsRegular.cloudSlash,
                   size: 18,
                   color: EC.textSecondary,
                 ),
@@ -2900,7 +2901,7 @@ class _OPageWeeklyMileageState extends State<OPageWeeklyMileage> {
           Row(
             children: [
               _StepButton(
-                icon: Icons.remove_rounded,
+                icon: PhosphorIconsRegular.minus,
                 onTap: km > _range.min ? _decrement : null,
               ),
               const SizedBox(width: 16),
@@ -2970,7 +2971,7 @@ class _OPageWeeklyMileageState extends State<OPageWeeklyMileage> {
               ),
               const SizedBox(width: 16),
               _StepButton(
-                icon: Icons.add_rounded,
+                icon: PhosphorIconsRegular.plus,
                 onTap: km < _range.max ? _increment : null,
               ),
             ],
@@ -3010,8 +3011,8 @@ class _OPageWeeklyMileageState extends State<OPageWeeklyMileage> {
                       children: [
                         Icon(
                           belowMin
-                              ? Icons.warning_amber_rounded
-                              : Icons.bolt_rounded,
+                              ? PhosphorIconsRegular.warning
+                              : PhosphorIconsRegular.lightning,
                           size: 16,
                           color: belowMin ? EC.amber : EC.teal,
                         ),
@@ -3526,24 +3527,24 @@ class OPageWelcome extends StatelessWidget {
                   runSpacing: 8,
                   children: [
                     if (raceDate != null)
-                      _infoChip(Icons.event_outlined, _dLabel(raceDate!)),
+                      _infoChip(PhosphorIconsRegular.calendarBlank, _dLabel(raceDate!)),
                     _infoChip(
-                      Icons.calendar_month_outlined,
+                      PhosphorIconsRegular.calendar,
                       '$planWeeks weeks',
                     ),
                     // Intro to running is time based: sessions, not km.
                     if (isIntroGoal(goal))
                       _infoChip(
-                        Icons.directions_walk,
+                        PhosphorIconsRegular.personSimpleWalk,
                         '$runsPerWeek walk/runs a week',
                       )
                     else ...[
                       _infoChip(
-                        Icons.directions_run_rounded,
+                        PhosphorIconsRegular.personSimpleRun,
                         '$runsPerWeek runs/week',
                       ),
                       _infoChip(
-                        Icons.route_outlined,
+                        PhosphorIconsRegular.path,
                         '~${vg.loKm}–${vg.hiKm} km/wk',
                       ),
                     ],
@@ -3861,7 +3862,7 @@ class _OPageRaceDetailsState extends State<OPageRaceDetails> {
               child: Row(
                 children: [
                   const Icon(
-                    Icons.calendar_today_rounded,
+                    PhosphorIconsRegular.calendar,
                     color: EC.teal,
                     size: 17,
                   ),
@@ -4139,7 +4140,7 @@ class OPageWeeklyVolume extends StatelessWidget {
                         const SizedBox(width: 10),
                         if (sel)
                           const Icon(
-                            Icons.check_circle_rounded,
+                            PhosphorIconsFill.checkCircle,
                             size: 20,
                             color: EC.teal,
                           ),
@@ -4157,7 +4158,7 @@ class OPageWeeklyVolume extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(
-                    Icons.info_outline_rounded,
+                    PhosphorIconsRegular.info,
                     size: 16,
                     color: EC.textSecondary,
                   ),
@@ -4205,7 +4206,7 @@ class OPageRaceGoal extends StatelessWidget {
   static const _opts = [
     (
       'pr',
-      Icons.trending_up_rounded,
+      PhosphorIconsRegular.trendUp,
       EC.redBg,
       EC.red,
       'Set a PR',
@@ -4213,7 +4214,7 @@ class OPageRaceGoal extends StatelessWidget {
     ),
     (
       'target_time',
-      Icons.timer_outlined,
+      PhosphorIconsRegular.timer,
       EC.orangeBg,
       EC.orange,
       'Run a specific time',
@@ -4221,7 +4222,7 @@ class OPageRaceGoal extends StatelessWidget {
     ),
     (
       'finish',
-      Icons.flag_outlined,
+      PhosphorIconsRegular.flag,
       EC.tealBg,
       EC.teal,
       'Just complete it',
@@ -4229,7 +4230,7 @@ class OPageRaceGoal extends StatelessWidget {
     ),
     (
       'enjoy',
-      Icons.celebration_outlined,
+      PhosphorIconsRegular.confetti,
       EC.violetBg,
       EC.violet,
       'Enjoy the experience',
@@ -4237,7 +4238,7 @@ class OPageRaceGoal extends StatelessWidget {
     ),
     (
       'undecided',
-      Icons.help_outline_rounded,
+      PhosphorIconsRegular.question,
       EC.blueBg,
       EC.teal,
       'Not sure yet',
@@ -4667,8 +4668,8 @@ class OPageRunsPerWeek extends StatelessWidget {
                         children: [
                           Icon(
                             isRecommended
-                                ? Icons.star_rounded
-                                : Icons.tune_rounded,
+                                ? PhosphorIconsFill.star
+                                : PhosphorIconsRegular.slidersHorizontal,
                             size: 13,
                             color: isRecommended ? EC.teal : EC.textSecondary,
                           ),
@@ -4776,7 +4777,7 @@ class OPageRunsPerWeek extends StatelessWidget {
               if (g.maxRuns < kMaxRunsPerWeek) ...[
                 const SizedBox(height: 12),
                 _GuidanceNote(
-                  icon: Icons.shield_outlined,
+                  icon: PhosphorIconsRegular.shield,
                   tone: EC.textSecondary,
                   text:
                       'Capped at ${g.maxRuns} days for now — that is what your '
@@ -4808,19 +4809,19 @@ class OPageRunsPerWeek extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
                     _planRow(
-                      Icons.route_outlined,
+                      PhosphorIconsRegular.path,
                       'Weekly distance',
                       '$lo–$hi $unit',
                     ),
                     const SizedBox(height: 10),
                     _planRow(
-                      Icons.calendar_month_outlined,
+                      PhosphorIconsRegular.calendar,
                       'Runs per week',
                       '$runsPerWeek',
                     ),
                     const SizedBox(height: 10),
                     _planRow(
-                      Icons.bolt_rounded,
+                      PhosphorIconsRegular.lightning,
                       'Session mix',
                       // Week 1 / Base structure: 1 quality, 1 long, rest easy —
                       // keeps the 80/20 aerobic ratio at every frequency.
@@ -4833,7 +4834,7 @@ class OPageRunsPerWeek extends StatelessWidget {
               if (g.isStretch) ...[
                 const SizedBox(height: 14),
                 _GuidanceNote(
-                  icon: Icons.trending_up_rounded,
+                  icon: PhosphorIconsRegular.trendUp,
                   tone: EC.amber,
                   text:
                       'That is a big step up from your recent '
@@ -4925,7 +4926,7 @@ class _PlanWarningCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.warning_amber_rounded, size: 16, color: EC.amber),
+          const Icon(PhosphorIconsRegular.warning, size: 16, color: EC.amber),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -5054,7 +5055,7 @@ class OPagePlanStart extends StatelessWidget {
               child: Row(
                 children: [
                   const Icon(
-                    Icons.emoji_events_outlined,
+                    PhosphorIconsRegular.trophy,
                     size: 16,
                     color: EC.teal,
                   ),

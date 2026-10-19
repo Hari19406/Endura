@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_colors.dart';
 import '../widgets/ambient_scaffold.dart';
@@ -72,7 +73,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
         scrolledUnderElevation: 0,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: c.textPrimary),
+          icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -123,8 +124,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                         suffixIcon: IconButton(
                           icon: Icon(
                             _obscurePassword
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
+                                ? PhosphorIconsRegular.eyeSlash
+                                : PhosphorIconsRegular.eye,
                             color: c.textTertiary,
                             size: 20,
                           ),
@@ -163,8 +164,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                         suffixIcon: IconButton(
                           icon: Icon(
                             _obscureConfirm
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
+                                ? PhosphorIconsRegular.eyeSlash
+                                : PhosphorIconsRegular.eye,
                             color: c.textTertiary,
                             size: 20,
                           ),
@@ -195,7 +196,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                     child: Row(
                       children: [
                         const Icon(
-                          Icons.error_outline,
+                          PhosphorIconsRegular.warningCircle,
                           color: Color(0xFFD32F2F),
                           size: 18,
                         ),

@@ -67,8 +67,11 @@ void main() {
   test('light mode uses the approved darker teal', () {
     final p = StatsPalette.resolve(AppColors.light, Brightness.light);
     expect(p.chart, const Color(0xFF00897B));
-    // The shared token is left alone.
-    expect(AppColors.light.chartAccent, const Color(0xFF00E5CC));
+    // The shared light token is now a deeper teal that clears AA on white.
+    expect(
+      contrast(AppColors.light.chartAccent, AppColors.light.surface),
+      greaterThanOrEqualTo(4.5),
+    );
   });
 
   test('historical bars stay visibly lighter than the current bar', () {

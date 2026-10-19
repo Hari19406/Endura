@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -442,8 +443,8 @@ class _AuthScreenState extends State<AuthScreen> {
                     suffixIcon: IconButton(
                       icon: Icon(
                         _obscurePassword
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
+                            ? PhosphorIconsRegular.eyeSlash
+                            : PhosphorIconsRegular.eye,
                         color: _hintColor,
                         size: 20,
                       ),
@@ -499,7 +500,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     child: Row(
                       children: [
                         const Icon(
-                          Icons.error_outline,
+                          PhosphorIconsRegular.warningCircle,
                           color: _errorRed,
                           size: 18,
                         ),

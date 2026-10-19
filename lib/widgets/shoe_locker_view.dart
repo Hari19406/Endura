@@ -4,11 +4,13 @@
 // grouping. Read-only when [editable] is false (viewing another athlete).
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/shoe.dart';
 import '../theme/app_colors.dart';
 import '../utils/database_service.dart' show ShoeRunStats;
 import '../utils/unit_utils.dart';
+import 'glass_card.dart';
 
 class ShoeLockerView extends StatelessWidget {
   final List<Shoe> shoes;
@@ -43,7 +45,12 @@ class ShoeLockerView extends StatelessWidget {
       valueListenable: UnitUtils.useMilesNotifier,
       builder: (context, useMiles, _) => ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.fromLTRB(
+          24,
+          24,
+          24,
+          24 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           if (editable) ...[
             _AddButton(onAdd: onAdd),
@@ -124,9 +131,8 @@ class _ShoeCard extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: c.surface,
-          border: Border.all(color: c.border),
+        decoration: glassCardDecoration(
+          c,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
@@ -232,7 +238,7 @@ class _AddButton extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.add, size: 18, color: c.textPrimary),
+            Icon(PhosphorIconsRegular.plus, size: 18, color: c.textPrimary),
             const SizedBox(width: 8),
             Text(
               'Add a shoe',
@@ -263,7 +269,11 @@ class _EmptyLocker extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.directions_run, size: 40, color: c.textTertiary),
+            Icon(
+              PhosphorIconsRegular.personSimpleRun,
+              size: 40,
+              color: c.textTertiary,
+            ),
             const SizedBox(height: 12),
             Text(
               editable

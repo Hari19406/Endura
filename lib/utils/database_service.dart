@@ -74,6 +74,15 @@ class RunRecord {
   // recorded before this field existed. ─────────────────────────────────────
   final String? shoeId;
 
+  // ── Where the run came from. Null = recorded live by Endura on this phone
+  // (every run before this field existed). Imports set [source] to
+  // `RunSource.healthConnect` / `RunSource.appleHealth`, [sourceApp] to the
+  // app that wrote it ("Garmin Connect", "Samsung Health" ...) and
+  // [externalId] to the source's record id, which de-duplicates re-imports. ──
+  final String? source;
+  final String? sourceApp;
+  final String? externalId;
+
   const RunRecord({
     this.id,
     required this.distanceKm,
@@ -98,6 +107,9 @@ class RunRecord {
     this.title,
     this.weather,
     this.shoeId,
+    this.source,
+    this.sourceApp,
+    this.externalId,
   });
 
   Map<String, dynamic> toMap() => {
@@ -127,6 +139,9 @@ class RunRecord {
     if (title != null) 'title': title,
     if (weather != null) 'weather_json': jsonEncode(weather!.toJson()),
     if (shoeId != null) 'shoe_id': shoeId,
+    if (source != null) 'source': source,
+    if (sourceApp != null) 'source_app': sourceApp,
+    if (externalId != null) 'external_id': externalId,
   };
 
   factory RunRecord.fromMap(Map<String, dynamic> map) => RunRecord(
@@ -156,6 +171,9 @@ class RunRecord {
     title: map['title'] as String?,
     weather: RunWeather.tryParse(map['weather_json']),
     shoeId: map['shoe_id'] as String?,
+    source: map['source'] as String?,
+    sourceApp: map['source_app'] as String?,
+    externalId: map['external_id'] as String?,
   );
 
   static List<Map<String, dynamic>> _decodeSplits(String? json) {
@@ -332,7 +350,10 @@ class DatabaseService {
       //       NULL for older runs and runs without a weather lookup)
       // v14 → added `runs.shoe_id` (locker pair the run was done in; its
       //       distance counts toward that pair's mileage)
-      version: 14,
+      // v15 → added `runs.source`, `runs.source_app`, `runs.external_id`
+      //       (runs imported from Health Connect / Apple Health; NULL for
+      //       runs recorded live by Endura)
+      version: 15,
       onCreate: (db, _) => _createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         // Each migration block is additive and guarded by the old version so
@@ -513,6 +534,19 @@ class DatabaseService {
             debugPrint('[DB] shoe_id already exists, skipping: $e');
           }
         }
+
+        if (oldVersion < 15) {
+          // v14 → v15: import provenance — nullable; existing runs were all
+          // recorded live by Endura.
+          for (final col in ['source', 'source_app', 'external_id']) {
+            try {
+              await db.execute('ALTER TABLE runs ADD COLUMN $col TEXT');
+            } catch (e) {
+              debugPrint('[DB] $col already exists, skipping: $e');
+            }
+          }
+          await db.execute(_createRunsExternalIdIndexSql);
+        }
       },
     );
   }
@@ -545,7 +579,10 @@ class DatabaseService {
         scheduled_day_id  TEXT,
         title             TEXT,
         weather_json      TEXT,
-        shoe_id           TEXT
+        shoe_id           TEXT,
+        source            TEXT,
+        source_app        TEXT,
+        external_id       TEXT
       )
     ''');
     await db.execute('''
@@ -576,11 +613,18 @@ class DatabaseService {
     await db.execute(_createShoesTableSql);
     await db.execute(_createBestEffortsTableSql);
     await db.execute('CREATE INDEX idx_runs_date ON runs(date DESC)');
+    await db.execute(_createRunsExternalIdIndexSql);
     await db.execute(
       'CREATE INDEX idx_snap_date ON training_snapshots(date DESC)',
     );
     await db.execute(_createBestEffortsIndexSql);
   }
+
+  // One local row per imported source record — a re-scan can never import the
+  // same watch run twice. Partial: live Endura runs have no external id.
+  static const String _createRunsExternalIdIndexSql =
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_external_id '
+      'ON runs(external_id) WHERE external_id IS NOT NULL';
 
   static const String _createShoesTableSql = '''
     CREATE TABLE shoes (
@@ -1552,6 +1596,50 @@ class DatabaseService {
       return rows.map((r) => DateTime.parse(r['date'] as String)).toList();
     } catch (e) {
       debugPrint('[DB] getAllRunDates error: $e');
+      return [];
+    }
+  }
+
+  /// External ids of every run already imported from a health source.
+  Future<Set<String>> getImportedExternalIds() async {
+    try {
+      final db = await database;
+      final rows = await db.query(
+        'runs',
+        columns: ['external_id'],
+        where: 'external_id IS NOT NULL',
+      );
+      return {for (final r in rows) r['external_id'] as String};
+    } catch (e) {
+      debugPrint('[DB] getImportedExternalIds error: $e');
+      return {};
+    }
+  }
+
+  /// (start, end) of every run that ended on or after [since]. A run's `date`
+  /// is its end; the start is end minus its wall-clock (or moving) time. Used
+  /// to skip a watch workout the athlete also recorded live in Endura.
+  Future<List<(DateTime, DateTime)>> getRunWindowsSince(DateTime since) async {
+    try {
+      final db = await database;
+      final rows = await db.query(
+        'runs',
+        columns: ['date', 'duration_seconds', 'elapsed_seconds'],
+        where: 'date >= ?',
+        whereArgs: [since.toIso8601String()],
+      );
+      return [
+        for (final r in rows)
+          () {
+            final end = DateTime.parse(r['date'] as String);
+            final secs =
+                (r['elapsed_seconds'] as int?) ??
+                (r['duration_seconds'] as int? ?? 0);
+            return (end.subtract(Duration(seconds: secs)), end);
+          }(),
+      ];
+    } catch (e) {
+      debugPrint('[DB] getRunWindowsSince error: $e');
       return [];
     }
   }

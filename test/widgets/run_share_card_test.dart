@@ -46,6 +46,40 @@ const _context = ShareRunContext(
 );
 
 void main() {
+  testWidgets('splitReceipt renders a run with no recorded splits', (
+    tester,
+  ) async {
+    final shortRun = ShareRunData(
+      distanceKm: 0.1,
+      averagePace: '11:06',
+      durationSeconds: 68,
+      date: DateTime(2026, 9, 11, 12, 58),
+      workoutType: 'easy',
+      gpsPoints: const [],
+      useMiles: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: FittedBox(
+              child: RunShareCard(
+                data: shortRun,
+                template: ShareCardTemplate.splitReceipt,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    // No split block — just the totals.
+    expect(find.text('SPLIT'), findsNothing);
+    expect(find.text('TOTAL'), findsOneWidget);
+    expect(find.text('AVG PACE'), findsOneWidget);
+  });
+
   for (final t in ShareCardTemplate.values) {
     testWidgets('${t.name} lays out without overflow in a small viewport', (
       tester,

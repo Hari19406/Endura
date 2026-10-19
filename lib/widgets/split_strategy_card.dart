@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../utils/split_strategy.dart';
 import '../utils/unit_utils.dart';
+import 'glass_card.dart';
 
 /// Compact "how did you pace this run" card for Activity Detail: negative /
 /// even / positive split, each half's average pace, the difference, and a fade
@@ -43,10 +44,9 @@ class SplitStrategyCard extends StatelessWidget {
     return Container(
       key: const Key('split-strategy-card'),
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: c.surface,
+      decoration: glassCardDecoration(
+        c,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
       ),
       padding: const EdgeInsets.all(20),
       child: Column(

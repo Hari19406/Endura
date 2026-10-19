@@ -6,6 +6,8 @@
 // the palette.
 
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+
 import 'app_colors.dart';
 
 class AppTheme {
@@ -36,6 +38,13 @@ class AppTheme {
         selectedItemColor: c.textPrimary,
         unselectedItemColor: c.textTertiary,
         elevation: 0,
+      ),
+      // Implicit AppBar back / close buttons use the same Phosphor set as
+      // every explicit icon in the app.
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (_) =>
+            const Icon(PhosphorIconsRegular.arrowLeft),
+        closeButtonIconBuilder: (_) => const Icon(PhosphorIconsRegular.x),
       ),
       dialogTheme: DialogThemeData(backgroundColor: c.surface),
       switchTheme: SwitchThemeData(
