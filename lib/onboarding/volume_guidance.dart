@@ -26,6 +26,14 @@ const int kMinRunsPerWeek = 3;
 /// Hard ceiling: ArchetypeTable tops out at 7.
 const int kMaxRunsPerWeek = 7;
 
+/// A first-timer already running this much a week is recommended 4 days
+/// instead of 3.
+const double kFirstTimerFourDayBaseKm = 15;
+
+/// On a re-plan the recommendation climbs at most this many days above the
+/// last plan's frequency. Stepping down is never limited.
+const int kReplanMaxStepUpDays = 1;
+
 class VolumeGuidance {
   /// Largest runs-per-week this athlete may select.
   final int maxRuns;
@@ -78,6 +86,8 @@ class VolumeGuidance {
     required String experienceBridged,
     required double baselineWeeklyKm,
     required int selectedRuns,
+    bool isFirstTimer = false,
+    int? previousRuns,
   }) {
     final race = _race(goal);
     final level = _level(experienceBridged);
@@ -100,6 +110,8 @@ class VolumeGuidance {
       experience: experienceBridged,
       baselineWeeklyKm: baselineWeeklyKm,
       maxRuns: maxRuns,
+      isFirstTimer: isFirstTimer,
+      previousRuns: previousRuns,
     );
 
     final runs = selectedRuns.clamp(kMinRunsPerWeek, maxRuns);
@@ -213,11 +225,42 @@ class VolumeGuidance {
     required String experience,
     required double baselineWeeklyKm,
     required int maxRuns,
+    bool isFirstTimer = false,
+    int? previousRuns,
   }) {
+    final days = _recommendedDaysUncapped(
+      goal: goal,
+      experience: experience,
+      baselineWeeklyKm: baselineWeeklyKm,
+      maxRuns: maxRuns,
+      isFirstTimer: isFirstTimer,
+    );
+    if (previousRuns == null) return days;
+    final cap = previousRuns + kReplanMaxStepUpDays;
+    return days > cap ? cap : days;
+  }
+
+  static int _recommendedDaysUncapped({
+    required String goal,
+    required String experience,
+    required double baselineWeeklyKm,
+    required int maxRuns,
+    required bool isFirstTimer,
+  }) {
+    // First-timers: 3 days so every run has a rest day after it; 4 once they
+    // already run a little. Whatever the distance.
+    if (isFirstTimer) {
+      final days = baselineWeeklyKm >= kFirstTimerFourDayBaseKm ? 4 : 3;
+      return days < maxRuns ? days : maxRuns;
+    }
     final ceiling = _recommendedCeiling(goal, experience, maxRuns);
     // Half and full marathons are never built on 3 days a week when the
-    // athlete's base can carry 4.
-    final floor = (goal == 'half_marathon' || goal == 'marathon')
+    // athlete's base can carry 4. Run faster needs 4 too: two quality
+    // sessions plus easy running between them.
+    final floor =
+        (goal == 'half_marathon' ||
+            goal == 'marathon' ||
+            goal == 'run_faster')
         ? (maxRuns < 4 ? maxRuns : 4)
         : kMinRunsPerWeek;
     if (baselineWeeklyKm <= 0) {
@@ -239,10 +282,10 @@ class VolumeGuidance {
   }
 
   /// Hard ceiling on the RECOMMENDED badge. Never 7 (or 6 for anyone), and a
-  /// 5K never recommends more than 4 days (5 for advanced) — the slider may
-  /// still allow more, the badge just won't point there.
+  /// 5K or General fitness never recommends more than 4 days (5 for advanced)
+  /// — the slider may still allow more, the badge just won't point there.
   static int _recommendedCeiling(String goal, String experience, int maxRuns) {
-    final distanceCap = goal == '5k' || goal.isEmpty
+    final distanceCap = goal == '5k' || goal == 'fitness' || goal.isEmpty
         ? (experience == 'advanced' ? 5 : 4)
         : 5;
     final capped = distanceCap < maxRuns ? distanceCap : maxRuns;

@@ -30,6 +30,8 @@ import 'plan_length_warning.dart';
 import 'plan_runway.dart';
 import 'race_details.dart';
 import 'race_time_defaults.dart';
+import 'recent_volume.dart';
+import '../utils/database_service.dart';
 import 'replan_vdot.dart';
 import 'run_capability.dart';
 import 'volume_guidance.dart';
@@ -371,6 +373,33 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     super.dispose();
   }
 
+  /// Re-plan: replace the weekly volume typed in at first onboarding with
+  /// what the athlete has actually run lately. Any failure (or too little
+  /// data) leaves the saved tier untouched.
+  Future<void> _prefillRecentVolume() async {
+    try {
+      final runs = await DatabaseService.instance.getAllRuns().timeout(
+        const Duration(seconds: 5),
+      );
+      final km = recentWeeklyKm([
+        for (final r in runs) (r.date, r.distanceKm),
+      ], today: DateTime.now());
+      if (km == null) return;
+      final (tier, baselineKm) = OPageWeeklyVolume.tierForKm(
+        km,
+        minBaselineKm: OPageWeeklyVolume.minBaselineFor(_goal),
+        maxBaselineKm: _isFirstTimeRunner
+            ? OPageWeeklyVolume.firstTimerMaxBaselineKm
+            : null,
+      );
+      _recentWeeklyKm = km;
+      _weeklyVolumeTier = tier;
+      _weeklyBaselineKm = baselineKm;
+    } catch (e) {
+      debugPrint('[Onboarding] recent volume unavailable: $e');
+    }
+  }
+
   Future<void> _prefillFromExistingProfile() async {
     if (_prefilledFromMemory) return;
     _prefilledFromMemory = true;
@@ -407,7 +436,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       if (storedDays != null && storedDays.isNotEmpty) {
         _selectedDays = storedDays;
         _runsPerWeek = storedDays.length;
-        _runsPerWeekTouched = true;
+        // Not marked as touched: a re-plan recommends again from today's
+        // base, capped relative to this.
+        _previousRunsPerWeek = storedDays.length;
       }
       _longRunDayIndex =
           prefs.getInt('long_run_day_index') ?? memory.longRunDayIndex;
@@ -420,6 +451,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       }
 
       _isFirstTimeRunner = prefs.getBool('is_first_time_runner') ?? false;
+      await _prefillRecentVolume();
       // Re-plan opens on the goal page: highlight the goal just finished and
       // tag the natural next one. Race distances also pre-select the race
       // details distance (the date stays blank: it is a new race).
@@ -522,6 +554,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   /// overwrites it.
   bool _runsPerWeekTouched = false;
 
+  /// Re-plan only: the finished plan's runs per week. The recommendation is
+  /// re-applied on a re-plan (not locked to this) but climbs at most
+  /// [kReplanMaxStepUpDays] above it.
+  int? _previousRunsPerWeek;
+
+  /// Re-plan only: weekly km measured from the last few weeks of runs, when
+  /// there is enough of it. Pre-selects the weekly-volume tier.
+  double? _recentWeeklyKm;
+
   /// Landing on the frequency page pre-selects the coach's recommendation for
   /// this goal + base, unless the athlete already chose a number.
   void _applyRecommendedRunsIfUntouched(int index) {
@@ -531,7 +572,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       experienceBridged: _bridgeExperience(_experience),
       baselineWeeklyKm: _baselineWeeklyKm,
       selectedRuns: _runsPerWeek,
+      isFirstTimer: _isFirstTimeRunner,
+      previousRuns: _previousRunsPerWeek,
     ).recommendedRuns;
+    // Same count as the restored plan → its weekdays stay as they were.
     if (rec == _runsPerWeek) return;
     setState(() {
       _runsPerWeek = rec;
@@ -1597,6 +1641,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       OPage.weeklyVolume => OPageWeeklyVolume(
         selectedKey: _weeklyVolumeTier,
         goal: _goal,
+        recentWeeklyKm: _recentWeeklyKm,
         minBaselineKm: OPageWeeklyVolume.minBaselineFor(_goal),
         maxBaselineKm: _isFirstTimeRunner
             ? OPageWeeklyVolume.firstTimerMaxBaselineKm
@@ -1635,6 +1680,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         baselineWeeklyKm: _baselineWeeklyKm,
         goal: _goal ?? '5k',
         experienceBridged: _bridgeExperience(_experience),
+        isFirstTimer: _isFirstTimeRunner,
+        previousRunsPerWeek: _previousRunsPerWeek,
         onChanged: (n) => setState(() {
           _runsPerWeekTouched = true;
           _runsPerWeek = n;

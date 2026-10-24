@@ -89,9 +89,10 @@ class HealthBridgeService {
 
   static const _types = [HealthDataType.HEART_RATE, HealthDataType.STEPS];
 
-  /// Everything a watch-run import reads. Android's workout read also pulls
-  /// distance / calories / steps for the session window and silently returns
-  /// nothing if any of them is missing, so they're all requested together.
+  /// Everything a watch-run import reads. On Android sessions are listed by
+  /// the native channel (distance + steps only) - never request
+  /// TOTAL_CALORIES_BURNED: Play rejected 1.0.5+18 for it, since in-app
+  /// calories are estimated, not read from Health Connect.
   static List<HealthDataType> get _importTypes => Platform.isIOS
       ? const [
           HealthDataType.WORKOUT,
@@ -105,7 +106,6 @@ class HealthBridgeService {
           HealthDataType.HEART_RATE,
           HealthDataType.STEPS,
           HealthDataType.DISTANCE_DELTA,
-          HealthDataType.TOTAL_CALORIES_BURNED,
         ];
 
   static const _routeChannel = MethodChannel('endura/health_routes');
@@ -182,6 +182,7 @@ class HealthBridgeService {
     DateTime start,
     DateTime end,
   ) async {
+    if (Platform.isAndroid) return _fetchAndroidRunSessions(start, end);
     try {
       await _ensureConfigured();
       final points = await _health.getHealthDataFromTypes(
@@ -215,6 +216,46 @@ class HealthBridgeService {
       return runs;
     } catch (e) {
       debugPrint('[HealthBridgeService] fetchRunWorkouts failed: $e');
+      return [];
+    }
+  }
+
+  /// Android: the plugin's WORKOUT read needs the calories permission, so
+  /// sessions come from the native channel instead.
+  Future<List<HealthRunWorkout>> _fetchAndroidRunSessions(
+    DateTime start,
+    DateTime end,
+  ) async {
+    try {
+      final raw = await _routeChannel.invokeListMethod<dynamic>(
+        'listRunSessions',
+        {
+          'startMs': start.millisecondsSinceEpoch,
+          'endMs': end.millisecondsSinceEpoch,
+        },
+      );
+      final runs = <HealthRunWorkout>[];
+      for (final s in raw ?? const []) {
+        if (s is! Map) continue;
+        final id = s['id'] as String? ?? '';
+        final startMs = (s['start'] as num?)?.toInt();
+        final endMs = (s['end'] as num?)?.toInt();
+        if (id.isEmpty || startMs == null || endMs == null) continue;
+        runs.add(
+          HealthRunWorkout(
+            id: id,
+            start: DateTime.fromMillisecondsSinceEpoch(startMs),
+            end: DateTime.fromMillisecondsSinceEpoch(endMs),
+            distanceM: (s['distanceM'] as num?)?.toDouble(),
+            steps: (s['steps'] as num?)?.toInt(),
+            sourceName: s['source'] as String? ?? '',
+            manualEntry: s['manual'] == true,
+          ),
+        );
+      }
+      return runs;
+    } catch (e) {
+      debugPrint('[HealthBridgeService] listRunSessions failed: $e');
       return [];
     }
   }

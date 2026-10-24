@@ -124,10 +124,22 @@ class _AthleteListScreenState extends State<AthleteListScreen> {
 
 /// A single tappable athlete row (avatar, display name, location).
 /// [followsYou] shows a compact "Follows you" pill next to the name.
+/// With [onToggleFollow] set, an inline Follow / Following button replaces the
+/// chevron; [followBusy] shows a spinner on it and ignores taps.
 class AthleteRow extends StatelessWidget {
   final AthleteProfile athlete;
   final bool followsYou;
-  const AthleteRow({super.key, required this.athlete, this.followsYou = false});
+  final bool isFollowing;
+  final bool followBusy;
+  final VoidCallback? onToggleFollow;
+  const AthleteRow({
+    super.key,
+    required this.athlete,
+    this.followsYou = false,
+    this.isFollowing = false,
+    this.followBusy = false,
+    this.onToggleFollow,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -162,7 +174,74 @@ class AthleteRow extends StatelessWidget {
               style: TextStyle(color: c.textTertiary, fontSize: 12),
             )
           : null,
-      trailing: Icon(PhosphorIconsRegular.caretRight, color: c.textFaint, size: 20),
+      trailing: onToggleFollow == null
+          ? Icon(PhosphorIconsRegular.caretRight, color: c.textFaint, size: 20)
+          : _RowFollowButton(
+              key: ValueKey('follow-${athlete.id}'),
+              name: athlete.name,
+              isFollowing: isFollowing,
+              busy: followBusy,
+              onTap: onToggleFollow!,
+            ),
+    );
+  }
+}
+
+/// Compact Follow / Following button for [AthleteRow] — same look as the
+/// profile header's (accent fill to follow, outlined once following).
+class _RowFollowButton extends StatelessWidget {
+  final String name;
+  final bool isFollowing;
+  final bool busy;
+  final VoidCallback onTap;
+  const _RowFollowButton({
+    super.key,
+    required this.name,
+    required this.isFollowing,
+    required this.busy,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final fg = isFollowing ? c.textPrimary : c.onAccent;
+    return Semantics(
+      button: true,
+      enabled: !busy,
+      label: isFollowing ? 'Unfollow $name' : 'Follow $name',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // While busy the button still swallows taps — a null handler would
+        // let them fall through to the row and open the profile.
+        onTap: busy ? () {} : onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 96,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: isFollowing ? c.surface : c.accent,
+            border: Border.all(color: isFollowing ? c.border : c.accent),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: busy
+              ? SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+                )
+              : Text(
+                  isFollowing ? 'Following' : 'Follow',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+        ),
+      ),
     );
   }
 }

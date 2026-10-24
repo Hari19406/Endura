@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
 
@@ -22,6 +21,23 @@ class RevenueCatService {
   // Cached pro status — updated by the listener set up in init()
   static final ValueNotifier<bool> isProNotifier = ValueNotifier(false);
 
+  /// True once a real CustomerInfo has been seen for the signed-in user. Until
+  /// then [isProNotifier] is only a default `false`, so nothing should persist
+  /// it (e.g. onto `profiles.is_pro`) — that would strip a payer's badge
+  /// whenever the store was unreachable at startup.
+  static bool get hasKnownStatus => _hasKnownStatus;
+  static bool _hasKnownStatus = false;
+
+  /// SDK configured (once per process — RevenueCat must not be configured
+  /// twice) and which app user it is identified as (null = anonymous, i.e.
+  /// after [logOut]).
+  static bool _configured = false;
+  static String? _identifiedUserId;
+
+  /// Serialises [init] / [logOut]: startup and the auth listener both call
+  /// [init] on launch, and an account switch must not interleave with them.
+  static Future<void> _queue = Future.value();
+
   /// Mirror the entitlement onto `profiles.is_pro` so it can drive the verified
   /// badge on the activity feed. Best-effort — never throws.
   static void _syncProToProfile(bool isPro) {
@@ -30,48 +46,105 @@ class RevenueCatService {
         .catchError((_) => false);
   }
 
-  static Future<void> init(String supabaseUserId) async {
-    if (kDebugMode) await Purchases.setLogLevel(LogLevel.debug);
-    final apiKey = Platform.isAndroid ? _androidKey : _iosKey;
-    if (kDebugMode) {
-      debugPrint(
-        '[RevenueCat] configure: key length=${apiKey.length}, '
-        'startsWith goog_=${apiKey.startsWith('goog_')}, '
-        'appUserID=$supabaseUserId',
-      );
-    }
-    final config = PurchasesConfiguration(apiKey)..appUserID = supabaseUserId;
-    await Purchases.configure(config);
-    // Debug-only: drop any cached CustomerInfo so testing starts from a
-    // fresh network fetch rather than a stale local copy.
-    if (kDebugMode) await Purchases.invalidateCustomerInfoCache();
+  static Future<void> _serial(Future<void> Function() task) {
+    final next = _queue.catchError((_) {}).then((_) => task());
+    _queue = next.catchError((_) {});
+    return next;
+  }
 
-    // Seed the cache immediately
-    // A billing/network failure here must not block app startup; the
-    // listener below will still update the cache once the SDK recovers.
+  /// Identifies [supabaseUserId] with RevenueCat and refreshes [isProNotifier].
+  /// Safe to call repeatedly: the first call configures the SDK, the same user
+  /// again only refreshes, and a different user switches via `logIn` — never
+  /// a second `configure`, which would also stack duplicate listeners.
+  static Future<void> init(String supabaseUserId) =>
+      _serial(() => _init(supabaseUserId));
+
+  static Future<void> _init(String userId) async {
+    switch (initActionFor(
+      configured: _configured,
+      identifiedUserId: _identifiedUserId,
+      userId: userId,
+    )) {
+      case RcInitAction.configure:
+        if (kDebugMode) await Purchases.setLogLevel(LogLevel.debug);
+        final apiKey = Platform.isAndroid ? _androidKey : _iosKey;
+        if (kDebugMode) {
+          debugPrint(
+            '[RevenueCat] configure: key length=${apiKey.length}, '
+            'startsWith goog_=${apiKey.startsWith('goog_')}, '
+            'appUserID=$userId',
+          );
+        }
+        final config = PurchasesConfiguration(apiKey)..appUserID = userId;
+        await Purchases.configure(config);
+        _configured = true;
+        _identifiedUserId = userId;
+        // Debug-only: drop any cached CustomerInfo so testing starts from a
+        // fresh network fetch rather than a stale local copy.
+        if (kDebugMode) await Purchases.invalidateCustomerInfoCache();
+        // Keep cache live — fires when subscription status changes. Added
+        // exactly once; it follows whichever user the SDK is identified as.
+        Purchases.addCustomerInfoUpdateListener(
+          (info) => _apply(info, syncAlways: false),
+        );
+        await _refresh();
+      case RcInitAction.switchUser:
+        // Never show the previous account's Pro for this one — not briefly,
+        // and not if the switch fails (fail closed).
+        _resetStatus();
+        try {
+          final result = await Purchases.logIn(userId).timeout(_networkTimeout);
+          _identifiedUserId = userId;
+          _apply(result.customerInfo, syncAlways: true);
+        } catch (e) {
+          debugPrint('[RevenueCat] WARNING: logIn failed: $e');
+        }
+      case RcInitAction.refresh:
+        await _refresh();
+    }
+  }
+
+  /// Seeds / refreshes the cache. A billing/network failure here must not
+  /// block app startup; the listener still updates it once the SDK recovers.
+  static Future<void> _refresh() async {
     try {
-      final info = await Purchases.getCustomerInfo();
-      isProNotifier.value = info.entitlements.active.containsKey('endura_pro');
-      _syncProToProfile(isProNotifier.value);
-    } on PlatformException catch (e) {
-      debugPrint('[RevenueCat] WARNING: getCustomerInfo failed: $e');
+      final info = await Purchases.getCustomerInfo().timeout(_networkTimeout);
+      _apply(info, syncAlways: true);
     } catch (e) {
       debugPrint('[RevenueCat] WARNING: getCustomerInfo failed: $e');
     }
-
-    // Keep cache live — fires when subscription status changes
-    Purchases.addCustomerInfoUpdateListener((info) {
-      final nowPro = info.entitlements.active.containsKey('endura_pro');
-      final changed = isProNotifier.value != nowPro;
-      isProNotifier.value = nowPro;
-      if (changed) _syncProToProfile(nowPro);
-    });
   }
 
-  static Future<bool> isPro() async {
-    final info = await Purchases.getCustomerInfo();
-    return info.entitlements.active.containsKey('endura_pro');
+  static void _apply(CustomerInfo info, {required bool syncAlways}) {
+    final nowPro = info.entitlements.active.containsKey('endura_pro');
+    final changed = isProNotifier.value != nowPro || !_hasKnownStatus;
+    isProNotifier.value = nowPro;
+    // Only a signed-in (identified) user has a profile row to mirror onto.
+    if (_identifiedUserId == null) return;
+    _hasKnownStatus = true;
+    if (syncAlways || changed) _syncProToProfile(nowPro);
   }
+
+  static void _resetStatus() {
+    isProNotifier.value = false;
+    _hasKnownStatus = false;
+  }
+
+  /// Sign-out: drop Pro immediately and detach this device's RevenueCat
+  /// identity, so the next account to sign in here never inherits it.
+  static Future<void> logOut() => _serial(() async {
+    _resetStatus();
+    if (!_configured || _identifiedUserId == null) return;
+    _identifiedUserId = null;
+    try {
+      // logOut throws for an already-anonymous user.
+      if (!await Purchases.isAnonymous) {
+        await Purchases.logOut().timeout(_networkTimeout);
+      }
+    } catch (e) {
+      debugPrint('[RevenueCat] WARNING: logOut failed: $e');
+    }
+  });
 
   /// Returns the annual and monthly packages from the default offering.
   static Future<({Package? annual, Package? monthly})> getOffering() async {
@@ -183,4 +256,19 @@ class RevenueCatService {
       rethrow;
     }
   }
+}
+
+/// What [RevenueCatService.init] must do for a sign-in.
+enum RcInitAction { configure, refresh, switchUser }
+
+@visibleForTesting
+RcInitAction initActionFor({
+  required bool configured,
+  required String? identifiedUserId,
+  required String userId,
+}) {
+  if (!configured) return RcInitAction.configure;
+  return identifiedUserId == userId
+      ? RcInitAction.refresh
+      : RcInitAction.switchUser;
 }

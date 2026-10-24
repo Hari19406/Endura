@@ -2,3 +2,6 @@ project_id = "ijgycurltaznhcdoclhv"
 
 [functions.sync-races-aims]
 verify_jwt = false
+
+[functions.send-social-push]
+verify_jwt = false

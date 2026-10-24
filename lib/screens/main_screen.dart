@@ -15,6 +15,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../services/coach_message_builder.dart' as message;
 import '../models/scheduled_workout_context.dart';
+import '../services/crash_breadcrumbs.dart';
 import '../theme/app_colors.dart';
 import '../utils/refreshable.dart';
 import '../widgets/glass_surface.dart';
@@ -129,7 +130,12 @@ class _MainScreenState extends State<MainScreen> {
         physics: _isRunTrackingActive
             ? const NeverScrollableScrollPhysics()
             : const PageScrollPhysics(),
-        onPageChanged: (index) => setState(() => _currentIndex = index),
+        onPageChanged: (index) {
+          CrashBreadcrumbs.log(
+            'tab: ${const ['Feed', 'Coach', 'Record', 'You'][index]}',
+          );
+          setState(() => _currentIndex = index);
+        },
         children: [
           const FeedScreen(),
           HomeScreenWrapper(

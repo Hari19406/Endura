@@ -39,6 +39,7 @@ import '../services/athlete_physiology.dart';
 import 'athlete_list_screen.dart';
 import 'athlete_discovery_screen.dart';
 import 'edit_athlete_profile_screen.dart';
+import '../widgets/glass_header_actions.dart';
 
 class YouScreen extends StatefulWidget {
   const YouScreen({super.key});
@@ -371,22 +372,24 @@ class _YouScreenState extends State<YouScreen>
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         actions: [
-          IconButton(
-            icon: Icon(PhosphorIconsRegular.magnifyingGlass, color: c.textSecondary, size: 22),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const AthleteDiscoveryScreen()),
-            ),
-            tooltip: 'Find runners',
-          ),
-          IconButton(
-            icon: Icon(
-              PhosphorIconsRegular.gear,
-              color: c.textSecondary,
-              size: 22,
-            ),
-            onPressed: _navigateToSettings,
-            tooltip: 'Settings',
+          GlassHeaderActions(
+            actions: [
+              GlassHeaderAction(
+                icon: PhosphorIconsRegular.magnifyingGlass,
+                tooltip: 'Find runners',
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const AthleteDiscoveryScreen(),
+                  ),
+                ),
+              ),
+              GlassHeaderAction(
+                icon: PhosphorIconsRegular.gear,
+                tooltip: 'Settings',
+                onPressed: _navigateToSettings,
+              ),
+            ],
           ),
         ],
       ),
@@ -403,7 +406,11 @@ class _YouScreenState extends State<YouScreen>
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(PhosphorIconsRegular.warningCircle, size: 48, color: c.textTertiary),
+                    Icon(
+                      PhosphorIconsRegular.warningCircle,
+                      size: 48,
+                      color: c.textTertiary,
+                    ),
                     const SizedBox(height: 16),
                     Text(
                       _errorMessage,
@@ -479,7 +486,12 @@ class _YouScreenState extends State<YouScreen>
       onRefresh: loadData,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          24 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           // ① THIS WEEK — the hero
           _buildWeekHero(),
@@ -559,7 +571,11 @@ class _YouScreenState extends State<YouScreen>
               'Feedback & Support',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
             ),
-            Icon(PhosphorIconsRegular.caretRight, size: 16, color: c.textSecondary),
+            Icon(
+              PhosphorIconsRegular.caretRight,
+              size: 16,
+              color: c.textSecondary,
+            ),
           ],
         ),
       ),
@@ -766,7 +782,9 @@ class _SegmentedTabBar extends StatelessWidget implements PreferredSizeWidget {
               // Raised glass bubble — same treatment as the floating nav's
               // active tab.
               indicator: BoxDecoration(
-                color: isDark ? c.textPrimary.withValues(alpha: 0.12) : c.surface,
+                color: isDark
+                    ? c.textPrimary.withValues(alpha: 0.12)
+                    : c.surface,
                 borderRadius: BorderRadius.circular(13),
                 border: Border.all(color: c.glassBorder, width: 1),
               ),

@@ -25,6 +25,7 @@ import 'athlete_list_screen.dart' show AthleteAvatar;
 import 'athlete_profile_screen.dart';
 import 'notifications_screen.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/glass_header_actions.dart';
 
 class FeedScreen extends StatefulWidget {
   /// Test seam: replaces [SocialService.fetchFriendsFeed] so widget tests can
@@ -157,29 +158,24 @@ class _FeedScreenState extends State<FeedScreen>
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         actions: [
-          IconButton(
-            icon: Icon(
-              PhosphorIconsRegular.magnifyingGlass,
-              color: c.textSecondary,
-              size: 22,
-            ),
-            tooltip: 'Find runners',
-            onPressed: _openDiscovery,
-          ),
-          IconButton(
-            icon: Icon(
-              PhosphorIconsRegular.bell,
-              color: c.textSecondary,
-              size: 22,
-            ),
-            tooltip: 'Notifications',
-            onPressed: () {
-              HapticFeedback.lightImpact();
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-              );
-            },
+          GlassHeaderActions(
+            actions: [
+              GlassHeaderAction(
+                icon: PhosphorIconsRegular.magnifyingGlass,
+                tooltip: 'Find runners',
+                onPressed: _openDiscovery,
+              ),
+              GlassHeaderAction(
+                icon: PhosphorIconsRegular.bell,
+                tooltip: 'Notifications',
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const NotificationsScreen(),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

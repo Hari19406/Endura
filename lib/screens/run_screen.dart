@@ -18,6 +18,7 @@ import '../screens/paywall_screen.dart';
 import '../services/revenue_cat_service.dart';
 import '../services/audio_cue_service.dart';
 import '../services/shoe_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/coach_message_builder.dart' as message;
 import '../widgets/target_pace_indicator.dart';
 import '../widgets/workout_step_hud.dart';
@@ -1441,6 +1442,7 @@ class _RunScreenState extends State<RunScreen>
       workoutName: _activeCoachMessage?.workoutTitle,
       weekNumber: _sched?.weekNumber,
     );
+    var runSaved = false;
     if (_capturedMainDistanceM >= 80) {
       await AudioCueService.instance.announceRunComplete(
         distanceKm: _capturedMainDistanceM / 1000,
@@ -1591,6 +1593,7 @@ class _RunScreenState extends State<RunScreen>
         // Store + sync + best efforts + shoe mileage + profile aggregates —
         // the same path imported watch runs take.
         final insertedId = await RunIngestionService.instance.ingest(newRun);
+        runSaved = true;
 
         // Link the completed run straight onto the plan day — no post-hoc
         // fuzzy distance scan. Best-effort; never blocks the summary.
@@ -1651,6 +1654,12 @@ class _RunScreenState extends State<RunScreen>
               widget.onWorkoutCompleted?.call();
               Navigator.popUntil(context, (route) => route.isFirst);
               await _resetToReady();
+              // First saved run: offer social push notifications (once).
+              if (runSaved && mounted) {
+                await PushNotificationService.instance.maybeAskAfterRun(
+                  context,
+                );
+              }
             },
             onDiscard: () async {
               Navigator.pop(context);
@@ -2458,7 +2467,11 @@ class _RunScreenState extends State<RunScreen>
               ),
               child: Row(
                 children: [
-                  Icon(PhosphorIconsRegular.checkCircle, size: 14, color: c.success),
+                  Icon(
+                    PhosphorIconsRegular.checkCircle,
+                    size: 14,
+                    color: c.success,
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     _milestoneHint,
@@ -2479,12 +2492,13 @@ class _RunScreenState extends State<RunScreen>
 
   /// Whether the athlete may start / see the guided workout: subscribers (and
   /// trials) always; everyone else only for plan weeks 1–2 ([isPlanWeekLocked]).
-  /// With no known plan week (nothing to judge) it falls back to subscription
-  /// status alone, as before.
+  /// With no known plan week there is no workout to gate at all (no scheduled
+  /// day, no coach message) — the caller shows "No workout today" instead of
+  /// paywalling a free athlete for nothing.
   bool get _guidedWorkoutUnlocked {
     final isPro = RevenueCatService.isProNotifier.value;
     final week = _sched?.weekNumber ?? _activeCoachMessage?.weekNumber;
-    if (week == null) return isPro;
+    if (week == null) return true;
     return !isPlanWeekLocked(weekNumber: week, isPro: isPro);
   }
 
@@ -2493,10 +2507,17 @@ class _RunScreenState extends State<RunScreen>
 
     if (!_guidedWorkoutUnlocked) {
       if (!mounted) return;
-      Navigator.push(
+      final bought = await Navigator.push<bool>(
         context,
-        MaterialPageRoute(builder: (_) => const PaywallScreen()),
+        MaterialPageRoute(
+          builder: (_) => const PaywallScreen(source: 'run_tab_workout'),
+        ),
       );
+      // Just subscribed: carry straight on into the workout they picked,
+      // rather than dropping them back to tap it again.
+      if (bought == true && mounted && _guidedWorkoutUnlocked) {
+        return _onWorkoutChosen();
+      }
       return;
     }
 
@@ -2923,7 +2944,11 @@ class _RunScreenState extends State<RunScreen>
                       ),
                     ),
                   ),
-                  Icon(PhosphorIconsRegular.gpsSlash, color: context.colors.onAccent, size: 16),
+                  Icon(
+                    PhosphorIconsRegular.gpsSlash,
+                    color: context.colors.onAccent,
+                    size: 16,
+                  ),
                 ],
               ),
             ),

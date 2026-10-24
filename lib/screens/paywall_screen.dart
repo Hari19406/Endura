@@ -47,7 +47,11 @@ class PaywallScreen extends StatefulWidget {
   /// renders these packages directly. Never set in production code paths.
   final ({Package? annual, Package? monthly})? debugOffering;
 
-  const PaywallScreen({super.key, this.debugOffering});
+  /// Entry point that opened the paywall (e.g. 'home_workout_card'), sent
+  /// with every paywall analytics event so the funnel shows what converts.
+  final String source;
+
+  const PaywallScreen({super.key, this.debugOffering, this.source = 'unknown'});
 
   @override
   State<PaywallScreen> createState() => _PaywallScreenState();
@@ -61,10 +65,14 @@ class _PaywallScreenState extends State<PaywallScreen> {
   String? _purchasingId;
   String _userName = '';
 
+  /// Set once a purchase/restore unlocks Pro, so closing afterwards isn't
+  /// counted as a dismissal.
+  bool _converted = false;
+
   @override
   void initState() {
     super.initState();
-    Analytics.paywallViewed();
+    Analytics.paywallViewed(source: widget.source);
     _loadOffering();
     _loadUserName();
   }
@@ -96,17 +104,51 @@ class _PaywallScreenState extends State<PaywallScreen> {
   bool get _offeringUnavailable =>
       !_loadingOffering && _annualPackage == null && _monthlyPackage == null;
 
+  @override
+  void dispose() {
+    if (!_converted) Analytics.paywallDismissed(source: widget.source);
+    super.dispose();
+  }
+
   Future<void> _purchase(Package package) async {
     HapticFeedback.mediumImpact();
     setState(() => _purchasingId = package.identifier);
+    final product = package.storeProduct;
+    final plan = package.packageType.name;
+    final hasTrial = product.introductoryPrice != null;
+    Analytics.purchaseStarted(
+      source: widget.source,
+      plan: plan,
+      price: product.price,
+      currency: product.currencyCode,
+      hasTrial: hasTrial,
+    );
     try {
       final nowPro = await RevenueCatService.purchasePackage(package);
       if (nowPro) {
-        await Analytics.subscriptionStarted();
+        _converted = true;
+        await Analytics.subscriptionStarted(
+          source: widget.source,
+          plan: plan,
+          price: product.price,
+          currency: product.currencyCode,
+          hasTrial: hasTrial,
+        );
         if (mounted) Navigator.pop(context, true);
+      } else {
+        Analytics.purchaseFailed(
+          source: widget.source,
+          plan: plan,
+          reason: 'no_entitlement',
+        );
       }
     } on TimeoutException catch (e) {
       debugPrint('[Paywall] purchase timed out: $e');
+      Analytics.purchaseFailed(
+        source: widget.source,
+        plan: plan,
+        reason: 'timeout',
+      );
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -114,8 +156,16 @@ class _PaywallScreenState extends State<PaywallScreen> {
       }
     } on PlatformException catch (e) {
       final code = PurchasesErrorHelper.getErrorCode(e);
-      if (code == PurchasesErrorCode.purchaseCancelledError) return;
+      if (code == PurchasesErrorCode.purchaseCancelledError) {
+        Analytics.purchaseCancelled(source: widget.source, plan: plan);
+        return;
+      }
       debugPrint('[Paywall] purchase error: $code');
+      Analytics.purchaseFailed(
+        source: widget.source,
+        plan: plan,
+        reason: code.name,
+      );
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -123,6 +173,11 @@ class _PaywallScreenState extends State<PaywallScreen> {
       }
     } catch (e) {
       debugPrint('[Paywall] purchase error: $e');
+      Analytics.purchaseFailed(
+        source: widget.source,
+        plan: plan,
+        reason: 'unknown',
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Something went wrong. Try again.')),
@@ -138,6 +193,11 @@ class _PaywallScreenState extends State<PaywallScreen> {
     setState(() => _purchasingId = 'restore');
     try {
       final nowPro = await RevenueCatService.restorePurchases();
+      if (nowPro) _converted = true;
+      Analytics.restoreAttempted(
+        source: widget.source,
+        result: nowPro ? 'restored' : 'none_found',
+      );
       if (mounted) {
         if (nowPro) {
           Navigator.pop(context, true);
@@ -149,6 +209,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
       }
     } on TimeoutException catch (e) {
       debugPrint('[Paywall] restore timed out: $e');
+      Analytics.restoreAttempted(source: widget.source, result: 'failed');
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -156,6 +217,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
       }
     } catch (e) {
       debugPrint('[Paywall] restore error: $e');
+      Analytics.restoreAttempted(source: widget.source, result: 'failed');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Something went wrong. Try again.')),
@@ -290,7 +352,10 @@ class _PaywallScreenState extends State<PaywallScreen> {
                     child: Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: IconButton(
-                        icon: Icon(PhosphorIconsRegular.x, color: c.textTertiary),
+                        icon: Icon(
+                          PhosphorIconsRegular.x,
+                          color: c.textTertiary,
+                        ),
                         onPressed: () {
                           HapticFeedback.lightImpact();
                           Navigator.pop(context, false);
@@ -980,7 +1045,11 @@ class _PlanCard extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Icon(PhosphorIconsRegular.clockCountdown, color: c.goldAccent, size: 14),
+                  Icon(
+                    PhosphorIconsRegular.clockCountdown,
+                    color: c.goldAccent,
+                    size: 14,
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     trialTag!,
@@ -1044,7 +1113,11 @@ class _OfferingUnavailableCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(PhosphorIconsRegular.cloudSlash, color: c.textTertiary, size: 22),
+          Icon(
+            PhosphorIconsRegular.cloudSlash,
+            color: c.textTertiary,
+            size: 22,
+          ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -1126,11 +1199,7 @@ class _FeatureTable extends StatelessWidget {
                     ),
                   ),
                 ),
-                Icon(
-                  PhosphorIconsRegular.crown,
-                  color: c.goldAccent,
-                  size: 14,
-                ),
+                Icon(PhosphorIconsRegular.crown, color: c.goldAccent, size: 14),
                 const SizedBox(width: 4),
                 Text(
                   'ENDURA PRO',
@@ -1187,9 +1256,21 @@ class _TrainingPillar {
 }
 
 const _kTrainingPillars = [
-  _TrainingPillar(PhosphorIconsRegular.lightning, 'Adaptive', 'VDOT pace matching'),
-  _TrainingPillar(PhosphorIconsRegular.speakerHigh, 'Audio Cues', 'Live pace coaching'),
-  _TrainingPillar(PhosphorIconsRegular.lockOpen, 'No Lock-in', 'Cancel anytime'),
+  _TrainingPillar(
+    PhosphorIconsRegular.lightning,
+    'Adaptive',
+    'VDOT pace matching',
+  ),
+  _TrainingPillar(
+    PhosphorIconsRegular.speakerHigh,
+    'Audio Cues',
+    'Live pace coaching',
+  ),
+  _TrainingPillar(
+    PhosphorIconsRegular.lockOpen,
+    'No Lock-in',
+    'Cancel anytime',
+  ),
 ];
 
 class _TrainingProofRow extends StatelessWidget {

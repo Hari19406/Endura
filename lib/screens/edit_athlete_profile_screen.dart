@@ -89,11 +89,12 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
           ),
         ],
       );
-      if (cropped == null) return;
+      if (cropped == null || !mounted) return;
 
       setState(() => _avatarBusy = true);
       final raw = await File(cropped.path).readAsBytes();
       final jpeg = AvatarCompressor.toAvatarJpeg(raw);
+      if (!mounted) return;
       if (jpeg == null) {
         setState(() {
           _avatarBusy = false;

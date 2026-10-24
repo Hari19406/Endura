@@ -17,6 +17,7 @@ import 'plan_length_warning.dart';
 import 'plan_runway.dart';
 import 'race_details.dart';
 import 'run_capability.dart';
+import 'recent_volume.dart' show kRecentVolumeWeeks;
 import 'volume_guidance.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4033,6 +4034,26 @@ class OPageWeeklyVolume extends StatelessWidget {
     _ => 0,
   };
 
+  /// The tier whose baseline is nearest [km] (the lower one on a tie), kept
+  /// inside the tiers this athlete is offered — as (key, baselineKm).
+  static (String, double) tierForKm(
+    double km, {
+    double minBaselineKm = 0,
+    double? maxBaselineKm,
+  }) {
+    final offered = [
+      for (final t in tiers)
+        if (t.$4 >= minBaselineKm &&
+            (maxBaselineKm == null || t.$4 <= maxBaselineKm))
+          t,
+    ];
+    var best = offered.first;
+    for (final t in offered) {
+      if ((t.$4 - km).abs() < (best.$4 - km).abs()) best = t;
+    }
+    return (best.$1, best.$4);
+  }
+
   /// The lowest tier offered for [goal] as (key, baselineKm).
   static (String, double) lowestTierFor(String? goal) {
     final min = minBaselineFor(goal);
@@ -4050,7 +4071,12 @@ class OPageWeeklyVolume extends StatelessWidget {
     this.maxBaselineKm,
     this.minBaselineKm = 0,
     this.goal,
+    this.recentWeeklyKm,
   });
+
+  /// Re-plan only: weekly km measured from the athlete's recent runs; the
+  /// matching tier is pre-selected and this says where it came from.
+  final double? recentWeeklyKm;
 
   List<(String, String, String, double)> get _visibleTiers => [
     for (final t in tiers)
@@ -4084,6 +4110,17 @@ class OPageWeeklyVolume extends StatelessWidget {
           const _Sub(
             'This helps us start your plan at the right level for you.',
           ),
+          if (recentWeeklyKm != null) ...[
+            const SizedBox(height: 14),
+            _GuidanceNote(
+              icon: PhosphorIconsRegular.chartLineUp,
+              tone: EC.teal,
+              text:
+                  'From your last $kRecentVolumeWeeks weeks: '
+                  '~${recentWeeklyKm!.round()} km/week. Change it if that '
+                  'does not look right.',
+            ),
+          ],
           const SizedBox(height: 24),
           Expanded(
             child: ListView.separated(
@@ -4548,6 +4585,7 @@ class OPageRunsPerWeek extends StatelessWidget {
   final double baselineWeeklyKm;
   final String goal;
   final String experienceBridged;
+  final bool isFirstTimer;
   final ValueChanged<int> onChanged;
 
   const OPageRunsPerWeek({
@@ -4556,11 +4594,41 @@ class OPageRunsPerWeek extends StatelessWidget {
     required this.baselineWeeklyKm,
     required this.goal,
     required this.experienceBridged,
+    this.isFirstTimer = false,
+    this.previousRunsPerWeek,
     required this.onChanged,
   });
 
-  /// Why the recommended frequency suits this distance.
-  static String rationaleFor(String goal, int days) => switch (goal) {
+  /// Re-plan only: the last plan's runs per week. Caps how far the
+  /// recommendation climbs and is shown next to it.
+  final int? previousRunsPerWeek;
+
+  /// How this recommendation compares with the last plan's frequency.
+  static String lastPlanLine({
+    required int previous,
+    required int recommended,
+  }) => previous == recommended
+      ? 'Same as your last plan: $previous days.'
+      : 'Last plan: $previous days · Now recommended: $recommended.';
+
+  /// Why the recommended frequency suits this goal. First-timers get their
+  /// own line whatever the distance: adaptation, not performance.
+  static String rationaleFor(
+    String goal,
+    int days, {
+    bool isFirstTimer = false,
+  }) {
+    if (isFirstTimer) {
+      return '$days days gives your body time to adapt between runs — the '
+          'safest way to build up to your first race.';
+    }
+    return switch (goal) {
+    'fitness' =>
+      '$days days keeps you consistent without making every day a training '
+          'day — fitness comes from steady, repeatable weeks.',
+    'run_faster' =>
+      '$days days fits your speed sessions with easy runs between them, so '
+          'you arrive fresh for the hard days.',
     'marathon' =>
       '$days days leaves room for a weekly long run and enough easy '
           'mileage, with recovery days to absorb it.',
@@ -4573,15 +4641,41 @@ class OPageRunsPerWeek extends StatelessWidget {
     _ =>
       '$days days is enough to build fitness steadily, with rest between '
           'runs so you improve without burning out.',
-  };
+    };
+  }
+
+  /// What the recommendation is based on — the athlete's own weekly volume
+  /// when we have it, so the number never feels arbitrary. Off-recommendation
+  /// it keeps the coach's pick visible.
+  static String basisFor({
+    required double baselineWeeklyKm,
+    required bool useMiles,
+    required int recommended,
+    required bool isRecommended,
+  }) {
+    if (baselineWeeklyKm <= 0) {
+      return isRecommended
+          ? 'Based on your goal and experience — a gentle place to start.'
+          : 'Max recommends $recommended days for your goal and experience.';
+    }
+    final base =
+        '~${UnitUtils.displayDistance(baselineWeeklyKm, useMiles).round()} '
+        '${UnitUtils.unitLabel(useMiles)} a week';
+    return isRecommended
+        ? 'Based on your $base now, $recommended days steps you up gently.'
+        : 'Max recommends $recommended days for your $base.';
+  }
 
   /// Coaching feedback for the frequency the athlete has currently picked.
   static String feedbackFor({
     required int selected,
     required int recommended,
     required String goal,
+    bool isFirstTimer = false,
   }) {
-    if (selected == recommended) return rationaleFor(goal, selected);
+    if (selected == recommended) {
+      return rationaleFor(goal, selected, isFirstTimer: isFirstTimer);
+    }
     if (selected < recommended) {
       return selected <= 3
           ? '$selected days works, but each run gets longer to reach the same '
@@ -4600,6 +4694,8 @@ class OPageRunsPerWeek extends StatelessWidget {
       experienceBridged: experienceBridged,
       baselineWeeklyKm: baselineWeeklyKm,
       selectedRuns: runsPerWeek,
+      isFirstTimer: isFirstTimer,
+      previousRuns: previousRunsPerWeek,
     );
     final rec = g.recommendedRuns;
     final isRecommended = runsPerWeek == rec;
@@ -4701,6 +4797,7 @@ class OPageRunsPerWeek extends StatelessWidget {
                         selected: runsPerWeek,
                         recommended: rec,
                         goal: goal,
+                        isFirstTimer: isFirstTimer,
                       ),
                       style: const TextStyle(
                         color: EC.textSecondary,
@@ -4708,6 +4805,68 @@ class OPageRunsPerWeek extends StatelessWidget {
                         height: 1.45,
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(
+                            PhosphorIconsRegular.info,
+                            size: 14,
+                            color: isRecommended ? EC.teal : EC.muted,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            basisFor(
+                              baselineWeeklyKm: baselineWeeklyKm,
+                              useMiles: useMiles,
+                              recommended: rec,
+                              isRecommended: isRecommended,
+                            ),
+                            style: TextStyle(
+                              color: isRecommended ? EC.teal : EC.muted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (previousRunsPerWeek != null) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(
+                              PhosphorIconsRegular.clockCounterClockwise,
+                              size: 14,
+                              color: EC.muted,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              lastPlanLine(
+                                previous: previousRunsPerWeek!,
+                                recommended: rec,
+                              ),
+                              style: const TextStyle(
+                                color: EC.muted,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),

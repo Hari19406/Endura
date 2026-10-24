@@ -6,6 +6,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/database_service.dart';
 import '../services/cloud_sync_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/training_days_service.dart';
 import '../services/profile_service.dart';
 import '../services/theme_service.dart';
@@ -245,6 +246,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     if (confirmed == true) {
       await CloudSyncService.instance.syncPendingRuns();
+      await PushNotificationService.instance.clearOnSignOut();
       await Supabase.instance.client.auth.signOut();
       await DatabaseService.instance.deleteAllRuns();
       await DatabaseService.instance.deleteAllSnapshots();
@@ -548,8 +550,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               HapticFeedback.lightImpact();
                               // Requests heart rate + steps (live backfill)
                               // and workouts + routes (watch-run import).
-                              final granted = await HealthImportService
-                                  .instance
+                              final granted = await HealthImportService.instance
                                   .enable();
                               if (!mounted) return;
                               setState(() {
@@ -639,7 +640,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 HapticFeedback.lightImpact();
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const PaywallScreen()),
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        const PaywallScreen(source: 'settings_pro_card'),
+                  ),
                 );
               },
         child: Padding(
@@ -647,7 +651,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Row(
             children: [
               Icon(
-                isPro ? PhosphorIconsFill.sealCheck : PhosphorIconsRegular.crown,
+                isPro
+                    ? PhosphorIconsFill.sealCheck
+                    : PhosphorIconsRegular.crown,
                 size: 24,
                 color: gold,
               ),
@@ -674,7 +680,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
-              if (!isPro) Icon(PhosphorIconsRegular.caretRight, size: 20, color: gold),
+              if (!isPro)
+                Icon(PhosphorIconsRegular.caretRight, size: 20, color: gold),
             ],
           ),
         ),
@@ -935,7 +942,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
-            Icon(PhosphorIconsRegular.caretRight, color: c.textTertiary, size: 20),
+            Icon(
+              PhosphorIconsRegular.caretRight,
+              color: c.textTertiary,
+              size: 20,
+            ),
           ],
         ),
       ),

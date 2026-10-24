@@ -8,6 +8,8 @@ import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseRoute
 import androidx.health.connect.client.records.ExerciseRouteResult
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -18,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 /**
  * Reads the GPS route (and the session's own distance) of a Health Connect
@@ -68,6 +71,9 @@ class HealthRouteChannel(private val activity: FlutterFragmentActivity) {
                 }
                 "readSession" -> scope.launch {
                     result.success(readSession(call))
+                }
+                "listRunSessions" -> scope.launch {
+                    result.success(listRunSessions(call))
                 }
                 else -> result.notImplemented()
             }
@@ -146,6 +152,73 @@ class HealthRouteChannel(private val activity: FlutterFragmentActivity) {
             )
         } catch (e: Exception) {
             mapOf("routeStatus" to "unavailable")
+        }
+    }
+
+    /**
+     * Running sessions (outdoor + treadmill) in [startMs, endMs]:
+     * [{id, start, end, source, manual, distanceM?, steps?}].
+     *
+     * Replaces the `health` plugin's WORKOUT read, which also reads
+     * TotalCaloriesBurnedRecord for every session and fails outright without
+     * that permission. Play's Health Connect review rejects permissions the
+     * app doesn't surface, and calories shown in-app are estimated, so the
+     * session is read here with distance + steps only.
+     */
+    private suspend fun listRunSessions(call: MethodCall): List<Map<String, Any?>> {
+        val startMs = call.argument<Number>("startMs")?.toLong()
+        val endMs = call.argument<Number>("endMs")?.toLong()
+        val client = client()
+        if (startMs == null || endMs == null || client == null) return emptyList()
+
+        return try {
+            val sessions = client.readRecords(
+                ReadRecordsRequest(
+                    recordType = ExerciseSessionRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(
+                        Instant.ofEpochMilli(startMs),
+                        Instant.ofEpochMilli(endMs),
+                    ),
+                )
+            ).records.filter {
+                it.exerciseType == ExerciseSessionRecord.EXERCISE_TYPE_RUNNING ||
+                    it.exerciseType == ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL
+            }
+            sessions.map { s ->
+                mapOf(
+                    "id" to s.metadata.id,
+                    "start" to s.startTime.toEpochMilli(),
+                    "end" to s.endTime.toEpochMilli(),
+                    "source" to s.metadata.dataOrigin.packageName,
+                    "manual" to (s.metadata.recordingMethod ==
+                        Metadata.RECORDING_METHOD_MANUAL_ENTRY),
+                    "distanceM" to sessionDistance(client, s),
+                    "steps" to sessionSteps(client, s),
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Steps over the session window, preferring the session app's own. */
+    private suspend fun sessionSteps(
+        client: HealthConnectClient,
+        session: ExerciseSessionRecord,
+    ): Long? {
+        return try {
+            val records = client.readRecords(
+                ReadRecordsRequest(
+                    recordType = StepsRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(session.startTime, session.endTime),
+                )
+            ).records
+            val origin = session.metadata.dataOrigin.packageName
+            val own = records.filter { it.metadata.dataOrigin.packageName == origin }
+            val total = (own.ifEmpty { records }).sumOf { it.count }
+            if (total == 0L) null else total
+        } catch (e: Exception) {
+            null
         }
     }
 

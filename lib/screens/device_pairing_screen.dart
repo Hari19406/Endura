@@ -1,5 +1,6 @@
 // lib/screens/device_pairing_screen.dart
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -8,6 +9,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../services/ble_heart_rate_service.dart';
 import '../services/ble_cadence_service.dart';
 import '../services/ble_connection_state.dart';
+import '../services/crash_breadcrumbs.dart';
 import '../theme/app_colors.dart';
 import '../widgets/ambient_scaffold.dart';
 
@@ -23,6 +25,7 @@ class DevicePairingScreen extends StatefulWidget {
 
 class _DevicePairingScreenState extends State<DevicePairingScreen> {
   bool _permissionDenied = false;
+  bool _bluetoothOff = false;
   bool _scanning = false;
   List<ScanResult> _results = [];
   String? _connectingId;
@@ -61,24 +64,74 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
       return;
     }
 
+    CrashBreadcrumbs.log('ble: scan ${widget.deviceType.name}');
+    if (!await _ensureBluetoothOn()) return;
+    if (!mounted) return;
+
     setState(() {
+      _bluetoothOff = false;
       _scanning = true;
       _results = [];
     });
 
-    final results = widget.deviceType == DeviceType.heartRate
-        ? await BleHeartRateService.instance.scan()
-        : await BleCadenceService.instance.scan();
+    try {
+      final results = widget.deviceType == DeviceType.heartRate
+          ? await BleHeartRateService.instance.scan()
+          : await BleCadenceService.instance.scan();
+      if (!mounted) return;
+      setState(() {
+        _results = results;
+        // Bluetooth switched off mid-scan: FBP ends the scan quietly.
+        _bluetoothOff = !_adapterOn;
+      });
+    } on PlatformException catch (e) {
+      // Native startScan rejects with this code when the adapter is off
+      // (e.g. it went off between the check above and the scan). Anything
+      // else is unexpected and still reaches Crashlytics.
+      if (e.code != 'startScan' || _adapterOn) rethrow;
+      if (mounted) setState(() => _bluetoothOff = true);
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
 
-    if (!mounted) return;
-    setState(() {
-      _scanning = false;
-      _results = results;
-    });
+  bool get _adapterOn =>
+      FlutterBluePlus.adapterStateNow == BluetoothAdapterState.on;
+
+  /// Resolves the adapter state and, if Bluetooth is off, asks Android to turn
+  /// it on (system dialog). Shows the Bluetooth-off state and returns false if
+  /// it is still not on. iOS has no turn-on API, so it only shows the state.
+  Future<bool> _ensureBluetoothOn() async {
+    var state = await FlutterBluePlus.adapterState
+        .firstWhere((s) => s != BluetoothAdapterState.unknown)
+        .timeout(
+          const Duration(seconds: 3),
+          onTimeout: () => BluetoothAdapterState.unknown,
+        );
+    if (state == BluetoothAdapterState.off &&
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await FlutterBluePlus.turnOn();
+        state = FlutterBluePlus.adapterStateNow;
+      } on FlutterBluePlusException catch (e) {
+        // User declined the dialog, or the adapter never came on.
+        debugPrint('[DevicePairing] turnOn: $e');
+      }
+    }
+    if (state == BluetoothAdapterState.on) return true;
+    CrashBreadcrumbs.log('ble: bluetooth ${state.name}');
+    if (mounted) setState(() => _bluetoothOff = true);
+    return false;
   }
 
   Future<void> _connect(BluetoothDevice device) async {
     HapticFeedback.mediumImpact();
+    CrashBreadcrumbs.log('ble: connect ${widget.deviceType.name}');
+    if (!_adapterOn) {
+      setState(() => _bluetoothOff = true);
+      return;
+    }
     setState(() {
       _connectingId = device.remoteId.str;
       _connectionState = BleConnectionState.connecting;
@@ -132,6 +185,8 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
       ),
       body: _permissionDenied
           ? _buildPermissionDenied(c)
+          : _bluetoothOff
+          ? _buildBluetoothOff(c)
           : SafeArea(
               child: Column(
                 children: [
@@ -141,7 +196,7 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
                 ],
               ),
             ),
-      floatingActionButton: _permissionDenied
+      floatingActionButton: _permissionDenied || _bluetoothOff
           ? null
           : FloatingActionButton.extended(
               onPressed: _scanning ? null : _startScan,
@@ -168,7 +223,11 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(PhosphorIconsRegular.bluetoothSlash, size: 48, color: c.textFaint),
+          Icon(
+            PhosphorIconsRegular.bluetoothSlash,
+            size: 48,
+            color: c.textFaint,
+          ),
           const SizedBox(height: 16),
           Text(
             'Bluetooth permission needed',
@@ -188,6 +247,46 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
           FilledButton(
             onPressed: openAppSettings,
             child: const Text('Open Settings'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBluetoothOff(AppColors c) {
+    final canTurnOn =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            PhosphorIconsRegular.bluetoothSlash,
+            size: 48,
+            color: c.textFaint,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Bluetooth is off',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: c.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            canTurnOn
+                ? 'Turn on Bluetooth to find and connect to your device.'
+                : 'Turn on Bluetooth in Settings, then try again.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: c.textSecondary),
+          ),
+          const SizedBox(height: 20),
+          FilledButton(
+            onPressed: _startScan,
+            child: Text(canTurnOn ? 'Turn on Bluetooth' : 'Try again'),
           ),
         ],
       ),

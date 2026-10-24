@@ -55,6 +55,7 @@ import '../utils/unit_utils.dart';
 // Import the shortened onboarding for post-plan re-onboarding.
 import '../onboarding/onboarding_screen.dart' show OnboardingScreen;
 import '../widgets/glass_card.dart';
+import '../widgets/glass_header_actions.dart';
 
 enum WorkoutCategory { easy, tempo, interval, long, rest }
 
@@ -1616,19 +1617,19 @@ class _HomeScreenState extends State<HomeScreen>
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         actions: [
-          IconButton(
-            icon: Icon(
-              PhosphorIconsRegular.bell,
-              color: c.textTertiary,
-              size: 22,
-            ),
-            onPressed: () {
-              HapticFeedback.lightImpact();
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-              );
-            },
+          GlassHeaderActions(
+            actions: [
+              GlassHeaderAction(
+                icon: PhosphorIconsRegular.bell,
+                tooltip: 'Notifications',
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const NotificationsScreen(),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1737,7 +1738,9 @@ class _HomeScreenState extends State<HomeScreen>
                           ? () => Navigator.push<bool>(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => const PaywallScreen(),
+                                builder: (_) => const PaywallScreen(
+                                  source: 'home_workout_card',
+                                ),
                               ),
                             )
                           : (_coachMessage != null

@@ -392,7 +392,9 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
                               );
                               Navigator.of(context).push(
                                 MaterialPageRoute(
-                                  builder: (_) => const PaywallScreen(),
+                                  builder: (_) => const PaywallScreen(
+                                    source: 'plan_locked_week',
+                                  ),
                                 ),
                               );
                             }

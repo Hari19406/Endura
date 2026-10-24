@@ -26,13 +26,14 @@
     <uses-permission android:name="android.permission.health.READ_HEART_RATE"/>
     <uses-permission android:name="android.permission.health.READ_STEPS"/>
     <!-- Watch-run import (Garmin Connect, Samsung Health ... write runs to
-         Health Connect): the session, its distance/calories, and its GPS
-         route. READ_EXERCISE_ROUTES is the blanket route grant on newer
-         Health Connect builds; older ones ask per run instead. -->
+         Health Connect): the session, its distance, and its GPS route.
+         READ_EXERCISE_ROUTES is the blanket route grant on newer Health
+         Connect builds; older ones ask per run instead. No calories
+         permission: Play rejected 1.0.5+18 for it (calories are estimated
+         in-app, never read from Health Connect). -->
     <uses-permission android:name="android.permission.health.READ_EXERCISE"/>
     <uses-permission android:name="android.permission.health.READ_EXERCISE_ROUTES"/>
     <uses-permission android:name="android.permission.health.READ_DISTANCE"/>
-    <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED"/>
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
 
 
@@ -77,6 +78,13 @@
             </intent-filter>
             
         </activity>
+        <!-- image_cropper (uCrop) runs the avatar crop in its own native
+             activity; without this entry, choosing a photo in Edit Profile
+             throws ActivityNotFoundException and closes the app. -->
+        <activity
+            android:name="com.yalantis.ucrop.UCropActivity"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar"/>
         <!-- Required by Health Connect for its permissions-screen privacy
              policy link when requesting sensitive health permissions. -->
         <activity-alias

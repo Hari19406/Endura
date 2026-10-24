@@ -375,9 +375,7 @@ class ProfileService {
     try {
       final row = await _client
           .from('profiles')
-          .select(
-            'id, display_name, avatar_url, bio, city, country, is_public',
-          )
+          .select('id, display_name, avatar_url, bio, city, country, is_public')
           .eq('id', _userId!)
           .maybeSingle();
       return row == null ? null : AthleteProfile.fromMap(row);
@@ -421,8 +419,11 @@ class ProfileService {
           .update({
             ...agg.toMap(),
             // Denormalized entitlement flag — drives the verified badge on the
-            // activity feed. Cheap to refresh here on every run save.
-            'is_pro': RevenueCatService.isProNotifier.value,
+            // activity feed. Cheap to refresh here on every run save, but only
+            // once RevenueCat has actually answered: an unknown status (store
+            // unreachable) must not overwrite a payer's badge with false.
+            if (RevenueCatService.hasKnownStatus)
+              'is_pro': RevenueCatService.isProNotifier.value,
             'stats_updated_at': DateTime.now().toUtc().toIso8601String(),
           })
           .eq('id', _userId!);

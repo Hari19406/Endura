@@ -1,3 +1,6 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -6,7 +9,27 @@ import '../utils/run_notification_formatter.dart';
 // This callback runs in a separate isolate to track time even when app is backgrounded
 @pragma('vm:entry-point')
 void startCallback() {
+  _initCrashReporting();
   FlutterForegroundTask.setTaskHandler(RunTrackingTaskHandler());
+}
+
+/// This isolate doesn't share main()'s error handlers, so without this any
+/// exception here (e.g. in the `void async` onRepeatEvent) is silently lost.
+Future<void> _initCrashReporting() async {
+  try {
+    await Firebase.initializeApp();
+  } catch (e) {
+    debugPrint('[ForegroundTask] Firebase init failed: $e');
+    return;
+  }
+  PlatformDispatcher.instance.onError = (error, stack) {
+    FirebaseCrashlytics.instance.recordError(
+      error,
+      stack,
+      reason: 'run foreground task isolate',
+    );
+    return true;
+  };
 }
 
 class RunTrackingTaskHandler extends TaskHandler {

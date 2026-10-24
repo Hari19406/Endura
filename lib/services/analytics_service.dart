@@ -12,6 +12,8 @@ import 'package:flutter/foundation.dart';
 import 'package:posthog_flutter/posthog_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'crash_breadcrumbs.dart';
+
 class Analytics {
   Analytics._();
 
@@ -59,6 +61,8 @@ class Analytics {
     String event, {
     Map<String, Object>? properties,
   }) async {
+    // Event name only (no properties) so breadcrumbs carry no personal data.
+    CrashBreadcrumbs.log('event: $event');
     try {
       await Posthog().capture(eventName: event, properties: properties);
     } catch (e) {
@@ -216,11 +220,91 @@ class Analytics {
   );
 
   // ── Revenue ────────────────────────────────────────────────────────────────
-  static Future<void> paywallViewed() => capture('paywall_viewed');
+  // Every paywall event carries `source` — the entry point that opened it
+  // (e.g. 'home_workout_card', 'plan_locked_week') — so the funnel shows
+  // which surface actually converts. Purchase events add the plan chosen.
 
-  static Future<void> subscriptionStarted() => capture('subscription_started');
+  static Future<void> paywallViewed({required String source}) =>
+      capture('paywall_viewed', properties: {'source': source});
 
-  static Future<void> paywallDismissed() => capture('paywall_dismissed');
+  /// Closed without subscribing (close button or back).
+  static Future<void> paywallDismissed({required String source}) =>
+      capture('paywall_dismissed', properties: {'source': source});
+
+  static Map<String, Object> _plan(
+    String source, {
+    required String plan,
+    required double price,
+    required String currency,
+    required bool hasTrial,
+  }) => {
+    'source': source,
+    'plan': plan,
+    'price': price,
+    'currency': currency,
+    'has_trial': hasTrial,
+  };
+
+  static Future<void> purchaseStarted({
+    required String source,
+    required String plan,
+    required double price,
+    required String currency,
+    required bool hasTrial,
+  }) => capture(
+    'purchase_started',
+    properties: _plan(
+      source,
+      plan: plan,
+      price: price,
+      currency: currency,
+      hasTrial: hasTrial,
+    ),
+  );
+
+  static Future<void> subscriptionStarted({
+    required String source,
+    required String plan,
+    required double price,
+    required String currency,
+    required bool hasTrial,
+  }) => capture(
+    'subscription_started',
+    properties: _plan(
+      source,
+      plan: plan,
+      price: price,
+      currency: currency,
+      hasTrial: hasTrial,
+    ),
+  );
+
+  static Future<void> purchaseCancelled({
+    required String source,
+    required String plan,
+  }) => capture(
+    'purchase_cancelled',
+    properties: {'source': source, 'plan': plan},
+  );
+
+  /// [reason] is a store error code name or 'timeout' / 'unknown'.
+  static Future<void> purchaseFailed({
+    required String source,
+    required String plan,
+    required String reason,
+  }) => capture(
+    'purchase_failed',
+    properties: {'source': source, 'plan': plan, 'reason': reason},
+  );
+
+  /// [result]: 'restored' | 'none_found' | 'failed'.
+  static Future<void> restoreAttempted({
+    required String source,
+    required String result,
+  }) => capture(
+    'restore_attempted',
+    properties: {'source': source, 'result': result},
+  );
 
   // ── Watch import (Health Connect / Apple Health) ───────────────────────────
   static Future<void> healthImportEnabled({required bool granted}) =>

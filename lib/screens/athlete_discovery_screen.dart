@@ -1,9 +1,11 @@
 // lib/screens/athlete_discovery_screen.dart
 //
-// Find other runners by name or city. Debounced search over
-// SocialService.searchAthletes; empty state shows popular public athletes.
-// Each tile carries a "Follows you" pill when that athlete already follows the
-// signed-in user.
+// Find other runners by name. Debounced search over
+// SocialService.searchAthletes; with no query the screen shows suggested
+// runners (most active public athletes you don't already follow). Every row
+// carries an inline Follow / Following button and a "Follows you" pill, both
+// resolved with one batch relationship lookup per list. Loading, empty and
+// failed loads are distinct states; failures offer Retry.
 
 import 'dart:async';
 
@@ -17,23 +19,45 @@ import 'athlete_list_screen.dart';
 import '../widgets/ambient_scaffold.dart';
 
 class AthleteDiscoveryScreen extends StatefulWidget {
-  const AthleteDiscoveryScreen({super.key});
+  /// Test seam: a [SocialService.forTest] instance backed by in-memory stores.
+  @visibleForTesting
+  final SocialService? service;
+
+  const AthleteDiscoveryScreen({super.key, this.service});
 
   @override
   State<AthleteDiscoveryScreen> createState() => _AthleteDiscoveryScreenState();
 }
 
+enum _LoadState { loading, ready, failed }
+
 class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
   final _controller = TextEditingController();
   Timer? _debounce;
 
+  SocialService get _svc => widget.service ?? SocialService.instance;
+
   String _query = '';
-  bool _loading = false;
-  List<AthleteProfile>? _results; // null until the first search runs
-  List<AthleteProfile> _suggested = [];
-  Set<String> _followsYou = {};
+
+  _LoadState _suggestState = _LoadState.loading;
+  List<AthleteProfile> _suggested = const [];
+
+  _LoadState _searchState = _LoadState.loading;
+  List<AthleteProfile> _results = const [];
+
+  /// Bumped on every search so a slow, older response never overwrites a
+  /// newer one.
+  int _searchSeq = 0;
+
+  final Set<String> _youFollow = {};
+  final Set<String> _followsYou = {};
+
+  /// Athletes with a follow / unfollow write in flight.
+  final Set<String> _busy = {};
 
   static const _debounceMs = 300;
+
+  bool get _signedIn => _svc.currentUserId != null;
 
   @override
   void initState() {
@@ -48,30 +72,44 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
     super.dispose();
   }
 
-  Future<void> _loadSuggested() async {
-    final people = await SocialService.instance.suggestedAthletes();
-    final follows = await SocialService.instance.getFollowerIdsAmong(
+  /// One batch lookup for the whole list (never per row).
+  Future<void> _mergeRelationships(List<AthleteProfile> people) async {
+    final rel = await _svc.relationshipsAmong(
       people.map((p) => p.id).toList(),
     );
-    if (!mounted) return;
-    setState(() {
-      _suggested = people;
-      _followsYou = {..._followsYou, ...follows};
-    });
+    final ids = people.map((p) => p.id).toSet();
+    _youFollow
+      ..removeAll(ids)
+      ..addAll(rel.youFollow);
+    _followsYou
+      ..removeAll(ids)
+      ..addAll(rel.followsYou);
+  }
+
+  Future<void> _loadSuggested() async {
+    setState(() => _suggestState = _LoadState.loading);
+    try {
+      final people = await _svc.suggestedAthletes();
+      await _mergeRelationships(people);
+      if (!mounted) return;
+      setState(() {
+        _suggested = people;
+        _suggestState = _LoadState.ready;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _suggestState = _LoadState.failed);
+    }
   }
 
   void _onChanged(String value) {
     _debounce?.cancel();
     final q = value.trim();
-    setState(() => _query = q);
-    if (q.isEmpty) {
-      setState(() {
-        _results = null;
-        _loading = false;
-      });
-      return;
-    }
-    setState(() => _loading = true);
+    _searchSeq++;
+    setState(() {
+      _query = q;
+      _searchState = _LoadState.loading;
+    });
+    if (q.isEmpty) return;
     _debounce = Timer(
       const Duration(milliseconds: _debounceMs),
       () => _runSearch(q),
@@ -79,21 +117,58 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
   }
 
   Future<void> _runSearch(String q) async {
-    final people = await SocialService.instance.searchAthletes(q);
-    final follows = await SocialService.instance.getFollowerIdsAmong(
-      people.map((p) => p.id).toList(),
-    );
-    if (!mounted || q != _query) return; // a newer keystroke won
-    setState(() {
-      _results = people;
-      _followsYou = {..._followsYou, ...follows};
-      _loading = false;
-    });
+    final seq = ++_searchSeq;
+    setState(() => _searchState = _LoadState.loading);
+    try {
+      final people = await _svc.searchAthletes(q);
+      await _mergeRelationships(people);
+      if (!mounted || seq != _searchSeq) return; // a newer keystroke won
+      setState(() {
+        _results = people;
+        _searchState = _LoadState.ready;
+      });
+    } catch (_) {
+      if (!mounted || seq != _searchSeq) return;
+      setState(() => _searchState = _LoadState.failed);
+    }
   }
 
   void _clear() {
     _controller.clear();
     _onChanged('');
+  }
+
+  Future<void> _toggleFollow(AthleteProfile a) async {
+    if (_busy.contains(a.id)) return;
+    if (!_signedIn) {
+      _snack('Sign in to follow runners.');
+      return;
+    }
+    final wasFollowing = _youFollow.contains(a.id);
+    setState(() => _busy.add(a.id));
+    final ok = wasFollowing
+        ? await _svc.unfollow(a.id)
+        : await _svc.follow(a.id);
+    if (!mounted) return;
+    setState(() {
+      _busy.remove(a.id);
+      if (ok) {
+        wasFollowing ? _youFollow.remove(a.id) : _youFollow.add(a.id);
+      }
+    });
+    if (!ok) {
+      _snack(
+        wasFollowing
+            ? "Couldn't unfollow ${a.name}. Try again."
+            : "Couldn't follow ${a.name}. Try again.",
+      );
+    }
+  }
+
+  void _snack(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   @override
@@ -116,13 +191,21 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
             textInputAction: TextInputAction.search,
             style: TextStyle(color: c.textPrimary, fontSize: 15),
             decoration: InputDecoration(
-              hintText: 'Search runners by name or city',
+              hintText: 'Search runners by name',
               hintStyle: TextStyle(color: c.textFaint, fontSize: 14),
-              prefixIcon: Icon(PhosphorIconsRegular.magnifyingGlass, size: 20, color: c.textTertiary),
+              prefixIcon: Icon(
+                PhosphorIconsRegular.magnifyingGlass,
+                size: 20,
+                color: c.textTertiary,
+              ),
               suffixIcon: _query.isEmpty
                   ? null
                   : IconButton(
-                      icon: Icon(PhosphorIconsRegular.x, size: 18, color: c.textTertiary),
+                      icon: Icon(
+                        PhosphorIconsRegular.x,
+                        size: 18,
+                        color: c.textTertiary,
+                      ),
                       onPressed: _clear,
                       tooltip: 'Clear',
                     ),
@@ -150,57 +233,73 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
     );
   }
 
+  Widget _row(AthleteProfile a) => AthleteRow(
+    athlete: a,
+    followsYou: _followsYou.contains(a.id),
+    isFollowing: _youFollow.contains(a.id),
+    followBusy: _busy.contains(a.id),
+    onToggleFollow: _signedIn ? () => _toggleFollow(a) : null,
+  );
+
   Widget _buildBody(BuildContext context) {
     final c = context.colors;
 
     if (_query.isEmpty) {
-      if (_suggested.isEmpty) {
-        return _Hint(
-          icon: PhosphorIconsRegular.magnifyingGlass,
-          text: 'Search runners by name or city.',
-        );
-      }
-      return ListView(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Text(
-              'SUGGESTED',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: c.textTertiary,
-                letterSpacing: 1.2,
+      switch (_suggestState) {
+        case _LoadState.loading:
+          return const Center(child: CircularProgressIndicator());
+        case _LoadState.failed:
+          return _Failure(
+            text: "Couldn't load suggested runners.",
+            onRetry: _loadSuggested,
+          );
+        case _LoadState.ready:
+          if (_suggested.isEmpty) {
+            return const _Hint(
+              icon: PhosphorIconsRegular.magnifyingGlass,
+              text: 'No suggestions right now.\nSearch runners by name.',
+            );
+          }
+          return ListView(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Text(
+                  'SUGGESTED',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: c.textTertiary,
+                    letterSpacing: 1.2,
+                  ),
+                ),
               ),
-            ),
-          ),
-          ..._suggested.map(
-            (a) =>
-                AthleteRow(athlete: a, followsYou: _followsYou.contains(a.id)),
-          ),
-        ],
-      );
+              ..._suggested.map(_row),
+            ],
+          );
+      }
     }
 
-    if (_loading && _results == null) {
-      return const Center(child: CircularProgressIndicator());
+    switch (_searchState) {
+      case _LoadState.loading:
+        return const Center(child: CircularProgressIndicator());
+      case _LoadState.failed:
+        return _Failure(
+          text: "Couldn't search runners.",
+          onRetry: () => _runSearch(_query),
+        );
+      case _LoadState.ready:
+        if (_results.isEmpty) {
+          return _Hint(
+            icon: PhosphorIconsRegular.userMinus,
+            text: "No runners found matching '$_query'.",
+          );
+        }
+        return ListView.builder(
+          itemCount: _results.length,
+          itemBuilder: (context, i) => _row(_results[i]),
+        );
     }
-
-    final results = _results ?? const [];
-    if (results.isEmpty) {
-      return _Hint(
-        icon: PhosphorIconsRegular.userMinus,
-        text: "No runners found matching '$_query'.",
-      );
-    }
-
-    return ListView.builder(
-      itemCount: results.length,
-      itemBuilder: (context, i) => AthleteRow(
-        athlete: results[i],
-        followsYou: _followsYou.contains(results[i].id),
-      ),
-    );
   }
 }
 
@@ -224,6 +323,50 @@ class _Hint extends StatelessWidget {
               text,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, color: c.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Failed load: what went wrong plus Retry — never the empty state.
+class _Failure extends StatelessWidget {
+  final String text;
+  final VoidCallback onRetry;
+  const _Failure({required this.text, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              PhosphorIconsRegular.wifiSlash,
+              size: 40,
+              color: c.textTertiary,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, color: c.textSecondary),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: onRetry,
+              child: Text(
+                'Retry',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: c.textPrimary,
+                ),
+              ),
             ),
           ],
         ),

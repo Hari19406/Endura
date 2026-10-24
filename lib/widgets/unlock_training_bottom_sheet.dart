@@ -127,9 +127,7 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
                   'Upgrade to unlock personalized workouts and reach your '
                   'goals faster.',
                   textAlign: TextAlign.center,
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: c.textSecondary,
-                  ),
+                  style: textTheme.bodyMedium?.copyWith(color: c.textSecondary),
                 ),
                 const SizedBox(height: 20),
                 Container(
@@ -177,7 +175,9 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
                       Navigator.of(context).pop();
                       Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (_) => const PaywallScreen(),
+                          builder: (_) => const PaywallScreen(
+                            source: 'unlock_training_sheet',
+                          ),
                         ),
                       );
                     },

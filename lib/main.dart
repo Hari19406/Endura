@@ -17,6 +17,7 @@ import 'services/revenue_cat_service.dart';
 import 'services/best_efforts_rebuild_service.dart';
 import 'services/elevation_gain_backfill_service.dart';
 import 'services/profile_service.dart';
+import 'services/push_notification_service.dart';
 import 'services/hydration_service.dart';
 import 'services/theme_service.dart';
 import 'theme/app_theme.dart';
@@ -43,8 +44,10 @@ void main() async {
     !kDebugMode,
   );
   FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+  // Uncaught async errors usually leave the app running (e.g. a failed plugin
+  // call), so they're non-fatal; real crashes are still reported natively.
   PlatformDispatcher.instance.onError = (error, stack) {
-    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    FirebaseCrashlytics.instance.recordError(error, stack);
     return true;
   };
 
@@ -195,21 +198,6 @@ class _AppInitializerState extends State<AppInitializer> {
     });
   }
 
-  Future<void> _savePushToken() async {
-    final messaging = FirebaseMessaging.instance;
-    final settings = await messaging.requestPermission(
-      alert: false,
-      badge: false,
-      sound: false,
-    );
-    if (settings.authorizationStatus == AuthorizationStatus.denied) return;
-    final token = await messaging.getToken();
-    if (token != null) {
-      await ProfileService.instance.updateField('push_token', token);
-      debugPrint('[Startup] push token saved');
-    }
-  }
-
   Future<void> _initialize() async {
     try {
       final service = await FirstRunService.create();
@@ -256,9 +244,10 @@ class _AppInitializerState extends State<AppInitializer> {
         ProfileService.instance.syncPlanState().catchError(
           (e) => debugPrint('[Startup] syncPlanState error: $e'),
         );
-        // Save FCM push token to Supabase for future notifications
-        _savePushToken().catchError(
-          (e) => debugPrint('[Startup] savePushToken error: $e'),
+        // Save the FCM token only if notifications are already allowed; the
+        // permission prompt comes after the first saved run.
+        PushNotificationService.instance.syncTokenIfPermitted().catchError(
+          (e) => debugPrint('[Startup] push token sync error: $e'),
         );
       }
       if (mounted) {
@@ -310,8 +299,8 @@ class _AppInitializerState extends State<AppInitializer> {
           // Pull the account's saved theme preference (new-device restore).
           final profile = await ProfileService.instance.fetchProfile();
           await ThemeController.instance.applyFromRemote(profile?.themeMode);
-          _savePushToken().catchError(
-            (e) => debugPrint('[Auth] savePushToken error: $e'),
+          PushNotificationService.instance.syncTokenIfPermitted().catchError(
+            (e) => debugPrint('[Auth] push token sync error: $e'),
           );
           // Offline-first: hydrate local state on a fresh device + flush any
           // queued shoe edits.
@@ -322,7 +311,10 @@ class _AppInitializerState extends State<AppInitializer> {
       }
 
       if (event == AuthChangeEvent.signedOut) {
+        // Drop Pro before anyone else can sign in on this device.
+        await RevenueCatService.logOut();
         await Analytics.reset();
+        await FirebaseCrashlytics.instance.setUserIdentifier('');
       }
       if (mounted) setState(() {});
     }, onError: (e) => debugPrint('[Auth] Stream error: $e'));

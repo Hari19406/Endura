@@ -250,6 +250,139 @@ class SupabasePeopleStore implements PeopleStore {
   }
 }
 
+/// Discovery reads: search, suggestions and the signed-in user's follow edges
+/// toward a batch of athletes — behind an interface so the discovery logic in
+/// [SocialService] can be unit-tested with an in-memory fake.
+abstract class DiscoveryStore {
+  /// Public, named athletes whose display name contains [query]
+  /// (case-insensitive), excluding [excludeIds]. At most [limit].
+  Future<List<Map<String, dynamic>>> searchPublic(
+    String query, {
+    required Set<String> excludeIds,
+    required int limit,
+  });
+
+  /// Public, named athletes ordered by lifetime run count (most first),
+  /// excluding [excludeIds]. May over-fetch and still contain some excluded
+  /// ids when the exclusion list is long — callers filter and trim to
+  /// [limit].
+  Future<List<Map<String, dynamic>>> mostActivePublic({
+    required Set<String> excludeIds,
+    required int limit,
+  });
+
+  /// Everyone [me] follows (`follower_id = me`), at most [limit].
+  Future<Set<String>> followingIds(String me, {required int limit});
+
+  /// [me]'s follow edges with [ids] in both directions, in ONE query:
+  /// rows `me → id` and `id → me`.
+  Future<List<({String follower, String following})>> edgesWith(
+    String me,
+    List<String> ids,
+  );
+}
+
+class SupabaseDiscoveryStore implements DiscoveryStore {
+  SupabaseClient get _c => Supabase.instance.client;
+
+  /// PostgREST `in` list for ids (uuids — no quoting needed).
+  static String _inList(Iterable<String> ids) => '(${ids.join(',')})';
+
+  /// Most ids sent in a `not.in` filter (~37 chars each) so the request URL
+  /// stays short. Any further excluded ids are over-fetched for and dropped
+  /// by [SocialService] client-side.
+  static const _maxExcludeIdsInUrl = 150;
+  static const _maxOverfetch = 200;
+
+  @override
+  Future<List<Map<String, dynamic>>> searchPublic(
+    String query, {
+    required Set<String> excludeIds,
+    required int limit,
+  }) async {
+    final safe = query.replaceAll('%', r'\%').replaceAll('_', r'\_');
+    var filter = _c
+        .from('public_profiles')
+        .select(kPublicProfileColumns)
+        .eq('is_public', true)
+        .not('display_name', 'is', null)
+        .ilike('display_name', '%$safe%');
+    if (excludeIds.isNotEmpty) {
+      filter = filter.not('id', 'in', _inList(excludeIds));
+    }
+    final rows = await filter.order('display_name').limit(limit);
+    return (rows as List).cast<Map<String, dynamic>>();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> mostActivePublic({
+    required Set<String> excludeIds,
+    required int limit,
+  }) async {
+    var filter = _c
+        .from('public_profiles')
+        .select(kPublicProfileColumns)
+        .eq('is_public', true)
+        .not('display_name', 'is', null);
+    final inUrl = excludeIds.take(_maxExcludeIdsInUrl).toList();
+    if (inUrl.isNotEmpty) filter = filter.not('id', 'in', _inList(inUrl));
+    final overflow = (excludeIds.length - inUrl.length).clamp(
+      0,
+      _maxOverfetch,
+    );
+    final rows = await filter
+        .order('total_runs', ascending: false)
+        .limit(limit + overflow);
+    return (rows as List).cast<Map<String, dynamic>>();
+  }
+
+  @override
+  Future<Set<String>> followingIds(String me, {required int limit}) async {
+    final rows = await _c
+        .from('follows')
+        .select('following_id')
+        .eq('follower_id', me)
+        .limit(limit);
+    return (rows as List)
+        .map((r) => (r as Map<String, dynamic>)['following_id'] as String)
+        .toSet();
+  }
+
+  @override
+  Future<List<({String follower, String following})>> edgesWith(
+    String me,
+    List<String> ids,
+  ) async {
+    if (ids.isEmpty) return [];
+    final list = _inList(ids);
+    final rows = await _c
+        .from('follows')
+        .select('follower_id, following_id')
+        .or(
+          'and(follower_id.eq.$me,following_id.in.$list),'
+          'and(following_id.eq.$me,follower_id.in.$list)',
+        );
+    return [
+      for (final r in (rows as List).cast<Map<String, dynamic>>())
+        (
+          follower: r['follower_id'] as String,
+          following: r['following_id'] as String,
+        ),
+    ];
+  }
+}
+
+/// How the signed-in user relates to a batch of athletes: whom they follow
+/// and who follows them. Both empty when signed out.
+class AthleteRelationships {
+  final Set<String> youFollow;
+  final Set<String> followsYou;
+  const AthleteRelationships({
+    this.youFollow = const {},
+    this.followsYou = const {},
+  });
+}
+
 /// A follower / following list failed to load (network, PostgREST, RLS…).
 /// Distinct from an empty list, which means the athlete genuinely has none.
 class SocialLoadException implements Exception {
@@ -265,29 +398,37 @@ class SocialService {
     : _store = SupabaseFollowStore(),
       _feedStore = SupabaseFeedStore(),
       _peopleStore = SupabasePeopleStore(),
-      _uidOverride = null;
+      _discoveryStore = SupabaseDiscoveryStore(),
+      _uidOverride = null,
+      _isTest = false;
 
   /// Test seam: inject a fake [FollowStore] / [FeedStore] and a fixed
   /// current-user id so the follow-graph and feed methods run without a live
-  /// Supabase session.
+  /// Supabase session. A null [uid] is a signed-out user.
   @visibleForTesting
   SocialService.forTest({
     required FollowStore store,
-    required String uid,
+    required String? uid,
     FeedStore? feedStore,
     PeopleStore? peopleStore,
+    DiscoveryStore? discoveryStore,
   }) : _store = store,
        _feedStore = feedStore ?? SupabaseFeedStore(),
        _peopleStore = peopleStore ?? SupabasePeopleStore(),
-       _uidOverride = uid;
+       _discoveryStore = discoveryStore ?? SupabaseDiscoveryStore(),
+       _uidOverride = uid,
+       _isTest = true;
 
   final FollowStore _store;
   final FeedStore _feedStore;
   final PeopleStore _peopleStore;
+  final DiscoveryStore _discoveryStore;
   final String? _uidOverride;
+  final bool _isTest;
 
   SupabaseClient get _client => Supabase.instance.client;
-  String? get _uid => _uidOverride ?? _client.auth.currentUser?.id;
+  String? get _uid =>
+      _isTest ? _uidOverride : _client.auth.currentUser?.id;
 
   /// The signed-in user's id, or null when signed out / no session. Used to
   /// tell "my comment" from "someone else's" in the comments sheet.
@@ -301,57 +442,101 @@ class SocialService {
 
   // ── Discovery ─────────────────────────────────────────────────────────────
 
+  /// Most suggestions shown on the discovery screen.
+  static const suggestionLimit = 20;
+
+  /// Follow edges read when excluding already-followed athletes from
+  /// suggestions. Anyone beyond this is still filtered out client-side.
+  static const _followingScanLimit = 1000;
+
   /// Public athletes whose display name matches [query] (case-insensitive
-  /// partial match, `ILIKE '%query%'`). Empty query → empty list. Each result
-  /// carries avatar, display name and location for the search tile.
-  Future<List<AthleteProfile>> searchAthletes(String query, {int limit = 20}) async {
+  /// partial match, `ILIKE '%query%'`), excluding the signed-in user. Empty
+  /// query → empty list. Throws [SocialLoadException] on failure, so the
+  /// screen can tell "no matches" from "couldn't search".
+  Future<List<AthleteProfile>> searchAthletes(
+    String query, {
+    int limit = 20,
+  }) async {
     final q = query.trim();
     if (q.isEmpty) return [];
+    final me = _uid;
     try {
-      final me = _uid;
-      final safe = q.replaceAll('%', r'\%').replaceAll('_', r'\_');
-      // `profiles.is_public` is `NOT NULL DEFAULT true` (see the social-cols
-      // migration), so `.eq('is_public', true)` can't hide null rows — there
-      // are none. Exclude yourself server-side so a full page of *other*
-      // athletes comes back even when you'd have matched.
-      var filter = _client
-          .from('public_profiles')
-          .select(kPublicProfileColumns)
-          .eq('is_public', true)
-          .ilike('display_name', '%$safe%');
-      if (me != null) filter = filter.neq('id', me);
-      final rows = await filter.limit(limit);
-      return (rows as List)
-          .map((r) => AthleteProfile.fromMap(r as Map<String, dynamic>))
-          .where((a) => a.id != me) // belt-and-suspenders
-          .toList();
+      final rows = await _discoveryStore.searchPublic(
+        q,
+        excludeIds: {?me},
+        limit: limit,
+      );
+      return _publicAthletes(rows, exclude: {?me});
     } catch (e) {
       debugPrint('[SocialService] searchAthletes error: $e');
-      return [];
+      throw SocialLoadException(e);
     }
   }
 
-  /// Popular public athletes (by lifetime run count) for the discovery screen's
-  /// empty state. Excludes the signed-in user and rows with no display name.
-  Future<List<AthleteProfile>> suggestedAthletes({int limit = 20}) async {
+  /// Suggested runners for the discovery screen: public, named athletes
+  /// ranked by lifetime run count, never the signed-in user and never anyone
+  /// they already follow. Throws [SocialLoadException] on failure.
+  Future<List<AthleteProfile>> suggestedAthletes({
+    int limit = suggestionLimit,
+  }) async {
+    final me = _uid;
     try {
-      final me = _uid;
-      var filter = _client
-          .from('public_profiles')
-          .select(kPublicProfileColumns)
-          .eq('is_public', true)
-          .not('display_name', 'is', null);
-      if (me != null) filter = filter.neq('id', me);
-      final rows = await filter
-          .order('total_runs', ascending: false)
-          .limit(limit);
-      return (rows as List)
-          .map((r) => AthleteProfile.fromMap(r as Map<String, dynamic>))
-          .where((a) => a.id != me)
-          .toList();
+      final following = me == null
+          ? <String>{}
+          : await _discoveryStore.followingIds(
+              me,
+              limit: _followingScanLimit,
+            );
+      final exclude = {?me, ...following};
+      final rows = await _discoveryStore.mostActivePublic(
+        excludeIds: exclude,
+        limit: limit,
+      );
+      return _publicAthletes(rows, exclude: exclude).take(limit).toList();
     } catch (e) {
       debugPrint('[SocialService] suggestedAthletes error: $e');
-      return [];
+      throw SocialLoadException(e);
+    }
+  }
+
+  /// Rows → athletes, dropping [exclude], private and unnamed profiles even if
+  /// the server ever returned them (defence in depth).
+  List<AthleteProfile> _publicAthletes(
+    List<Map<String, dynamic>> rows, {
+    required Set<String> exclude,
+  }) => rows
+      .map(AthleteProfile.fromMap)
+      .where(
+        (a) =>
+            !exclude.contains(a.id) &&
+            a.isPublic &&
+            (a.displayName?.trim().isNotEmpty ?? false),
+      )
+      .toList();
+
+  /// Whom the signed-in user follows, and who follows them, among [ids] — one
+  /// query for the whole batch. Empty when signed out. Throws
+  /// [SocialLoadException] on failure — a Follow button must never show
+  /// "Follow" for someone already followed because the lookup failed.
+  Future<AthleteRelationships> relationshipsAmong(List<String> ids) async {
+    final me = _uid;
+    if (me == null || ids.isEmpty) return const AthleteRelationships();
+    try {
+      final edges = await _discoveryStore.edgesWith(me, ids);
+      final wanted = ids.toSet();
+      return AthleteRelationships(
+        youFollow: {
+          for (final e in edges)
+            if (e.follower == me && wanted.contains(e.following)) e.following,
+        },
+        followsYou: {
+          for (final e in edges)
+            if (e.following == me && wanted.contains(e.follower)) e.follower,
+        },
+      );
+    } catch (e) {
+      debugPrint('[SocialService] relationshipsAmong error: $e');
+      throw SocialLoadException(e);
     }
   }
 
