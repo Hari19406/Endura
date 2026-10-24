@@ -692,9 +692,13 @@ class ActivityDetail {
         KmSplit(
           km: km,
           paceSeconds: sec,
-          elevationChangeM: alts.length >= 2 ? alts.last - alts.first : null,
+          // A run restored from the cloud has no track samples, only the
+          // per-split elev/hr that were uploaded with it.
+          elevationChangeM: alts.length >= 2
+              ? alts.last - alts.first
+              : (m['elev'] as num?)?.toDouble(),
           avgHr: hrs.isEmpty
-              ? null
+              ? (m['hr'] as num?)?.toInt()
               : (hrs.reduce((a, b) => a + b) / hrs.length).round(),
           gapPaceSeconds: splitGap(sec, km - 1.0, km.toDouble()),
         ),

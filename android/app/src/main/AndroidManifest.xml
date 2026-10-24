@@ -37,7 +37,11 @@
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
 
 
+    <!-- allowBackup: Android Auto Backup copies the run database to the
+         user's Google account, a safety net behind the cloud sync for a
+         reinstall or new phone. Keep it on. -->
     <application
+        android:allowBackup="true"
         android:label="Endura"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

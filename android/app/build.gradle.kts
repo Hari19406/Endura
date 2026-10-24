@@ -46,6 +46,12 @@ android {
     }
 
     buildTypes {
+        // Debug installs as its own app (com.hari.endura.debug) next to the
+        // Play build, so `flutter run` can never uninstall the Play app and
+        // wipe its local runs.
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true

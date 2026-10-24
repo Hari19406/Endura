@@ -41,6 +41,34 @@ class LocationService {
     }
   }
 
+  /// The device's current city and country, for the Edit Profile "Use my
+  /// location" button. Only these two names leave this method — never the
+  /// coordinates. [countryCode] is ISO 3166-1 alpha-2 (locale-independent).
+  /// Null on any failure (no permission, services off, no network, timeout).
+  static Future<({String? city, String? country, String? countryCode})?>
+  getCurrentCityAndCountry({
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
+    try {
+      final position = await WeatherService.getLocation();
+      if (position == null) return null;
+      final placemarks = await geocoding
+          .placemarkFromCoordinates(position.latitude, position.longitude)
+          .timeout(timeout);
+      if (placemarks.isEmpty) return null;
+      final place = placemarks.first;
+      String? clean(String? s) =>
+          (s == null || s.trim().isEmpty) ? null : s.trim();
+      final city = clean(place.locality) ?? clean(place.subAdministrativeArea);
+      final country = clean(place.country);
+      final code = clean(place.isoCountryCode);
+      if (city == null && country == null && code == null) return null;
+      return (city: city, country: country, countryCode: code);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// City name (locality) for a past run's coordinates — used on share
   /// cards, which show the city only, never raw coordinates. Null on any
   /// failure.

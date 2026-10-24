@@ -11,12 +11,15 @@ import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../data/countries.dart';
 import '../models/athlete_profile.dart';
+import '../services/location_service.dart';
 import '../services/profile_service.dart';
 import '../services/user_name_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/image_compress.dart';
 import '../widgets/ambient_scaffold.dart';
+import '../widgets/glass_surface.dart';
 
 class EditAthleteProfileScreen extends StatefulWidget {
   final AthleteProfile profile;
@@ -40,6 +43,9 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
   String? _avatarUrl;
   Uint8List? _avatarPreview; // freshly picked, not yet on the profile object
   bool _avatarBusy = false;
+
+  bool _locating = false;
+  bool _locationFilled = false;
 
   @override
   void initState() {
@@ -120,6 +126,49 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
           _error = 'Could not open the image picker.';
         });
       }
+    }
+  }
+
+  /// Fills city + country from the device location — only on this explicit
+  /// tap (the profile is public), and only the two names are kept.
+  Future<void> _useMyLocation() async {
+    if (_locating) return;
+    HapticFeedback.lightImpact();
+    setState(() => _locating = true);
+    final here = await LocationService.getCurrentCityAndCountry();
+    if (!mounted) return;
+    if (here == null) {
+      setState(() => _locating = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            "Couldn't get your location. Turn on location and try again.",
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final country = findCountry(here.countryCode) ?? findCountry(here.country);
+    setState(() {
+      _locating = false;
+      _locationFilled = true;
+      if (here.city != null) _city.text = here.city!;
+      final name = country?.name ?? here.country;
+      if (name != null) _country.text = name;
+    });
+  }
+
+  Future<void> _pickCountry() async {
+    HapticFeedback.selectionClick();
+    final picked = await showGlassBottomSheet<Country>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _CountryPickerSheet(selected: findCountry(_country.text)),
+    );
+    if (picked != null && mounted) {
+      setState(() => _country.text = picked.name);
     }
   }
 
@@ -228,6 +277,7 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
             maxLines: 3,
             hint: 'Tell other runners a bit about yourself',
           ),
+          _locationButton(context),
           _field(
             context,
             'City (optional)',
@@ -235,7 +285,7 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
             maxLength: 60,
             hint: 'Shown under your name to tell runners apart',
           ),
-          _field(context, 'Country (optional)', _country, maxLength: 60),
+          _countryField(context),
           const SizedBox(height: 8),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
@@ -304,6 +354,145 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
     );
   }
 
+  Widget _label(AppColors c, String text) => Text(
+    text.toUpperCase(),
+    style: TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      color: c.textTertiary,
+      letterSpacing: 1.2,
+    ),
+  );
+
+  Widget _locationButton(BuildContext context) {
+    final c = context.colors;
+    final done = _locationFilled && !_locating;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _label(c, 'Location (optional)'),
+          const SizedBox(height: 8),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: const Key('use-my-location'),
+              onTap: _locating ? null : _useMyLocation,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: done ? c.border : c.chartAccent),
+                ),
+                child: Row(
+                  children: [
+                    if (_locating)
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: c.chartAccent,
+                        ),
+                      )
+                    else
+                      Icon(
+                        done
+                            ? PhosphorIconsRegular.checkCircle
+                            : PhosphorIconsRegular.crosshair,
+                        size: 18,
+                        color: done ? c.success : c.chartAccent,
+                      ),
+                    const SizedBox(width: 10),
+                    Text(
+                      _locating
+                          ? 'Finding your city…'
+                          : done
+                          ? 'Filled from your location'
+                          : 'Use my location',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: done ? c.textSecondary : c.chartAccent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Only your city and country are saved, never your exact location.',
+            style: TextStyle(fontSize: 11.5, color: c.textFaint),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _countryField(BuildContext context) {
+    final c = context.colors;
+    final text = _country.text.trim();
+    final match = findCountry(text);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _label(c, 'Country (optional)'),
+          const SizedBox(height: 8),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: const Key('country-field'),
+              onTap: _pickCountry,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.border),
+                ),
+                child: Row(
+                  children: [
+                    if (match != null) ...[
+                      Text(match.flag, style: const TextStyle(fontSize: 18)),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: Text(
+                        match?.name ?? (text.isEmpty ? 'Select country' : text),
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: text.isEmpty ? c.textFaint : c.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      PhosphorIconsRegular.caretDown,
+                      size: 18,
+                      color: c.textTertiary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+
   Widget _field(
     BuildContext context,
     String label,
@@ -351,6 +540,111 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
                 borderSide: BorderSide(color: c.accent),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Searchable country list for Edit Profile. Pops the picked [Country].
+class _CountryPickerSheet extends StatefulWidget {
+  final Country? selected;
+  const _CountryPickerSheet({this.selected});
+
+  @override
+  State<_CountryPickerSheet> createState() => _CountryPickerSheetState();
+}
+
+class _CountryPickerSheetState extends State<_CountryPickerSheet> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final q = _query.trim().toLowerCase();
+    final list = q.isEmpty
+        ? kCountries
+        : kCountries
+              .where(
+                (x) =>
+                    x.name.toLowerCase().contains(q) ||
+                    x.code.toLowerCase() == q,
+              )
+              .toList();
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.75,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            child: TextField(
+              key: const Key('country-search'),
+              onChanged: (v) => setState(() => _query = v),
+              style: TextStyle(color: c.textPrimary, fontSize: 15),
+              decoration: InputDecoration(
+                hintText: 'Search countries',
+                hintStyle: TextStyle(color: c.textFaint, fontSize: 14),
+                prefixIcon: Icon(
+                  PhosphorIconsRegular.magnifyingGlass,
+                  size: 18,
+                  color: c.textTertiary,
+                ),
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: c.border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: c.accent),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: list.isEmpty
+                ? Center(
+                    child: Text(
+                      'No matching country',
+                      style: TextStyle(color: c.textTertiary, fontSize: 14),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: EdgeInsets.only(
+                      bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+                    ),
+                    itemCount: list.length,
+                    itemBuilder: (context, i) {
+                      final country = list[i];
+                      final selected = country.code == widget.selected?.code;
+                      return ListTile(
+                        leading: Text(
+                          country.flag,
+                          style: const TextStyle(fontSize: 22),
+                        ),
+                        title: Text(
+                          country.name,
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 15,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                          ),
+                        ),
+                        trailing: selected
+                            ? Icon(
+                                PhosphorIconsRegular.check,
+                                color: c.chartAccent,
+                                size: 18,
+                              )
+                            : null,
+                        onTap: () => Navigator.of(context).pop(country),
+                      );
+                    },
+                  ),
           ),
         ],
       ),

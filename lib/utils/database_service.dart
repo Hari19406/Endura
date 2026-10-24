@@ -83,6 +83,12 @@ class RunRecord {
   final String? sourceApp;
   final String? externalId;
 
+  // ── True once the full telemetry (track samples, full splits, HR/cadence,
+  // GAP) is in the cloud `run_telemetry` table, or there was nothing to send.
+  // Separate from [syncedToCloud] (the summary row) so runs synced before
+  // telemetry backup existed still get backfilled. ─────────────────────────
+  final bool telemetrySynced;
+
   const RunRecord({
     this.id,
     required this.distanceKm,
@@ -110,6 +116,7 @@ class RunRecord {
     this.source,
     this.sourceApp,
     this.externalId,
+    this.telemetrySynced = false,
   });
 
   Map<String, dynamic> toMap() => {
@@ -121,6 +128,7 @@ class RunRecord {
     'route_polyline': routePolyline,
     'workout_type': workoutType,
     'synced_to_cloud': syncedToCloud ? 1 : 0,
+    'telemetry_synced': telemetrySynced ? 1 : 0,
     'cs_value_at_time': csValueAtTime,
     // rpe (and the new nullable fields below) are intentionally omitted when
     // null so SQLite keeps DEFAULT NULL and existing rows are never
@@ -174,6 +182,7 @@ class RunRecord {
     source: map['source'] as String?,
     sourceApp: map['source_app'] as String?,
     externalId: map['external_id'] as String?,
+    telemetrySynced: (map['telemetry_synced'] as int? ?? 0) == 1,
   );
 
   static List<Map<String, dynamic>> _decodeSplits(String? json) {
@@ -353,7 +362,7 @@ class DatabaseService {
       // v15 → added `runs.source`, `runs.source_app`, `runs.external_id`
       //       (runs imported from Health Connect / Apple Health; NULL for
       //       runs recorded live by Endura)
-      version: 15,
+      version: 16,
       onCreate: (db, _) => _createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         // Each migration block is additive and guarded by the old version so
@@ -547,6 +556,18 @@ class DatabaseService {
           }
           await db.execute(_createRunsExternalIdIndexSql);
         }
+
+        if (oldVersion < 16) {
+          // v15 → v16: telemetry_synced — 0 for every existing run, so runs
+          // already synced get their full telemetry backed up too.
+          try {
+            await db.execute(
+              'ALTER TABLE runs ADD COLUMN telemetry_synced INTEGER NOT NULL DEFAULT 0',
+            );
+          } catch (e) {
+            debugPrint('[DB] telemetry_synced already exists, skipping: $e');
+          }
+        }
       },
     );
   }
@@ -565,6 +586,7 @@ class DatabaseService {
         route_polyline    TEXT    NOT NULL DEFAULT '',
         workout_type      TEXT    NOT NULL DEFAULT 'easy',
         synced_to_cloud   INTEGER NOT NULL DEFAULT 0,
+        telemetry_synced  INTEGER NOT NULL DEFAULT 0,
         cs_value_at_time  REAL,
         rpe               INTEGER,
         elevation_gain    REAL    NOT NULL DEFAULT 0,
@@ -1120,6 +1142,64 @@ class DatabaseService {
     );
   }
 
+  Future<void> markRunTelemetrySynced(int runId) async {
+    final db = await database;
+    await db.update(
+      'runs',
+      {'telemetry_synced': 1},
+      where: 'id = ?',
+      whereArgs: [runId],
+    );
+  }
+
+  /// Runs whose summary is in the cloud but whose full telemetry isn't yet.
+  Future<List<RunRecord>> getRunsNeedingTelemetry() async {
+    final db = await database;
+    final rows = await db.query(
+      'runs',
+      where: 'synced_to_cloud = 1 AND telemetry_synced = 0',
+      orderBy: 'date ASC',
+    );
+    return rows.map(RunRecord.fromMap).toList();
+  }
+
+  /// Fills a local run's telemetry from the cloud backup (restore backfill).
+  /// Only non-null HR/cadence/GAP values are written.
+  Future<bool> updateRunTelemetry(
+    int runId, {
+    required List<Map<String, dynamic>> trackSamples,
+    required List<Map<String, dynamic>> splits,
+    int? avgHeartRate,
+    int? peakHeartRate,
+    int? avgCadence,
+    int? peakCadence,
+    String? gapAveragePace,
+  }) async {
+    try {
+      final db = await database;
+      final affected = await db.update(
+        'runs',
+        {
+          'track_samples_json': jsonEncode(trackSamples),
+          if (splits.isNotEmpty) 'splits_json': jsonEncode(splits),
+          'avg_heart_rate': ?avgHeartRate,
+          'peak_heart_rate': ?peakHeartRate,
+          'avg_cadence': ?avgCadence,
+          'peak_cadence': ?peakCadence,
+          'gap_average_pace': ?gapAveragePace,
+          'telemetry_synced': 1,
+        },
+        where: 'id = ?',
+        whereArgs: [runId],
+      );
+      return affected > 0;
+    } catch (e, stack) {
+      debugPrint('[DB] updateRunTelemetry error: $e');
+      FirebaseCrashlytics.instance.recordError(e, stack);
+      return false;
+    }
+  }
+
   /// Writes the RPE value for a completed run.
   ///
   /// Returns true if a row was actually updated (runId exists).
@@ -1158,6 +1238,57 @@ class DatabaseService {
       return affected > 0;
     } catch (e, stack) {
       debugPrint('[DB] updateRunElevationGain error: $e');
+      FirebaseCrashlytics.instance.recordError(e, stack);
+      return false;
+    }
+  }
+
+  /// Every local run missing its splits or its track samples — candidates
+  /// for the cloud-restore backfill.
+  Future<List<({int id, DateTime date, bool hasSplits, bool hasSamples})>>
+  getRunsMissingData() async {
+    try {
+      final db = await database;
+      const empty = "('', '[]')";
+      final rows = await db.rawQuery(
+        "SELECT id, date, "
+        "(splits_json IS NOT NULL AND splits_json NOT IN $empty) AS has_splits, "
+        "(track_samples_json IS NOT NULL AND track_samples_json NOT IN $empty) "
+        "AS has_samples FROM runs WHERE "
+        "splits_json IS NULL OR splits_json IN $empty OR "
+        "track_samples_json IS NULL OR track_samples_json IN $empty",
+      );
+      return [
+        for (final r in rows)
+          (
+            id: r['id'] as int,
+            date: DateTime.parse(r['date'] as String),
+            hasSplits: r['has_splits'] == 1,
+            hasSamples: r['has_samples'] == 1,
+          ),
+      ];
+    } catch (e) {
+      debugPrint('[DB] getRunsMissingData error: $e');
+      return [];
+    }
+  }
+
+  /// Rewrites only `splits_json` for [runId] (the cloud-restore backfill).
+  Future<bool> updateRunSplits(
+    int runId,
+    List<Map<String, dynamic>> splits,
+  ) async {
+    try {
+      final db = await database;
+      final affected = await db.update(
+        'runs',
+        {'splits_json': jsonEncode(splits)},
+        where: 'id = ?',
+        whereArgs: [runId],
+      );
+      return affected > 0;
+    } catch (e, stack) {
+      debugPrint('[DB] updateRunSplits error: $e');
       FirebaseCrashlytics.instance.recordError(e, stack);
       return false;
     }

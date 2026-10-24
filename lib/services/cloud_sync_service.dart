@@ -19,6 +19,23 @@ class CloudSyncService {
   String? get _userId => _client.auth.currentUser?.id;
   bool get isSignedIn => _userId != null;
 
+  /// Local runs not yet in the cloud — lost if the app is uninstalled or the
+  /// athlete signs out. Refreshed after every sync attempt.
+  final ValueNotifier<int> pendingRunCount = ValueNotifier(0);
+
+  Future<int> refreshPendingRunCount() async {
+    try {
+      final n =
+          (await DatabaseService.instance.getUnsyncedRuns()).length +
+          (await DatabaseService.instance.getRunsNeedingTelemetry()).length;
+      pendingRunCount.value = n;
+      return n;
+    } catch (e) {
+      debugPrint('CloudSync: pending count failed: $e');
+      return pendingRunCount.value;
+    }
+  }
+
   // ── Upload a single run ───────────────────────────────────────────────────
 
   Future<bool> uploadRun(RunRecord run) async {
@@ -38,9 +55,18 @@ class CloudSyncService {
       // yet, retry without that column rather than failing every run upload
       // until it does.
       var body = payload;
+      int? cloudId;
       for (var attempt = 0; ; attempt++) {
         try {
-          await _client.from('runs').upsert(body);
+          // Keyed on (user_id, date) — the table's unique run key — so a
+          // retry after a half-finished upload updates the row instead of
+          // failing on the duplicate forever.
+          final row = await _client
+              .from('runs')
+              .upsert(body, onConflict: 'user_id,date')
+              .select('id')
+              .single();
+          cloudId = (row['id'] as num).toInt();
           break;
         } on PostgrestException catch (e) {
           // An imported watch run the cloud already holds (imported on
@@ -57,10 +83,70 @@ class CloudSyncService {
       }
 
       await DatabaseService.instance.markRunSynced(run.id!);
+      cloudId ??= await resolveCloudRunId(
+        date: run.date,
+        distanceKm: run.distanceKm,
+      );
+      if (cloudId != null) await _uploadTelemetry(run, cloudId);
       return true;
     } catch (e, stack) {
       debugPrint('CloudSync uploadRun error: $e');
-      FirebaseCrashlytics.instance.recordError(e, stack);
+      FirebaseCrashlytics.instance.recordError(
+        e,
+        stack,
+        reason: 'run upload failed (run stays local-only until a retry works)',
+      );
+      return false;
+    }
+  }
+
+  /// Backs up [run]'s full telemetry to `run_telemetry` (owner-only), keyed
+  /// on its cloud row [cloudId]. A run with nothing to send — e.g. one
+  /// restored from the cloud without samples — is marked done WITHOUT
+  /// uploading, so it can never overwrite a fuller cloud copy.
+  Future<bool> _uploadTelemetry(RunRecord run, int cloudId) async {
+    final id = run.id;
+    if (id == null) return false;
+    final hasData =
+        run.trackSamples.isNotEmpty ||
+        run.avgHeartRate != null ||
+        run.avgCadence != null ||
+        run.gapAveragePace != null;
+    try {
+      if (hasData) {
+        await _client.from('run_telemetry').upsert({
+          'run_id': cloudId,
+          'user_id': _userId,
+          'track_samples': run.trackSamples,
+          'splits': run.splits,
+          'avg_heart_rate': run.avgHeartRate,
+          'peak_heart_rate': run.peakHeartRate,
+          'avg_cadence': run.avgCadence,
+          'peak_cadence': run.peakCadence,
+          'gap_average_pace': run.gapAveragePace,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, onConflict: 'run_id');
+      }
+      await DatabaseService.instance.markRunTelemetrySynced(id);
+      return true;
+    } on PostgrestException catch (e, stack) {
+      // PGRST205: table not deployed yet — retried on the next sync.
+      if (e.code != 'PGRST205') {
+        FirebaseCrashlytics.instance.recordError(
+          e,
+          stack,
+          reason: 'run telemetry upload failed',
+        );
+      }
+      debugPrint('CloudSync telemetry upload error: ${e.code} ${e.message}');
+      return false;
+    } catch (e, stack) {
+      debugPrint('CloudSync telemetry upload error: $e');
+      FirebaseCrashlytics.instance.recordError(
+        e,
+        stack,
+        reason: 'run telemetry upload failed',
+      );
       return false;
     }
   }
@@ -151,16 +237,20 @@ class CloudSyncService {
   // ── Sync all unsynced local runs ──────────────────────────────────────────
 
   Future<SyncResult> syncPendingRuns() async {
+    try {
+      return await _syncPendingRuns();
+    } finally {
+      await refreshPendingRunCount();
+    }
+  }
+
+  Future<SyncResult> _syncPendingRuns() async {
     if (!isSignedIn) {
       return SyncResult(uploaded: 0, failed: 0, skipped: true);
     }
 
     try {
       final unsynced = await DatabaseService.instance.getUnsyncedRuns();
-
-      if (unsynced.isEmpty) {
-        return SyncResult(uploaded: 0, failed: 0, skipped: false);
-      }
 
       int uploaded = 0;
       int failed = 0;
@@ -173,7 +263,23 @@ class CloudSyncService {
         }
       }
 
-      debugPrint('CloudSync: $uploaded uploaded, $failed failed');
+      // Runs whose summary is already in the cloud but whose full telemetry
+      // isn't (synced before telemetry backup existed, or its upload failed).
+      final backlog = await DatabaseService.instance.getRunsNeedingTelemetry();
+      for (final run in backlog) {
+        final cloudId = await resolveCloudRunId(
+          date: run.date,
+          distanceKm: run.distanceKm,
+        );
+        if (cloudId == null || !await _uploadTelemetry(run, cloudId)) {
+          failed++;
+        }
+      }
+
+      debugPrint(
+        'CloudSync: $uploaded uploaded, $failed failed, '
+        '${backlog.length} telemetry checked',
+      );
       return SyncResult(uploaded: uploaded, failed: failed, skipped: false);
     } catch (e, stack) {
       debugPrint('CloudSync syncPendingRuns error: $e');
@@ -445,68 +551,152 @@ class CloudSyncService {
 
   // ── Download runs from cloud (new device restore) ─────────────────────────
 
-  Future<bool> downloadAndRestoreRuns() async {
-    if (!isSignedIn) return false;
+  /// The `runs.splits` column (`[{km, seconds, elev?, hr?}]`, see
+  /// [_uploadSplitsFor]) in the local `splits_json` shape — the same keys, so
+  /// a restored run gets its KILOMETRE SPLITS back. `[]` when absent/invalid.
+  static List<Map<String, dynamic>> _cloudSplits(Object? raw) {
+    if (raw is! List) return const [];
+    return [
+      for (final s in raw)
+        if (s is Map && s['km'] is num && s['seconds'] is num)
+          Map<String, dynamic>.from(s),
+    ];
+  }
 
-    try {
-      final response = await _client
+  static List<Map<String, dynamic>> _jsonList(Object? raw) => raw is List
+      ? [
+          for (final e in raw)
+            if (e is Map) Map<String, dynamic>.from(e),
+        ]
+      : const [];
+
+  /// The embedded `run_telemetry` row (PostgREST returns a one-to-one embed
+  /// as an object, older versions as a one-item list), or null.
+  static Map<String, dynamic>? _telemetryOf(Map<String, dynamic> row) {
+    final t = row['run_telemetry'];
+    if (t is Map) return Map<String, dynamic>.from(t);
+    if (t is List && t.isNotEmpty && t.first is Map) {
+      return Map<String, dynamic>.from(t.first as Map);
+    }
+    return null;
+  }
+
+  /// This user's cloud runs, newest first, with their telemetry embedded.
+  /// Falls back to the plain rows if `run_telemetry` isn't deployed yet.
+  Future<List<Map<String, dynamic>>> _fetchCloudRuns({int? limit}) async {
+    Future<List<Map<String, dynamic>>> fetch(String columns) async {
+      var q = _client
           .from('runs')
-          .select()
+          .select(columns)
           .eq('user_id', _userId!)
           .order('date', ascending: false);
+      final rows = limit == null ? await q : await q.limit(limit);
+      return (rows as List).cast<Map<String, dynamic>>();
+    }
 
-      final cloudRuns = response as List<dynamic>;
-      debugPrint('CloudSync: found ${cloudRuns.length} runs in cloud');
-      if (cloudRuns.isEmpty) return true;
+    try {
+      return await fetch('*, run_telemetry(*)');
+    } on PostgrestException catch (e) {
+      debugPrint('CloudSync: telemetry embed unavailable (${e.code}) - '
+          'restoring summaries only');
+      return fetch('*');
+    }
+  }
 
-      // Get existing local run dates for dedup
-      final localDates = await DatabaseService.instance.getAllRunDates();
+  /// A local [RunRecord] rebuilt from a cloud `runs` row (+ its telemetry).
+  @visibleForTesting
+  static RunRecord recordFromCloudRow(Map<String, dynamic> row) {
+    final t = _telemetryOf(row);
+    final fullSplits = _jsonList(t?['splits']);
+    return RunRecord(
+      distanceKm: (row['distance_km'] as num).toDouble(),
+      averagePace: row['average_pace'] as String,
+      durationSeconds: row['duration_seconds'] as int? ?? 0,
+      date: DateTime.parse(row['date'] as String).toLocal(),
+      routePolyline: row['route_polyline'] as String? ?? '',
+      workoutType: row['workout_type'] as String? ?? 'easy',
+      syncedToCloud: true,
+      // Came from the cloud: nothing to back up (and never overwrite the
+      // cloud copy with this one).
+      telemetrySynced: true,
+      csValueAtTime: row['cs_value_at_time'] != null
+          ? (row['cs_value_at_time'] as num).toDouble()
+          : null,
+      rpe: row['rpe'] as int?,
+      elevationGain: (row['elevation_gain'] as num?)?.toDouble() ?? 0,
+      splits: fullSplits.isNotEmpty ? fullSplits : _cloudSplits(row['splits']),
+      elapsedSeconds: row['elapsed_seconds'] as int?,
+      avgHeartRate: t?['avg_heart_rate'] as int?,
+      peakHeartRate: t?['peak_heart_rate'] as int?,
+      avgCadence: t?['avg_cadence'] as int?,
+      peakCadence: t?['peak_cadence'] as int?,
+      gapAveragePace: t?['gap_average_pace'] as String?,
+      trackSamples: _jsonList(t?['track_samples']),
+      title: row['title'] as String?,
+      weather: RunWeather.tryParse(row['weather']),
+      shoeId: row['shoe_id'] as String?,
+      source: row['source'] as String?,
+      sourceApp: row['source_app'] as String?,
+      externalId: row['external_id'] as String?,
+    );
+  }
 
-      int restored = 0;
-      int skipped = 0;
-      for (final row in cloudRuns) {
-        try {
-          final cloudDate = DateTime.parse(row['date'] as String).toLocal();
-
-          // Skip if we already have a run within 60s of this timestamp
-          final isDuplicate = localDates.any(
-            (d) => d.difference(cloudDate).inSeconds.abs() < 60,
-          );
-          if (isDuplicate) {
-            skipped++;
-            continue;
-          }
-
-          final run = RunRecord(
-            distanceKm: (row['distance_km'] as num).toDouble(),
-            averagePace: row['average_pace'] as String,
-            durationSeconds: row['duration_seconds'] as int? ?? 0,
-            date: cloudDate,
-            routePolyline: row['route_polyline'] as String? ?? '',
-            workoutType: row['workout_type'] as String? ?? 'easy',
-            syncedToCloud: true,
-            csValueAtTime: row['cs_value_at_time'] != null
-                ? (row['cs_value_at_time'] as num).toDouble()
-                : null,
-            rpe: row['rpe'] as int?,
-            elevationGain: (row['elevation_gain'] as num?)?.toDouble() ?? 0,
-            elapsedSeconds: row['elapsed_seconds'] as int?,
-            title: row['title'] as String?,
-            weather: RunWeather.tryParse(row['weather']),
-            shoeId: row['shoe_id'] as String?,
-            source: row['source'] as String?,
-            sourceApp: row['source_app'] as String?,
-            externalId: row['external_id'] as String?,
-          );
-
-          await DatabaseService.instance.insertRun(run);
+  /// Inserts cloud runs missing locally; for runs already here, fills in
+  /// splits / track samples an older restore dropped. Returns
+  /// (restored, skipped, backfilled).
+  Future<(int, int, int)> _restoreRows(List<Map<String, dynamic>> rows) async {
+    final localDates = await DatabaseService.instance.getAllRunDates();
+    final missing = await DatabaseService.instance.getRunsMissingData();
+    var restored = 0, skipped = 0, backfilled = 0;
+    for (final row in rows) {
+      try {
+        final cloud = recordFromCloudRow(row);
+        bool near(DateTime d) =>
+            d.difference(cloud.date).inSeconds.abs() < 60;
+        if (!localDates.any(near)) {
+          await DatabaseService.instance.insertRun(cloud);
           restored++;
-        } catch (e) {
-          debugPrint('CloudSync: failed to restore run: $e');
+          continue;
         }
+        skipped++;
+        for (final local in missing.where((m) => near(m.date))) {
+          final ok = !local.hasSamples && cloud.trackSamples.isNotEmpty
+              ? await DatabaseService.instance.updateRunTelemetry(
+                  local.id,
+                  trackSamples: cloud.trackSamples,
+                  splits: local.hasSplits ? const [] : cloud.splits,
+                  avgHeartRate: cloud.avgHeartRate,
+                  peakHeartRate: cloud.peakHeartRate,
+                  avgCadence: cloud.avgCadence,
+                  peakCadence: cloud.peakCadence,
+                  gapAveragePace: cloud.gapAveragePace,
+                )
+              : !local.hasSplits && cloud.splits.isNotEmpty
+              ? await DatabaseService.instance.updateRunSplits(
+                  local.id,
+                  cloud.splits,
+                )
+              : false;
+          if (ok) backfilled++;
+        }
+      } catch (e) {
+        debugPrint('CloudSync: failed to restore run: $e');
       }
+    }
+    return (restored, skipped, backfilled);
+  }
 
-      debugPrint('CloudSync: restored $restored, skipped $skipped duplicates');
+  Future<bool> downloadAndRestoreRuns() async {
+    if (!isSignedIn) return false;
+    try {
+      final rows = await _fetchCloudRuns();
+      debugPrint('CloudSync: found ${rows.length} runs in cloud');
+      if (rows.isEmpty) return true;
+      final (restored, skipped, backfilled) = await _restoreRows(rows);
+      debugPrint(
+        'CloudSync: restored $restored, skipped $skipped duplicates, '
+        'backfilled $backfilled',
+      );
       return true;
     } catch (e, stack) {
       debugPrint('CloudSync downloadAndRestoreRuns error: $e');
@@ -521,50 +711,9 @@ class CloudSyncService {
   Future<int> downloadRecentRuns({int limit = 30}) async {
     if (!isSignedIn) return 0;
     try {
-      final response = await _client
-          .from('runs')
-          .select()
-          .eq('user_id', _userId!)
-          .order('date', ascending: false)
-          .limit(limit);
-
-      final localDates = await DatabaseService.instance.getAllRunDates();
-      int restored = 0;
-      for (final row in (response as List)) {
-        try {
-          final cloudDate = DateTime.parse(row['date'] as String).toLocal();
-          final dup = localDates.any(
-            (d) => d.difference(cloudDate).inSeconds.abs() < 60,
-          );
-          if (dup) continue;
-          await DatabaseService.instance.insertRun(
-            RunRecord(
-              distanceKm: (row['distance_km'] as num).toDouble(),
-              averagePace: row['average_pace'] as String,
-              durationSeconds: row['duration_seconds'] as int? ?? 0,
-              date: cloudDate,
-              routePolyline: row['route_polyline'] as String? ?? '',
-              workoutType: row['workout_type'] as String? ?? 'easy',
-              syncedToCloud: true,
-              csValueAtTime: row['cs_value_at_time'] != null
-                  ? (row['cs_value_at_time'] as num).toDouble()
-                  : null,
-              rpe: row['rpe'] as int?,
-              elevationGain: (row['elevation_gain'] as num?)?.toDouble() ?? 0,
-              elapsedSeconds: row['elapsed_seconds'] as int?,
-              title: row['title'] as String?,
-              weather: RunWeather.tryParse(row['weather']),
-              shoeId: row['shoe_id'] as String?,
-              source: row['source'] as String?,
-              sourceApp: row['source_app'] as String?,
-              externalId: row['external_id'] as String?,
-            ),
-          );
-          restored++;
-        } catch (e) {
-          debugPrint('CloudSync downloadRecentRuns: skipped a row: $e');
-        }
-      }
+      final (restored, _, _) = await _restoreRows(
+        await _fetchCloudRuns(limit: limit),
+      );
       debugPrint('CloudSync: hydrated $restored recent runs');
       return restored;
     } catch (e, stack) {

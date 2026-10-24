@@ -132,6 +132,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _loadSettings();
     _loadDeviceState();
+    CloudSyncService.instance.refreshPendingRunCount();
+  }
+
+  bool _backingUp = false;
+
+  Future<void> _backUpNow() async {
+    if (_backingUp) return;
+    HapticFeedback.lightImpact();
+    setState(() => _backingUp = true);
+    final result = await CloudSyncService.instance.syncPendingRuns();
+    if (!mounted) return;
+    setState(() => _backingUp = false);
+    final left = CloudSyncService.instance.pendingRunCount.value;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          left == 0
+              ? 'All runs backed up'
+              : result.skipped
+              ? 'Sign in to back up your runs'
+              : "$left ${left == 1 ? 'run' : 'runs'} couldn't upload. "
+                    'Check your connection and try again.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Widget _buildBackupRow() {
+    return ValueListenableBuilder<int>(
+      valueListenable: CloudSyncService.instance.pendingRunCount,
+      builder: (context, pending, _) => _deviceRow(
+        icon: pending == 0
+            ? PhosphorIconsRegular.cloudCheck
+            : PhosphorIconsRegular.cloudWarning,
+        title: pending == 0
+            ? 'All runs backed up'
+            : "$pending ${pending == 1 ? 'run' : 'runs'} not backed up",
+        subtitle: _backingUp
+            ? 'Backing up…'
+            : pending == 0
+            ? 'Your runs are saved to your account'
+            : 'Tap to back up now',
+        onTap: _backUpNow,
+      ),
+    );
   }
 
   Future<void> _loadDeviceState() async {
@@ -204,6 +250,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _signOut() async {
     HapticFeedback.lightImpact();
     final c = context.colors;
+    // Signing out wipes this phone's runs, so upload first and warn about
+    // anything that still only exists here.
+    await CloudSyncService.instance.syncPendingRuns();
+    if (!mounted) return;
+    final pending = CloudSyncService.instance.pendingRunCount.value;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -218,8 +269,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         content: Text(
-          'Your runs are safely backed up to the cloud. Sign back in anytime to restore them.',
-          style: TextStyle(fontSize: 14, color: c.textSecondary, height: 1.5),
+          pending == 0
+              ? 'Your runs are safely backed up to the cloud. Sign back in anytime to restore them.'
+              : "$pending ${pending == 1 ? 'run has' : 'runs have'} not been "
+                    'backed up yet and will be permanently deleted from this '
+                    'phone if you sign out. Connect to the internet and back '
+                    'up first.',
+          style: TextStyle(
+            fontSize: 14,
+            color: pending == 0 ? c.textSecondary : c.danger,
+            height: 1.5,
+          ),
         ),
         actions: [
           TextButton(
@@ -235,9 +295,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Navigator.pop(context, true);
             },
             style: TextButton.styleFrom(foregroundColor: c.textPrimary),
-            child: const Text(
-              'Sign out',
-              style: TextStyle(fontWeight: FontWeight.w600),
+            child: Text(
+              pending == 0 ? 'Sign out' : 'Sign out anyway',
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -574,6 +634,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                     // ACCOUNT
                     _buildSectionHeader('ACCOUNT'),
+                    const SizedBox(height: 12),
+                    _buildCard(child: _buildBackupRow()),
                     const SizedBox(height: 12),
                     _buildCard(child: _buildSignOutRow()),
                     const SizedBox(height: 24),
