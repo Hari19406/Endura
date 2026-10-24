@@ -2,8 +2,9 @@
 //
 // Strava-style athlete profile. `athleteId == null` (or == the signed-in user)
 // renders the own-profile variant with an Edit button and a live Stats tab
-// computed from local run history. Another athlete renders a Follow toggle; the
-// Stats tab is a privacy placeholder because `runs` is RLS-private per user.
+// computed from local run history. Another athlete renders Follow / Requested /
+// Following; a private athlete you don't follow shows only the header and a
+// locked panel (the server hides their stats, gear and lists anyway).
 
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -45,7 +46,7 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
   bool _isSelf = false;
   AthleteProfile? _profile;
   SocialCounts _counts = SocialCounts.zero;
-  bool _isFollowing = false;
+  FollowState _followState = FollowState.none;
   bool _followBusy = false;
 
   List<Shoe> _shoes = [];
@@ -82,9 +83,15 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
 
     final counts = await SocialService.instance.counts(targetId);
     final shoes = await ShoeService.instance.locker(userId: targetId);
-    final following = isSelf
-        ? false
-        : await SocialService.instance.isFollowing(targetId);
+    var followState = FollowState.none;
+    if (!isSelf) {
+      try {
+        followState = await SocialService.instance.followState(targetId);
+      } catch (_) {
+        // Unknown: show Follow; a tap re-reads nothing destructive (the
+        // insert is idempotent).
+      }
+    }
 
     _AthleteStats? stats;
     int activityCount = 0;
@@ -102,7 +109,7 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
       _isSelf = isSelf;
       _profile = profile;
       _counts = counts;
-      _isFollowing = following;
+      _followState = followState;
       _shoes = shoes;
       _shoeStats = shoeStats;
       _stats = stats;
@@ -111,37 +118,94 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
     });
   }
 
-  Future<void> _toggleFollow() async {
-    final id = _profile?.id;
-    if (id == null || _followBusy) return;
+  /// Whether the header's details below it (stats, gear, lists) are
+  /// visible: yourself, a public athlete, or an accepted follow.
+  bool get _canView =>
+      _isSelf ||
+      (_profile != null &&
+          SocialService.instance.canView(_profile!, _followState));
 
-    // Optimistic: flip the button and the follower count immediately.
-    final wasFollowing = _isFollowing;
+  Future<void> _toggleFollow() async {
+    final p = _profile;
+    if (p == null || _followBusy) return;
+    final from = _followState;
+
+    // Unfollowing a private athlete loses access — confirm first.
+    if (from == FollowState.following && !p.isPublic) {
+      final c = context.colors;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: c.surface,
+          title: Text(
+            'Unfollow ${p.name}?',
+            style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700),
+          ),
+          content: Text(
+            "Their account is private. You'll need to send a new request "
+            'to see their runs again.',
+            style: TextStyle(color: c.textSecondary, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(
+                'Unfollow',
+                style: TextStyle(color: c.danger, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+
+    // Optimistic: flip the button (and the follower count, which only an
+    // accepted follow changes) immediately.
     final prevCounts = _counts;
+    final guess = from == FollowState.none
+        ? (p.isPublic ? FollowState.following : FollowState.requested)
+        : FollowState.none;
+    int delta(FollowState a, FollowState b) =>
+        (b == FollowState.following ? 1 : 0) -
+        (a == FollowState.following ? 1 : 0);
     setState(() {
       _followBusy = true;
-      _isFollowing = !wasFollowing;
+      _followState = guess;
       _counts = SocialCounts(
-        followers: (_counts.followers + (_isFollowing ? 1 : -1)).clamp(
-          0,
-          1 << 30,
-        ),
+        followers: (_counts.followers + delta(from, guess)).clamp(0, 1 << 30),
         following: _counts.following,
       );
     });
 
-    final result = await SocialService.instance.toggleFollow(id);
+    final result = await SocialService.instance.toggleFollow(p.id, from: from);
     if (!mounted) return;
     setState(() {
       _followBusy = false;
       if (result == null) {
         // Write failed — roll back to the pre-tap state.
-        _isFollowing = wasFollowing;
+        _followState = from;
         _counts = prevCounts;
       } else {
-        _isFollowing = result;
+        _counts = SocialCounts(
+          followers: (prevCounts.followers + delta(from, result)).clamp(
+            0,
+            1 << 30,
+          ),
+          following: prevCounts.following,
+        );
+        _followState = result;
       }
     });
+    if (result == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Couldn't update. Try again.")),
+      );
+    }
   }
 
   Future<void> _editProfile() async {
@@ -201,50 +265,58 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen>
                   profile: _profile!,
                   counts: _counts,
                   isSelf: _isSelf,
-                  isFollowing: _isFollowing,
+                  followState: _followState,
                   activityCount: _isSelf ? _activityCount : null,
                   onEditProfile: _isSelf ? _editProfile : null,
                   onToggleFollow: _isSelf ? null : _toggleFollow,
-                  onTapFollowers: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => AthleteListScreen(
-                        userId: _profile!.id,
-                        mode: AthleteListMode.followers,
-                      ),
-                    ),
-                  ),
-                  onTapFollowing: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => AthleteListScreen(
-                        userId: _profile!.id,
-                        mode: AthleteListMode.following,
-                      ),
-                    ),
-                  ),
+                  onTapFollowers: !_canView
+                      ? null
+                      : () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => AthleteListScreen(
+                              userId: _profile!.id,
+                              mode: AthleteListMode.followers,
+                            ),
+                          ),
+                        ),
+                  onTapFollowing: !_canView
+                      ? null
+                      : () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => AthleteListScreen(
+                              userId: _profile!.id,
+                              mode: AthleteListMode.following,
+                            ),
+                          ),
+                        ),
                 ),
-                TabBar(
-                  controller: _tabs,
-                  indicatorColor: c.accent,
-                  indicatorWeight: 2,
-                  labelColor: c.textPrimary,
-                  unselectedLabelColor: c.textTertiary,
-                  labelStyle: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  tabs: const [
-                    Tab(text: 'Stats'),
-                    Tab(text: 'Gear'),
-                  ],
-                ),
-                Expanded(
-                  child: TabBarView(
+                if (!_canView)
+                  const Expanded(child: _PrivateAccountPanel())
+                else ...[
+                  TabBar(
                     controller: _tabs,
-                    children: [_statsTab(context), _gearTab(context)],
+                    indicatorColor: c.accent,
+                    indicatorWeight: 2,
+                    labelColor: c.textPrimary,
+                    unselectedLabelColor: c.textTertiary,
+                    labelStyle: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    tabs: const [
+                      Tab(text: 'Stats'),
+                      Tab(text: 'Gear'),
+                    ],
                   ),
-                ),
+                  Expanded(
+                    child: TabBarView(
+                      controller: _tabs,
+                      children: [_statsTab(context), _gearTab(context)],
+                    ),
+                  ),
+                ],
               ],
             ),
     );
@@ -622,6 +694,54 @@ class _NotFound extends StatelessWidget {
           style: TextStyle(color: c.textSecondary),
         ),
       ),
+    );
+  }
+}
+
+/// Shown under a private athlete's header until you're an accepted follower.
+class _PrivateAccountPanel extends StatelessWidget {
+  const _PrivateAccountPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Column(
+      key: const Key('private-account-panel'),
+      children: [
+        Divider(height: 1, color: c.divider),
+        const SizedBox(height: 48),
+        Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: c.textPrimary, width: 1.5),
+          ),
+          child: Icon(
+            PhosphorIconsRegular.lock,
+            size: 28,
+            color: c.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'This account is private',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: c.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 40),
+          child: Text(
+            'Follow this athlete to see their runs, stats and gear.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: c.textTertiary, height: 1.4),
+          ),
+        ),
+      ],
     );
   }
 }

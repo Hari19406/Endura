@@ -24,11 +24,23 @@ const kPublicProfileColumns =
 /// The raw `follows`-table primitives, behind an interface so the follow-graph
 /// logic in [SocialService] can be unit-tested with an in-memory fake.
 abstract class FollowStore {
-  Future<bool> exists(String followerId, String followingId);
-  Future<void> add(String followerId, String followingId);
+  /// The edge's status (`'pending'` / `'accepted'`), or null when there's no
+  /// `(followerId → followingId)` row.
+  Future<String?> status(String followerId, String followingId);
+
+  /// Inserts the edge; the SERVER sets its status (pending for a private
+  /// athlete). Returns the resulting status.
+  Future<String?> add(String followerId, String followingId);
+
   Future<void> remove(String followerId, String followingId);
 
-  /// Of [candidateFollowerIds], those that have a row
+  /// Confirms a pending `(followerId → followingId)` request.
+  Future<void> accept(String followerId, String followingId);
+
+  /// Who has a pending request to follow [meId], newest first.
+  Future<List<String>> pendingFollowerIds(String meId);
+
+  /// Of [candidateFollowerIds], those with an ACCEPTED row
   /// `follower_id = candidate AND following_id = meId`.
   Future<Set<String>> followerIdsAmong(
     String meId,
@@ -40,24 +52,51 @@ class SupabaseFollowStore implements FollowStore {
   SupabaseClient get _c => Supabase.instance.client;
 
   @override
-  Future<bool> exists(String followerId, String followingId) async {
+  Future<String?> status(String followerId, String followingId) async {
     final row = await _c
         .from('follows')
-        .select('follower_id')
+        .select('status')
         .eq('follower_id', followerId)
         .eq('following_id', followingId)
         .maybeSingle();
-    return row != null;
+    if (row == null) return null;
+    // Before the follow-requests migration there's no status: every edge
+    // was an instant follow.
+    return row['status'] as String? ?? 'accepted';
   }
 
   @override
-  Future<void> add(String followerId, String followingId) => _c
+  Future<String?> add(String followerId, String followingId) async {
+    await _c
+        .from('follows')
+        .upsert(
+          {'follower_id': followerId, 'following_id': followingId},
+          onConflict: 'follower_id,following_id',
+          ignoreDuplicates: true,
+        );
+    return status(followerId, followingId);
+  }
+
+  @override
+  Future<void> accept(String followerId, String followingId) => _c
       .from('follows')
-      .upsert(
-        {'follower_id': followerId, 'following_id': followingId},
-        onConflict: 'follower_id,following_id',
-        ignoreDuplicates: true,
-      );
+      .update({'status': 'accepted'})
+      .eq('follower_id', followerId)
+      .eq('following_id', followingId);
+
+  @override
+  Future<List<String>> pendingFollowerIds(String meId) async {
+    final rows = await _c
+        .from('follows')
+        .select('follower_id')
+        .eq('following_id', meId)
+        .eq('status', 'pending')
+        .order('created_at', ascending: false)
+        .limit(200);
+    return (rows as List)
+        .map((r) => (r as Map<String, dynamic>)['follower_id'] as String)
+        .toList();
+  }
 
   @override
   Future<void> remove(String followerId, String followingId) => _c
@@ -76,6 +115,7 @@ class SupabaseFollowStore implements FollowStore {
         .from('follows')
         .select('follower_id')
         .eq('following_id', meId)
+        .eq('status', 'accepted')
         .inFilter('follower_id', candidateFollowerIds);
     return (rows as List)
         .map((r) => (r as Map<String, dynamic>)['follower_id'] as String)
@@ -120,7 +160,8 @@ class SupabaseFeedStore implements FeedStore {
     final rows = await _c
         .from('follows')
         .select('following_id')
-        .eq('follower_id', me);
+        .eq('follower_id', me)
+        .eq('status', 'accepted');
     return (rows as List)
         .map((r) => (r as Map<String, dynamic>)['following_id'] as String)
         .toList();
@@ -233,6 +274,7 @@ class SupabasePeopleStore implements PeopleStore {
         .from('follows')
         .select(column)
         .eq(matchColumn, userId)
+        .eq('status', 'accepted')
         .limit(limit);
     return (edges as List)
         .map((e) => (e as Map<String, dynamic>)[column] as String)
@@ -254,15 +296,16 @@ class SupabasePeopleStore implements PeopleStore {
 /// toward a batch of athletes — behind an interface so the discovery logic in
 /// [SocialService] can be unit-tested with an in-memory fake.
 abstract class DiscoveryStore {
-  /// Public, named athletes whose display name contains [query]
-  /// (case-insensitive), excluding [excludeIds]. At most [limit].
+  /// Named athletes (public AND private — a private one is listed with only
+  /// its identity) whose display name contains [query] (case-insensitive),
+  /// excluding [excludeIds]. At most [limit].
   Future<List<Map<String, dynamic>>> searchPublic(
     String query, {
     required Set<String> excludeIds,
     required int limit,
   });
 
-  /// Public, named athletes ordered by lifetime run count (most first),
+  /// Named athletes (public and private) ordered by lifetime run count (most first),
   /// excluding [excludeIds]. May over-fetch and still contain some excluded
   /// ids when the exclusion list is long — callers filter and trim to
   /// [limit].
@@ -275,8 +318,8 @@ abstract class DiscoveryStore {
   Future<Set<String>> followingIds(String me, {required int limit});
 
   /// [me]'s follow edges with [ids] in both directions, in ONE query:
-  /// rows `me → id` and `id → me`.
-  Future<List<({String follower, String following})>> edgesWith(
+  /// rows `me → id` and `id → me`, each with its status.
+  Future<List<({String follower, String following, String status})>> edgesWith(
     String me,
     List<String> ids,
   );
@@ -304,7 +347,6 @@ class SupabaseDiscoveryStore implements DiscoveryStore {
     var filter = _c
         .from('public_profiles')
         .select(kPublicProfileColumns)
-        .eq('is_public', true)
         .not('display_name', 'is', null)
         .ilike('display_name', '%$safe%');
     if (excludeIds.isNotEmpty) {
@@ -322,14 +364,10 @@ class SupabaseDiscoveryStore implements DiscoveryStore {
     var filter = _c
         .from('public_profiles')
         .select(kPublicProfileColumns)
-        .eq('is_public', true)
         .not('display_name', 'is', null);
     final inUrl = excludeIds.take(_maxExcludeIdsInUrl).toList();
     if (inUrl.isNotEmpty) filter = filter.not('id', 'in', _inList(inUrl));
-    final overflow = (excludeIds.length - inUrl.length).clamp(
-      0,
-      _maxOverfetch,
-    );
+    final overflow = (excludeIds.length - inUrl.length).clamp(0, _maxOverfetch);
     final rows = await filter
         .order('total_runs', ascending: false)
         .limit(limit + overflow);
@@ -349,7 +387,7 @@ class SupabaseDiscoveryStore implements DiscoveryStore {
   }
 
   @override
-  Future<List<({String follower, String following})>> edgesWith(
+  Future<List<({String follower, String following, String status})>> edgesWith(
     String me,
     List<String> ids,
   ) async {
@@ -357,7 +395,7 @@ class SupabaseDiscoveryStore implements DiscoveryStore {
     final list = _inList(ids);
     final rows = await _c
         .from('follows')
-        .select('follower_id, following_id')
+        .select('follower_id, following_id, status')
         .or(
           'and(follower_id.eq.$me,following_id.in.$list),'
           'and(following_id.eq.$me,follower_id.in.$list)',
@@ -367,20 +405,48 @@ class SupabaseDiscoveryStore implements DiscoveryStore {
         (
           follower: r['follower_id'] as String,
           following: r['following_id'] as String,
+          status: r['status'] as String? ?? 'accepted',
         ),
     ];
   }
 }
 
-/// How the signed-in user relates to a batch of athletes: whom they follow
-/// and who follows them. Both empty when signed out.
+/// The signed-in user's follow edge toward one athlete.
+enum FollowState {
+  /// No edge.
+  none,
+
+  /// A pending request to a private athlete.
+  requested,
+
+  /// An accepted follow.
+  following,
+}
+
+FollowState followStateFromStatus(String? status) => switch (status) {
+  'accepted' => FollowState.following,
+  'pending' => FollowState.requested,
+  _ => FollowState.none,
+};
+
+/// How the signed-in user relates to a batch of athletes: whom they follow,
+/// whom they've requested to follow, and who follows them. All empty when
+/// signed out.
 class AthleteRelationships {
   final Set<String> youFollow;
+  final Set<String> youRequested;
   final Set<String> followsYou;
   const AthleteRelationships({
     this.youFollow = const {},
+    this.youRequested = const {},
     this.followsYou = const {},
   });
+
+  FollowState stateOf(String id) => youFollow.contains(id)
+      ? FollowState.following
+      : youRequested.contains(id)
+      ? FollowState.requested
+      : FollowState.none;
 }
 
 /// A follower / following list failed to load (network, PostgREST, RLS…).
@@ -427,8 +493,7 @@ class SocialService {
   final bool _isTest;
 
   SupabaseClient get _client => Supabase.instance.client;
-  String? get _uid =>
-      _isTest ? _uidOverride : _client.auth.currentUser?.id;
+  String? get _uid => _isTest ? _uidOverride : _client.auth.currentUser?.id;
 
   /// The signed-in user's id, or null when signed out / no session. Used to
   /// tell "my comment" from "someone else's" in the comments sheet.
@@ -483,10 +548,7 @@ class SocialService {
     try {
       final following = me == null
           ? <String>{}
-          : await _discoveryStore.followingIds(
-              me,
-              limit: _followingScanLimit,
-            );
+          : await _discoveryStore.followingIds(me, limit: _followingScanLimit);
       final exclude = {?me, ...following};
       final rows = await _discoveryStore.mostActivePublic(
         excludeIds: exclude,
@@ -499,8 +561,9 @@ class SocialService {
     }
   }
 
-  /// Rows → athletes, dropping [exclude], private and unnamed profiles even if
-  /// the server ever returned them (defence in depth).
+  /// Rows → athletes, dropping [exclude] and unnamed profiles. Private
+  /// athletes stay (shown with a lock); the view already hides their
+  /// details from non-followers.
   List<AthleteProfile> _publicAthletes(
     List<Map<String, dynamic>> rows, {
     required Set<String> exclude,
@@ -509,7 +572,6 @@ class SocialService {
       .where(
         (a) =>
             !exclude.contains(a.id) &&
-            a.isPublic &&
             (a.displayName?.trim().isNotEmpty ?? false),
       )
       .toList();
@@ -527,11 +589,24 @@ class SocialService {
       return AthleteRelationships(
         youFollow: {
           for (final e in edges)
-            if (e.follower == me && wanted.contains(e.following)) e.following,
+            if (e.follower == me &&
+                wanted.contains(e.following) &&
+                e.status == 'accepted')
+              e.following,
+        },
+        youRequested: {
+          for (final e in edges)
+            if (e.follower == me &&
+                wanted.contains(e.following) &&
+                e.status == 'pending')
+              e.following,
         },
         followsYou: {
           for (final e in edges)
-            if (e.following == me && wanted.contains(e.follower)) e.follower,
+            if (e.following == me &&
+                wanted.contains(e.follower) &&
+                e.status == 'accepted')
+              e.follower,
         },
       );
     } catch (e) {
@@ -555,24 +630,32 @@ class SocialService {
     }
   }
 
-  // ── Follow / unfollow ────────────────────────────────────────────────────
+  // ── Follow / unfollow / requests ─────────────────────────────────────────
 
-  /// Creates the single directed edge `(me → targetUserId)`. Never touches the
-  /// reverse edge.
-  Future<bool> follow(String targetUserId) async {
+  /// Creates the single directed edge `(me → targetUserId)`. The server makes
+  /// it a pending request when the target is private. Returns the resulting
+  /// state, or null when the write failed.
+  Future<FollowState?> follow(String targetUserId) async {
     final me = _uid;
-    if (me == null || me == targetUserId) return false;
+    if (me == null || me == targetUserId) return null;
     try {
-      await _store.add(me, targetUserId);
-      Analytics.capture('athlete_followed', properties: {'target': targetUserId});
-      return true;
+      final status = await _store.add(me, targetUserId);
+      final state = followStateFromStatus(status ?? 'accepted');
+      Analytics.capture(
+        state == FollowState.requested
+            ? 'athlete_follow_requested'
+            : 'athlete_followed',
+        properties: {'target': targetUserId},
+      );
+      return state;
     } catch (e) {
       debugPrint('[SocialService] follow error: $e');
-      return false;
+      return null;
     }
   }
 
-  /// Removes the `(me → targetUserId)` edge only.
+  /// Removes the `(me → targetUserId)` edge only — unfollows, or cancels a
+  /// pending request.
   Future<bool> unfollow(String targetUserId) async {
     final me = _uid;
     if (me == null) return false;
@@ -589,22 +672,31 @@ class SocialService {
     }
   }
 
-  /// Whether the signed-in user follows [targetUserId] — i.e. a row exists with
-  /// `follower_id = me AND following_id = targetUserId`.
-  Future<bool> isFollowing(String targetUserId) async {
+  /// The signed-in user's edge toward [targetUserId]. Throws
+  /// [SocialLoadException] on failure — a button must never show "Follow"
+  /// for someone already followed because the lookup failed.
+  Future<FollowState> followState(String targetUserId) async {
     final me = _uid;
-    if (me == null) return false;
+    if (me == null || me == targetUserId) return FollowState.none;
     try {
-      return await _store.exists(me, targetUserId);
+      return followStateFromStatus(await _store.status(me, targetUserId));
     } catch (e) {
-      debugPrint('[SocialService] isFollowing error: $e');
+      debugPrint('[SocialService] followState error: $e');
+      throw SocialLoadException(e);
+    }
+  }
+
+  /// Whether the signed-in user has an ACCEPTED follow of [targetUserId].
+  Future<bool> isFollowing(String targetUserId) async {
+    try {
+      return await followState(targetUserId) == FollowState.following;
+    } catch (_) {
       return false;
     }
   }
 
   /// The IDs, out of [targetUserIds], of athletes who follow the signed-in
-  /// user (rows with `following_id = me`). Batch lookup for "Follows you"
-  /// badges on a list of search results.
+  /// user (accepted). Batch lookup for "Follows you" badges.
   Future<Set<String>> getFollowerIdsAmong(List<String> targetUserIds) async {
     final me = _uid;
     if (me == null || targetUserIds.isEmpty) return {};
@@ -616,25 +708,95 @@ class SocialService {
     }
   }
 
-  /// One-way follow toggle (Strava-style — never reciprocates):
-  /// - already following → DELETE the single `(me, target)` row
-  /// - not following     → INSERT exactly one `(me, target)` row
+  /// The Follow button's tap, given the state it currently shows:
+  /// - none → follow (or request, for a private athlete)
+  /// - requested → cancel the request
+  /// - following → unfollow
   ///
-  /// Returns the resulting state (`true` = now following, `false` = now not),
-  /// or `null` if the write failed or the target is invalid / yourself.
-  Future<bool?> toggleFollow(String targetUserId) async {
+  /// Returns the resulting state, or null if the write failed / invalid.
+  Future<FollowState?> toggleFollow(
+    String targetUserId, {
+    required FollowState from,
+  }) async {
     final me = _uid;
     if (me == null || me == targetUserId) return null;
-    final currentlyFollowing = await isFollowing(targetUserId);
-    final ok = currentlyFollowing
-        ? await unfollow(targetUserId)
-        : await follow(targetUserId);
-    return ok ? !currentlyFollowing : null;
+    if (from == FollowState.none) return follow(targetUserId);
+    return await unfollow(targetUserId) ? FollowState.none : null;
   }
+
+  /// Athletes with a pending request to follow the signed-in user.
+  Future<List<AthleteProfile>> followRequests() async {
+    final me = _uid;
+    if (me == null) return [];
+    try {
+      final ids = await _store.pendingFollowerIds(me);
+      if (ids.isEmpty) return [];
+      final rows = await _peopleStore.publicProfiles(ids);
+      final byId = {
+        for (final r in rows) r['id'] as String: AthleteProfile.fromMap(r),
+      };
+      return [
+        for (final id in ids)
+          if (byId[id] != null) byId[id]!,
+      ];
+    } catch (e) {
+      debugPrint('[SocialService] followRequests error: $e');
+      throw SocialLoadException(e);
+    }
+  }
+
+  /// Confirms [requesterId]'s request: they now follow the signed-in user.
+  Future<bool> acceptRequest(String requesterId) async {
+    final me = _uid;
+    if (me == null) return false;
+    try {
+      await _store.accept(requesterId, me);
+      Analytics.capture('follow_request_accepted');
+      return true;
+    } catch (e) {
+      debugPrint('[SocialService] acceptRequest error: $e');
+      return false;
+    }
+  }
+
+  /// Deletes [requesterId]'s pending request — or, for an accepted follow,
+  /// removes them as a follower. Only the `(requesterId → me)` edge.
+  Future<bool> removeFollower(String requesterId) async {
+    final me = _uid;
+    if (me == null) return false;
+    try {
+      await _store.remove(requesterId, me);
+      Analytics.capture('follower_removed');
+      return true;
+    } catch (e) {
+      debugPrint('[SocialService] removeFollower error: $e');
+      return false;
+    }
+  }
+
+  /// Whether the signed-in user may see [athlete]'s runs, stats, gear and
+  /// lists: themselves, a public athlete, or an accepted follow. Mirrors the
+  /// server's `can_view_athlete`, which enforces it.
+  bool canView(AthleteProfile athlete, FollowState state) =>
+      athlete.id == _uid || athlete.isPublic || state == FollowState.following;
 
   // ── Counts + lists ───────────────────────────────────────────────────────
 
   Future<SocialCounts> counts(String userId) async {
+    try {
+      final rows = await _client.rpc(
+        'follow_counts',
+        params: {'target': userId},
+      );
+      final row = (rows as List).first as Map<String, dynamic>;
+      return SocialCounts(
+        followers: (row['followers'] as num).toInt(),
+        following: (row['following'] as num).toInt(),
+      );
+    } catch (e) {
+      // follow_counts isn't deployed yet: count the rows we can read.
+      debugPrint('[SocialService] follow_counts unavailable: $e');
+    }
     try {
       final followers = await _client
           .from('follows')
@@ -672,14 +834,15 @@ class SocialService {
         limit: limit,
       );
       if (ids.isEmpty) return [];
-      final me = _uid;
       final rows = await _peopleStore.publicProfiles(ids);
-      return rows
-          .map(AthleteProfile.fromMap)
-          // Defence in depth: the view already hides private athletes (except
-          // the caller's own row); never list one even if it ever returns it.
-          .where((p) => p.isPublic || p.id == me)
-          .toList();
+      final byId = {
+        for (final r in rows) r['id'] as String: AthleteProfile.fromMap(r),
+      };
+      // Keep the edge order; private athletes stay (shown with a lock).
+      return [
+        for (final id in ids)
+          if (byId[id] != null) byId[id]!,
+      ];
     } catch (e) {
       debugPrint('[SocialService] _peopleVia error: $e');
       throw SocialLoadException(e);
@@ -721,9 +884,7 @@ class SocialService {
           .map((r) => r['user_id'] as String)
           .toSet()
           .toList();
-      final runIds = visibleRows
-          .map((r) => (r['id'] as num).toInt())
-          .toList();
+      final runIds = visibleRows.map((r) => (r['id'] as num).toInt()).toList();
       // Author names/avatars are enrichment only: if the lookup fails, still
       // show the runs (FeedRun falls back to "Runner" with no avatar).
       Map<String, Map<String, dynamic>> profiles;
@@ -737,18 +898,16 @@ class SocialService {
       final reactionCounts = await _feedStore.reactionCountsFor(runIds);
       final reactedIds = await _feedStore.reactedRunIdsFor(me, runIds);
 
-      return visibleRows
-          .map((r) {
-            final id = (r['id'] as num).toInt();
-            return FeedRun.fromRows(
-              r,
-              profiles[r['user_id'] as String],
-              commentCount: commentCounts[id] ?? 0,
-              reactionCount: reactionCounts[id] ?? 0,
-              viewerReacted: reactedIds.contains(id),
-            );
-          })
-          .toList();
+      return visibleRows.map((r) {
+        final id = (r['id'] as num).toInt();
+        return FeedRun.fromRows(
+          r,
+          profiles[r['user_id'] as String],
+          commentCount: commentCounts[id] ?? 0,
+          reactionCount: reactionCounts[id] ?? 0,
+          viewerReacted: reactedIds.contains(id),
+        );
+      }).toList();
     } catch (e) {
       debugPrint('[SocialService] fetchFriendsFeed error: $e');
       return [];
@@ -812,7 +971,10 @@ class SocialService {
           .delete()
           .eq('id', commentId)
           .eq('user_id', me);
-      Analytics.capture('comment_deleted', properties: {'comment_id': commentId});
+      Analytics.capture(
+        'comment_deleted',
+        properties: {'comment_id': commentId},
+      );
       return true;
     } catch (e) {
       debugPrint('[SocialService] deleteComment error: $e');
@@ -826,7 +988,10 @@ class SocialService {
   /// (pre-toggle) state as [currentlyReacted]. Returns the resulting state
   /// (`true` = now reacted) on success, or `null` on failure — the caller
   /// should roll its optimistic update back on `null`.
-  Future<bool?> toggleReaction(int runId, {required bool currentlyReacted}) async {
+  Future<bool?> toggleReaction(
+    int runId, {
+    required bool currentlyReacted,
+  }) async {
     try {
       final me = _uid;
       if (me == null) return null;
@@ -839,11 +1004,13 @@ class SocialService {
         Analytics.capture('run_unreacted', properties: {'run_id': runId});
         return false;
       }
-      await _client.from('activity_reactions').upsert(
-        {'run_id': runId, 'user_id': me},
-        onConflict: 'run_id,user_id',
-        ignoreDuplicates: true,
-      );
+      await _client
+          .from('activity_reactions')
+          .upsert(
+            {'run_id': runId, 'user_id': me},
+            onConflict: 'run_id,user_id',
+            ignoreDuplicates: true,
+          );
       Analytics.capture('run_reacted', properties: {'run_id': runId});
       return true;
     } catch (e) {

@@ -19,7 +19,7 @@ class _GatedFollowStore extends FakeFollowStore {
   Completer<void>? gate;
 
   @override
-  Future<void> add(String followerId, String followingId) async {
+  Future<String?> add(String followerId, String followingId) async {
     await gate?.future;
     return super.add(followerId, followingId);
   }

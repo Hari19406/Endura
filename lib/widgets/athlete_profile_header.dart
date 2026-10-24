@@ -3,7 +3,7 @@
 // Strava-style identity header shared by the You tab (self) and
 // AthleteProfileScreen (self or another athlete): avatar, name, location, bio,
 // follower / following / activity counts, and the primary action button
-// (Edit Profile for self, Follow / Following toggle for others).
+// (Edit Profile for self, Follow / Requested / Following for others).
 
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -11,6 +11,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../models/athlete_profile.dart';
 import '../screens/athlete_list_screen.dart' show AthleteAvatar;
 import '../services/revenue_cat_service.dart';
+import '../services/social_service.dart' show FollowState;
 import '../theme/app_colors.dart';
 
 /// Compact "PRO" pill shown next to a Pro athlete's name.
@@ -56,13 +57,14 @@ class AthleteProfileHeader extends StatelessWidget {
   final bool isSelf;
 
   /// Other-athlete only.
-  final bool isFollowing;
+  final FollowState followState;
   final VoidCallback? onToggleFollow;
 
   /// Self only.
   final VoidCallback? onEditProfile;
 
-  /// Activity count shown in the social bar (self only; "—" otherwise).
+  /// Activity count shown in the social bar. Self: the local run count;
+  /// others: the profile's synced total_runs when null.
   final int? activityCount;
 
   final VoidCallback? onTapFollowers;
@@ -75,7 +77,7 @@ class AthleteProfileHeader extends StatelessWidget {
     required this.profile,
     required this.counts,
     required this.isSelf,
-    this.isFollowing = false,
+    this.followState = FollowState.none,
     this.onToggleFollow,
     this.onEditProfile,
     this.activityCount,
@@ -116,6 +118,15 @@ class AthleteProfileHeader extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (!p.isPublic) ...[
+                          const SizedBox(width: 6),
+                          Icon(
+                            PhosphorIconsFill.lock,
+                            key: const Key('profile-private-lock'),
+                            size: 15,
+                            color: c.textTertiary,
+                          ),
+                        ],
                         // Own profile follows the live entitlement (updates the
                         // moment a purchase/expiry lands); other athletes use
                         // the synced profiles.is_pro flag.
@@ -182,7 +193,7 @@ class AthleteProfileHeader extends StatelessWidget {
                 onTap: onTapFollowing,
               ),
               _StatCell(
-                value: isSelf ? (activityCount ?? 0).toString() : '—',
+                value: (activityCount ?? p.totalRuns).toString(),
                 label: 'Activities',
               ),
             ],
@@ -219,24 +230,29 @@ class AthleteProfileHeader extends StatelessWidget {
         ),
       );
     }
-    final following = isFollowing;
+    final filled = followState == FollowState.none;
     return GestureDetector(
+      key: const Key('profile-follow-button'),
       onTap: onToggleFollow,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 12),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: following ? c.surface : c.accent,
-          border: Border.all(color: following ? c.border : c.accent),
+          color: filled ? c.accent : c.surface,
+          border: Border.all(color: filled ? c.accent : c.border),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Text(
-          following ? 'Following' : 'Follow',
+          switch (followState) {
+            FollowState.following => 'Following',
+            FollowState.requested => 'Requested',
+            FollowState.none => 'Follow',
+          },
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w700,
-            color: following ? c.textPrimary : c.onAccent,
+            color: filled ? c.onAccent : c.textPrimary,
           ),
         ),
       ),

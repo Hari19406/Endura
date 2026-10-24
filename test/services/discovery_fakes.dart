@@ -9,8 +9,11 @@ class DiscoveryWorld {
   /// `public_profiles`-shaped rows by id.
   final Map<String, Map<String, dynamic>> profiles = {};
 
-  /// (follower, following) edges.
+  /// (follower, following) edges — accepted follows.
   final Set<(String, String)> edges = {};
+
+  /// (follower, following) pending requests to private athletes.
+  final Set<(String, String)> pending = {};
 
   void addProfile(
     String id,
@@ -28,6 +31,18 @@ class DiscoveryWorld {
 
   void follow(String follower, String following) =>
       edges.add((follower, following));
+
+  /// What the server does on insert: a private target gets a request.
+  String insertFollow(String follower, String following) {
+    final private = profiles[following]?['is_public'] == false;
+    if (edges.contains((follower, following))) return 'accepted';
+    if (private) {
+      pending.add((follower, following));
+      return 'pending';
+    }
+    edges.add((follower, following));
+    return 'accepted';
+  }
 }
 
 class FakeFollowStore implements FollowStore {
@@ -39,14 +54,18 @@ class FakeFollowStore implements FollowStore {
   int writes = 0;
 
   @override
-  Future<bool> exists(String followerId, String followingId) async =>
-      world.edges.contains((followerId, followingId));
+  Future<String?> status(String followerId, String followingId) async =>
+      world.edges.contains((followerId, followingId))
+      ? 'accepted'
+      : world.pending.contains((followerId, followingId))
+      ? 'pending'
+      : null;
 
   @override
-  Future<void> add(String followerId, String followingId) async {
+  Future<String?> add(String followerId, String followingId) async {
     writes++;
     if (failWrites) throw Exception('insert rejected');
-    world.follow(followerId, followingId);
+    return world.insertFollow(followerId, followingId);
   }
 
   @override
@@ -54,7 +73,23 @@ class FakeFollowStore implements FollowStore {
     writes++;
     if (failWrites) throw Exception('delete rejected');
     world.edges.remove((followerId, followingId));
+    world.pending.remove((followerId, followingId));
   }
+
+  @override
+  Future<void> accept(String followerId, String followingId) async {
+    writes++;
+    if (failWrites) throw Exception('update rejected');
+    if (world.pending.remove((followerId, followingId))) {
+      world.edges.add((followerId, followingId));
+    }
+  }
+
+  @override
+  Future<List<String>> pendingFollowerIds(String meId) async => [
+    for (final (f, t) in world.pending)
+      if (t == meId) f,
+  ];
 
   @override
   Future<Set<String>> followerIdsAmong(
@@ -64,6 +99,28 @@ class FakeFollowStore implements FollowStore {
     for (final (f, t) in world.edges)
       if (t == meId && candidateFollowerIds.contains(f)) f,
   };
+}
+
+/// `public_profiles` reads over the same world (follow-request lists).
+class FakePeopleStore implements PeopleStore {
+  FakePeopleStore(this.world);
+  final DiscoveryWorld world;
+
+  @override
+  Future<List<String>> relatedIds(
+    String userId, {
+    required bool followers,
+    required int limit,
+  }) async => [
+    for (final (f, t) in world.edges)
+      if (followers ? t == userId : f == userId) followers ? f : t,
+  ].take(limit).toList();
+
+  @override
+  Future<List<Map<String, dynamic>>> publicProfiles(List<String> ids) async => [
+    for (final id in ids)
+      if (world.profiles[id] != null) world.profiles[id]!,
+  ];
 }
 
 class FakeDiscoveryStore implements DiscoveryStore {
@@ -79,13 +136,11 @@ class FakeDiscoveryStore implements DiscoveryStore {
   int edgeCalls = 0;
   int followingCalls = 0;
 
-  Iterable<Map<String, dynamic>> _visible(Set<String> exclude) =>
-      world.profiles.values.where(
-        (p) =>
-            p['is_public'] == true &&
-            p['display_name'] != null &&
-            !exclude.contains(p['id']),
-      );
+  /// Like `public_profiles`: every named athlete, private ones included.
+  Iterable<Map<String, dynamic>> _visible(Set<String> exclude) => world
+      .profiles
+      .values
+      .where((p) => p['display_name'] != null && !exclude.contains(p['id']));
 
   @override
   Future<List<Map<String, dynamic>>> searchPublic(
@@ -120,23 +175,29 @@ class FakeDiscoveryStore implements DiscoveryStore {
   Future<Set<String>> followingIds(String me, {required int limit}) async {
     followingCalls++;
     if (failSuggest) throw Exception('suggest failed');
+    // Pending requests too: never suggest someone you've already requested.
     return {
       for (final (f, t) in world.edges)
+        if (f == me) t,
+      for (final (f, t) in world.pending)
         if (f == me) t,
     }.take(limit).toSet();
   }
 
   @override
-  Future<List<({String follower, String following})>> edgesWith(
+  Future<List<({String follower, String following, String status})>> edgesWith(
     String me,
     List<String> ids,
   ) async {
     edgeCalls++;
     if (failEdges) throw Exception('edges failed');
+    bool near(String f, String t) =>
+        (f == me && ids.contains(t)) || (t == me && ids.contains(f));
     return [
       for (final (f, t) in world.edges)
-        if ((f == me && ids.contains(t)) || (t == me && ids.contains(f)))
-          (follower: f, following: t),
+        if (near(f, t)) (follower: f, following: t, status: 'accepted'),
+      for (final (f, t) in world.pending)
+        if (near(f, t)) (follower: f, following: t, status: 'pending'),
     ];
   }
 }

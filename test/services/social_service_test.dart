@@ -27,15 +27,22 @@ class InMemoryFollowStore implements FollowStore {
   final List<FollowEdge> deleteLog = [];
 
   @override
-  Future<bool> exists(String followerId, String followingId) async =>
-      edges.contains(FollowEdge(followerId, followingId));
+  Future<String?> status(String followerId, String followingId) async =>
+      edges.contains(FollowEdge(followerId, followingId)) ? 'accepted' : null;
 
   @override
-  Future<void> add(String followerId, String followingId) async {
+  Future<String?> add(String followerId, String followingId) async {
     final e = FollowEdge(followerId, followingId);
     insertLog.add(e);
     edges.add(e);
+    return 'accepted';
   }
+
+  @override
+  Future<void> accept(String followerId, String followingId) async {}
+
+  @override
+  Future<List<String>> pendingFollowerIds(String meId) async => const [];
 
   @override
   Future<void> remove(String followerId, String followingId) async {
@@ -218,9 +225,12 @@ void main() {
 
   group('toggleFollow — one-way only', () {
     test('follow creates exactly one edge and never the reciprocal', () async {
-      final nowFollowing = await social.toggleFollow(other);
+      final nowFollowing = await social.toggleFollow(
+        other,
+        from: FollowState.none,
+      );
 
-      expect(nowFollowing, isTrue);
+      expect(nowFollowing, FollowState.following);
       expect(store.edges, {const FollowEdge(me, other)});
       expect(store.insertLog, [const FollowEdge(me, other)]);
       // The reverse edge must not exist.
@@ -230,10 +240,13 @@ void main() {
 
     test('a second toggle unfollows — deletes only the (me → other) edge',
         () async {
-      await social.toggleFollow(other); // follow
-      final nowFollowing = await social.toggleFollow(other); // unfollow
+      await social.toggleFollow(other, from: FollowState.none); // follow
+      final nowFollowing = await social.toggleFollow(
+        other,
+        from: FollowState.following,
+      ); // unfollow
 
-      expect(nowFollowing, isFalse);
+      expect(nowFollowing, FollowState.none);
       expect(store.edges, isEmpty);
       expect(store.deleteLog, [const FollowEdge(me, other)]);
       expect(await social.isFollowing(other), isFalse);
@@ -242,11 +255,11 @@ void main() {
     test('following back is independent — two distinct edges, no auto-pairing',
         () async {
       // me follows other
-      await social.toggleFollow(other);
+      await social.toggleFollow(other, from: FollowState.none);
       // other follows me (simulated via the other athlete's own service)
       final otherSideSocial =
           SocialService.forTest(store: store, uid: other);
-      await otherSideSocial.toggleFollow(me);
+      await otherSideSocial.toggleFollow(me, from: FollowState.none);
 
       expect(store.edges, {
         const FollowEdge(me, other),
@@ -257,7 +270,7 @@ void main() {
     });
 
     test('cannot follow yourself', () async {
-      final result = await social.toggleFollow(me);
+      final result = await social.toggleFollow(me, from: FollowState.none);
       expect(result, isNull);
       expect(store.edges, isEmpty);
       expect(store.insertLog, isEmpty);
@@ -475,7 +488,7 @@ void main() {
       expect(result.map((p) => p.id), [other]);
     });
 
-    test('private rows are dropped even if the backend returns them',
+    test('private athletes are listed too (shown with a lock), in edge order',
         () async {
       final leaky = _LeakyPeopleStore();
       final svc = SocialService.forTest(
@@ -486,7 +499,8 @@ void main() {
 
       final result = await svc.followers(me);
 
-      expect(result.map((p) => p.id), [other]);
+      expect(result.map((p) => p.id), [other, 'user-P']);
+      expect(result.last.isPublic, isFalse);
     });
 
     test('no edges → genuinely empty list, not an error', () async {

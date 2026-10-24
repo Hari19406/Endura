@@ -49,7 +49,8 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
   /// newer one.
   int _searchSeq = 0;
 
-  final Set<String> _youFollow = {};
+  /// The signed-in user's follow state per athlete (missing = none).
+  final Map<String, FollowState> _state = {};
   final Set<String> _followsYou = {};
 
   /// Athletes with a follow / unfollow write in flight.
@@ -74,13 +75,11 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
 
   /// One batch lookup for the whole list (never per row).
   Future<void> _mergeRelationships(List<AthleteProfile> people) async {
-    final rel = await _svc.relationshipsAmong(
-      people.map((p) => p.id).toList(),
-    );
+    final rel = await _svc.relationshipsAmong(people.map((p) => p.id).toList());
     final ids = people.map((p) => p.id).toSet();
-    _youFollow
-      ..removeAll(ids)
-      ..addAll(rel.youFollow);
+    for (final id in ids) {
+      _state[id] = rel.stateOf(id);
+    }
     _followsYou
       ..removeAll(ids)
       ..addAll(rel.followsYou);
@@ -144,24 +143,20 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
       _snack('Sign in to follow runners.');
       return;
     }
-    final wasFollowing = _youFollow.contains(a.id);
+    final from = _state[a.id] ?? FollowState.none;
     setState(() => _busy.add(a.id));
-    final ok = wasFollowing
-        ? await _svc.unfollow(a.id)
-        : await _svc.follow(a.id);
+    final next = await _svc.toggleFollow(a.id, from: from);
     if (!mounted) return;
     setState(() {
       _busy.remove(a.id);
-      if (ok) {
-        wasFollowing ? _youFollow.remove(a.id) : _youFollow.add(a.id);
-      }
+      if (next != null) _state[a.id] = next;
     });
-    if (!ok) {
-      _snack(
-        wasFollowing
-            ? "Couldn't unfollow ${a.name}. Try again."
-            : "Couldn't follow ${a.name}. Try again.",
-      );
+    if (next == null) {
+      _snack(switch (from) {
+        FollowState.following => "Couldn't unfollow ${a.name}. Try again.",
+        FollowState.requested => "Couldn't cancel the request. Try again.",
+        FollowState.none => "Couldn't follow ${a.name}. Try again.",
+      });
     }
   }
 
@@ -236,7 +231,7 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
   Widget _row(AthleteProfile a) => AthleteRow(
     athlete: a,
     followsYou: _followsYou.contains(a.id),
-    isFollowing: _youFollow.contains(a.id),
+    followState: _state[a.id] ?? FollowState.none,
     followBusy: _busy.contains(a.id),
     onToggleFollow: _signedIn ? () => _toggleFollow(a) : null,
   );

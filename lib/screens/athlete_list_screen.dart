@@ -37,6 +37,57 @@ class AthleteListScreen extends StatefulWidget {
 class _AthleteListScreenState extends State<AthleteListScreen> {
   List<AthleteProfile>? _people;
   bool _failed = false;
+  final Set<String> _removing = {};
+
+  /// Your own followers list: each row gets a Remove button.
+  bool get _canRemove =>
+      widget.mode == AthleteListMode.followers &&
+      widget.userId == SocialService.instance.currentUserId;
+
+  Future<void> _remove(AthleteProfile a) async {
+    final c = context.colors;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: c.surface,
+        title: Text(
+          'Remove follower?',
+          style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          "${a.name} won't be told they were removed. They'll need to "
+          'follow you again to see your private activity.',
+          style: TextStyle(color: c.textSecondary, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              'Remove',
+              style: TextStyle(color: c.danger, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _removing.add(a.id));
+    final removed = await SocialService.instance.removeFollower(a.id);
+    if (!mounted) return;
+    setState(() {
+      _removing.remove(a.id);
+      if (removed) _people?.removeWhere((p) => p.id == a.id);
+    });
+    if (!removed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Couldn't remove ${a.name}. Try again.")),
+      );
+    }
+  }
 
   @override
   void initState() {
@@ -116,29 +167,41 @@ class _AthleteListScreenState extends State<AthleteListScreen> {
           : ListView.separated(
               itemCount: _people!.length,
               separatorBuilder: (_, _) => Divider(height: 1, color: c.divider),
-              itemBuilder: (context, i) => AthleteRow(athlete: _people![i]),
+              itemBuilder: (context, i) {
+                final a = _people![i];
+                return AthleteRow(
+                  athlete: a,
+                  onRemove: _canRemove ? () => _remove(a) : null,
+                  removeBusy: _removing.contains(a.id),
+                );
+              },
             ),
     );
   }
 }
 
-/// A single tappable athlete row (avatar, display name, location).
-/// [followsYou] shows a compact "Follows you" pill next to the name.
-/// With [onToggleFollow] set, an inline Follow / Following button replaces the
-/// chevron; [followBusy] shows a spinner on it and ignores taps.
+/// A single tappable athlete row (avatar, display name, location; a lock for
+/// a private athlete). [followsYou] shows a compact "Follows you" pill.
+/// With [onToggleFollow] set, an inline Follow / Requested / Following button
+/// replaces the chevron; [followBusy] shows a spinner on it and ignores taps.
+/// With [onRemove] set (your own followers list), a Remove button does.
 class AthleteRow extends StatelessWidget {
   final AthleteProfile athlete;
   final bool followsYou;
-  final bool isFollowing;
+  final FollowState followState;
   final bool followBusy;
   final VoidCallback? onToggleFollow;
+  final VoidCallback? onRemove;
+  final bool removeBusy;
   const AthleteRow({
     super.key,
     required this.athlete,
     this.followsYou = false,
-    this.isFollowing = false,
+    this.followState = FollowState.none,
     this.followBusy = false,
     this.onToggleFollow,
+    this.onRemove,
+    this.removeBusy = false,
   });
 
   @override
@@ -165,6 +228,15 @@ class AthleteRow extends StatelessWidget {
               ),
             ),
           ),
+          if (!athlete.isPublic) ...[
+            const SizedBox(width: 6),
+            Icon(
+              PhosphorIconsFill.lock,
+              key: ValueKey('private-${athlete.id}'),
+              size: 13,
+              color: c.textTertiary,
+            ),
+          ],
           if (followsYou) ...[const SizedBox(width: 8), const FollowsYouPill()],
         ],
       ),
@@ -174,12 +246,31 @@ class AthleteRow extends StatelessWidget {
               style: TextStyle(color: c.textTertiary, fontSize: 12),
             )
           : null,
-      trailing: onToggleFollow == null
+      trailing: onRemove != null
+          ? _RowButton(
+              key: ValueKey('remove-${athlete.id}'),
+              label: 'Remove',
+              semantics: 'Remove ${athlete.name} as a follower',
+              filled: false,
+              busy: removeBusy,
+              onTap: onRemove!,
+            )
+          : onToggleFollow == null
           ? Icon(PhosphorIconsRegular.caretRight, color: c.textFaint, size: 20)
-          : _RowFollowButton(
+          : _RowButton(
               key: ValueKey('follow-${athlete.id}'),
-              name: athlete.name,
-              isFollowing: isFollowing,
+              label: switch (followState) {
+                FollowState.following => 'Following',
+                FollowState.requested => 'Requested',
+                FollowState.none => 'Follow',
+              },
+              semantics: switch (followState) {
+                FollowState.following => 'Unfollow ${athlete.name}',
+                FollowState.requested =>
+                  'Cancel follow request to ${athlete.name}',
+                FollowState.none => 'Follow ${athlete.name}',
+              },
+              filled: followState == FollowState.none,
               busy: followBusy,
               onTap: onToggleFollow!,
             ),
@@ -187,17 +278,19 @@ class AthleteRow extends StatelessWidget {
   }
 }
 
-/// Compact Follow / Following button for [AthleteRow] — same look as the
-/// profile header's (accent fill to follow, outlined once following).
-class _RowFollowButton extends StatelessWidget {
-  final String name;
-  final bool isFollowing;
+/// Compact row button for [AthleteRow] — same look as the profile header's
+/// (accent fill for Follow, outlined for Requested / Following / Remove).
+class _RowButton extends StatelessWidget {
+  final String label;
+  final String semantics;
+  final bool filled;
   final bool busy;
   final VoidCallback onTap;
-  const _RowFollowButton({
+  const _RowButton({
     super.key,
-    required this.name,
-    required this.isFollowing,
+    required this.label,
+    required this.semantics,
+    required this.filled,
     required this.busy,
     required this.onTap,
   });
@@ -205,11 +298,11 @@ class _RowFollowButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final fg = isFollowing ? c.textPrimary : c.onAccent;
+    final fg = filled ? c.onAccent : c.textPrimary;
     return Semantics(
       button: true,
       enabled: !busy,
-      label: isFollowing ? 'Unfollow $name' : 'Follow $name',
+      label: semantics,
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -222,8 +315,8 @@ class _RowFollowButton extends StatelessWidget {
           height: 32,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isFollowing ? c.surface : c.accent,
-            border: Border.all(color: isFollowing ? c.border : c.accent),
+            color: filled ? c.accent : c.surface,
+            border: Border.all(color: filled ? c.accent : c.border),
             borderRadius: BorderRadius.circular(10),
           ),
           child: busy
@@ -233,7 +326,7 @@ class _RowFollowButton extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2, color: fg),
                 )
               : Text(
-                  isFollowing ? 'Following' : 'Follow',
+                  label,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,

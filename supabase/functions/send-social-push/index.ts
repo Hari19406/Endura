@@ -14,7 +14,12 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 interface Payload {
-  type: "follow" | "reaction" | "comment";
+  type:
+    | "follow"
+    | "follow_request"
+    | "follow_accept"
+    | "reaction"
+    | "comment";
   actor_id: string;
   recipient_id: string;
   run_id: number | null;
@@ -104,6 +109,13 @@ function buildText(p: Payload, name: string): { title: string; body: string } {
   switch (p.type) {
     case "follow":
       return { title: "New follower", body: `${name} started following you` };
+    case "follow_request":
+      return { title: "Follow request", body: `${name} wants to follow you` };
+    case "follow_accept":
+      return {
+        title: "Request accepted",
+        body: `${name} accepted your follow request`,
+      };
     case "reaction":
       return { title: "New reaction", body: `${name} reacted to your run` };
     case "comment":
