@@ -74,6 +74,76 @@ class HealthRoute {
   bool get needsConsent => status == 'consent_required';
 }
 
+/// Health Connect / HealthKit refused or failed a read.
+class HealthReadException implements Exception {
+  final String message;
+  const HealthReadException(this.message);
+  @override
+  String toString() => 'HealthReadException: $message';
+}
+
+/// Whether the health platform is there at all.
+enum HealthPlatformState { available, updateRequired, notInstalled }
+
+/// One read access watch-run import uses.
+enum HealthReadAccess {
+  /// The workout sessions themselves - without it nothing imports.
+  exercise('Exercise', 'android.permission.health.READ_EXERCISE'),
+  distance('Distance', 'android.permission.health.READ_DISTANCE'),
+  heartRate('Heart rate', 'android.permission.health.READ_HEART_RATE'),
+  steps('Steps', 'android.permission.health.READ_STEPS'),
+  routes('GPS routes', 'android.permission.health.READ_EXERCISE_ROUTES');
+
+  final String label;
+  final String androidPermission;
+  const HealthReadAccess(this.label, this.androidPermission);
+}
+
+/// What Endura can actually read right now, straight from the platform -
+/// never inferred from the athlete having tapped "connect".
+class HealthAccessStatus {
+  final HealthPlatformState platform;
+
+  /// Granted reads. Null on iOS: HealthKit never reveals read grants.
+  final Set<HealthReadAccess>? granted;
+
+  const HealthAccessStatus({required this.platform, this.granted});
+
+  static const unknown = HealthAccessStatus(
+    platform: HealthPlatformState.available,
+  );
+
+  bool get isAvailable => platform == HealthPlatformState.available;
+
+  /// Null when the platform can't tell (iOS).
+  bool? has(HealthReadAccess a) => granted?.contains(a);
+
+  /// Runs can be listed: the platform is there and Exercise isn't known to
+  /// be off.
+  bool get canImport => isAvailable && has(HealthReadAccess.exercise) != false;
+
+  List<HealthReadAccess> get missing => [
+    for (final a in HealthReadAccess.values)
+      if (has(a) == false) a,
+  ];
+
+  static HealthAccessStatus fromAndroid(Map<dynamic, dynamic> raw) {
+    final platform = switch (raw['sdk']) {
+      'available' => HealthPlatformState.available,
+      'update_required' => HealthPlatformState.updateRequired,
+      _ => HealthPlatformState.notInstalled,
+    };
+    final perms = {for (final p in (raw['granted'] as List? ?? const [])) '$p'};
+    return HealthAccessStatus(
+      platform: platform,
+      granted: {
+        for (final a in HealthReadAccess.values)
+          if (perms.contains(a.androidPermission)) a,
+      },
+    );
+  }
+}
+
 /// Bridge to Android Health Connect / iOS HealthKit via the `health` package.
 /// Used as (a) a fallback live-poll source during a run when no BLE heart
 /// rate monitor is connected, and (b) an authoritative backfill at save time
@@ -146,6 +216,9 @@ class HealthBridgeService {
   /// from an explicit user action - it shows the OS consent screens. Returns
   /// true when the core read access was granted (route access is optional: a
   /// run without it imports without a map).
+  ///
+  /// The plugin reports success when ANY permission was granted, so the
+  /// answer comes from [accessStatus] instead: true only when Exercise is.
   Future<bool> requestImportPermissions() async {
     try {
       await _ensureConfigured();
@@ -156,28 +229,67 @@ class HealthBridgeService {
       } catch (e) {
         debugPrint('[HealthBridgeService] route access request failed: $e');
       }
-      return true;
+      return (await accessStatus()).canImport;
     } catch (e) {
       debugPrint('[HealthBridgeService] requestImportPermissions failed: $e');
       return false;
     }
   }
 
-  /// Whether import read access is granted. HealthKit never reveals read
-  /// grants (null), so iOS reports true and lets the read itself come back
-  /// empty - callers also gate on the athlete having opted in.
-  Future<bool> hasImportPermissions() async {
+  /// Whether runs can be listed (Exercise read granted). HealthKit never
+  /// reveals read grants, so iOS reports true and lets the read itself come
+  /// back empty - callers also gate on the athlete having opted in.
+  Future<bool> hasImportPermissions() async => (await accessStatus()).canImport;
+
+  /// Platform availability and the reads actually granted. Never shows a
+  /// dialog.
+  Future<HealthAccessStatus> accessStatus() async {
+    if (!Platform.isAndroid) return HealthAccessStatus.unknown;
     try {
-      await _ensureConfigured();
-      final has = await _health.hasPermissions(List.of(_importTypes));
-      return has ?? Platform.isIOS;
+      final raw = await _routeChannel.invokeMapMethod<dynamic, dynamic>(
+        'status',
+      );
+      if (raw == null) {
+        return const HealthAccessStatus(
+          platform: HealthPlatformState.notInstalled,
+          granted: {},
+        );
+      }
+      return HealthAccessStatus.fromAndroid(raw);
     } catch (e) {
-      debugPrint('[HealthBridgeService] hasImportPermissions failed: $e');
+      debugPrint('[HealthBridgeService] accessStatus failed: $e');
+      return const HealthAccessStatus(
+        platform: HealthPlatformState.available,
+        granted: {},
+      );
+    }
+  }
+
+  /// Opens Endura's Health Connect permissions (or the Health Connect app).
+  /// The way back after Android stops showing the consent dialog.
+  Future<bool> openHealthSettings() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _routeChannel.invokeMethod<bool>('openSettings') ?? false;
+    } catch (e) {
+      debugPrint('[HealthBridgeService] openHealthSettings failed: $e');
       return false;
     }
   }
 
-  /// Running workouts (outdoor + treadmill) within [start, end].
+  /// Play Store page to install / update Health Connect (Android 13 and
+  /// below, where it isn't built in).
+  Future<void> installHealthConnect() async {
+    try {
+      await _health.installHealthConnect();
+    } catch (e) {
+      debugPrint('[HealthBridgeService] installHealthConnect failed: $e');
+    }
+  }
+
+  /// Running workouts (outdoor + treadmill) within [start, end]. Throws
+  /// [HealthReadException] when the platform refuses the read, so callers
+  /// can tell "no runs" from "couldn't read".
   Future<List<HealthRunWorkout>> fetchRunWorkouts(
     DateTime start,
     DateTime end,
@@ -216,7 +328,7 @@ class HealthBridgeService {
       return runs;
     } catch (e) {
       debugPrint('[HealthBridgeService] fetchRunWorkouts failed: $e');
-      return [];
+      throw HealthReadException('$e');
     }
   }
 
@@ -227,13 +339,11 @@ class HealthBridgeService {
     DateTime end,
   ) async {
     try {
-      final raw = await _routeChannel.invokeListMethod<dynamic>(
-        'listRunSessions',
-        {
-          'startMs': start.millisecondsSinceEpoch,
-          'endMs': end.millisecondsSinceEpoch,
-        },
-      );
+      final raw = await _routeChannel
+          .invokeListMethod<dynamic>('listRunSessions', {
+            'startMs': start.millisecondsSinceEpoch,
+            'endMs': end.millisecondsSinceEpoch,
+          });
       final runs = <HealthRunWorkout>[];
       for (final s in raw ?? const []) {
         if (s is! Map) continue;
@@ -254,9 +364,9 @@ class HealthBridgeService {
         );
       }
       return runs;
-    } catch (e) {
+    } on PlatformException catch (e) {
       debugPrint('[HealthBridgeService] listRunSessions failed: $e');
-      return [];
+      throw HealthReadException(e.message ?? e.code);
     }
   }
 

@@ -272,8 +272,32 @@ class WorkoutComplianceMatcher {
     );
   }
 
-  /// "Completed: 8.2 km @ 5:12 /km" — the string the WorkoutCard shows in place
-  /// of the Start-Run CTA. Pace is omitted when it wasn't captured.
+  /// "8.2 km · 5:12/km" — the Home WorkoutCard's line under a DONE chip, so
+  /// the word "Completed" isn't repeated. Pace is omitted when it wasn't
+  /// captured.
+  static String completedStatsShort(
+    DayCompletion completion, {
+    bool useMiles = false,
+  }) {
+    final dist = UnitUtils.displayDistance(completion.actualKm, useMiles);
+    final parts = [
+      '${dist.toStringAsFixed(1)} ${UnitUtils.unitLabel(useMiles)}',
+    ];
+    final pace = completion.actualPaceSecPerKm;
+    if (pace != null && pace > 0) {
+      final shown = UnitUtils.displayPaceSeconds(
+        pace.toDouble(),
+        useMiles,
+      ).round();
+      parts.add(
+        '${UnitUtils.formatSeconds(shown)}${UnitUtils.perUnitLabel(useMiles)}',
+      );
+    }
+    return parts.join(' · ');
+  }
+
+  /// "Completed: 8.2 km @ 5:12 /km" — the plan overview's completed-day line.
+  /// Pace is omitted when it wasn't captured.
   static String completedStatsLabel(
     DayCompletion completion, {
     bool useMiles = false,
