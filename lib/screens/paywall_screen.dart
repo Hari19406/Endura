@@ -7,6 +7,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/offering_result.dart';
 import '../services/revenue_cat_service.dart';
 import '../services/user_name_service.dart';
 import '../services/analytics_service.dart';
@@ -47,11 +48,19 @@ class PaywallScreen extends StatefulWidget {
   /// renders these packages directly. Never set in production code paths.
   final ({Package? annual, Package? monthly})? debugOffering;
 
+  /// Test-only: the failure to show when [debugOffering] has no packages.
+  final OfferingFailure? debugFailure;
+
   /// Entry point that opened the paywall (e.g. 'home_workout_card'), sent
   /// with every paywall analytics event so the funnel shows what converts.
   final String source;
 
-  const PaywallScreen({super.key, this.debugOffering, this.source = 'unknown'});
+  const PaywallScreen({
+    super.key,
+    this.debugOffering,
+    this.debugFailure,
+    this.source = 'unknown',
+  });
 
   @override
   State<PaywallScreen> createState() => _PaywallScreenState();
@@ -62,6 +71,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
   Package? _monthlyPackage;
   Package? _selected;
   bool _loadingOffering = true;
+  OfferingFailure? _failure;
   String? _purchasingId;
   String _userName = '';
 
@@ -88,12 +98,21 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
   Future<void> _loadOffering() async {
     setState(() => _loadingOffering = true);
-    final offering =
-        widget.debugOffering ?? await RevenueCatService.getOffering();
+    final debug = widget.debugOffering;
+    final OfferingResult offering = debug != null
+        ? OfferingResult(
+            annual: debug.annual,
+            monthly: debug.monthly,
+            failure: (debug.annual ?? debug.monthly) == null
+                ? (widget.debugFailure ?? OfferingFailure.network)
+                : null,
+          )
+        : await RevenueCatService.fetchOffering();
     if (mounted) {
       setState(() {
         _annualPackage = offering.annual;
         _monthlyPackage = offering.monthly;
+        _failure = offering.failure;
         // Default to the annual plan — the trial-led path.
         _selected = offering.annual ?? offering.monthly;
         _loadingOffering = false;
@@ -412,6 +431,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
                           else if (_offeringUnavailable)
                             _OfferingUnavailableCard(
                               colors: c,
+                              failure: _failure ?? OfferingFailure.unknown,
                               onRetry: _loadOffering,
                             ),
                           const SizedBox(height: 36),
@@ -1094,15 +1114,55 @@ class _PlanCard extends StatelessWidget {
 
 // ---- Fallback shown when the store offering fails to load -----------------
 
+/// User-facing copy per failure. "Check your connection" is only said when
+/// the connection is actually the problem — otherwise Retry looks broken.
+@visibleForTesting
+({String title, String message}) offeringFailureCopy(OfferingFailure f) {
+  switch (f) {
+    case OfferingFailure.network:
+      return (
+        title: "Couldn't load pricing",
+        message: 'Check your connection and try again.',
+      );
+    case OfferingFailure.storeUnavailable:
+      return (
+        title: 'App store unavailable',
+        message:
+            "Your device's app store isn't responding. Make sure it's "
+            'installed and signed in, then try again.',
+      );
+    case OfferingFailure.invalidKey:
+    case OfferingFailure.storeConfig:
+    case OfferingFailure.noCurrentOffering:
+    case OfferingFailure.packagesMissing:
+      return (
+        title: 'Pricing is unavailable right now',
+        message: "This isn't a connection problem — we've been notified.",
+      );
+    case OfferingFailure.notConfigured:
+    case OfferingFailure.unknown:
+      return (
+        title: "Couldn't load pricing",
+        message: 'Something went wrong. Please try again.',
+      );
+  }
+}
+
 class _OfferingUnavailableCard extends StatelessWidget {
   final AppColors colors;
+  final OfferingFailure failure;
   final VoidCallback onRetry;
 
-  const _OfferingUnavailableCard({required this.colors, required this.onRetry});
+  const _OfferingUnavailableCard({
+    required this.colors,
+    required this.failure,
+    required this.onRetry,
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = colors;
+    final copy = offeringFailureCopy(failure);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
@@ -1124,7 +1184,7 @@ class _OfferingUnavailableCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "Couldn't load pricing",
+                  copy.title,
                   style: TextStyle(
                     color: c.textPrimary,
                     fontSize: 14,
@@ -1133,7 +1193,7 @@ class _OfferingUnavailableCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Check your connection and try again.',
+                  copy.message,
                   style: TextStyle(color: c.textTertiary, fontSize: 12),
                 ),
               ],

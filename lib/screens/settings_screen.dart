@@ -21,6 +21,7 @@ import '../services/health_bridge_service.dart';
 import '../services/health_import_service.dart';
 import '../services/athlete_physiology.dart';
 import 'device_pairing_screen.dart';
+import 'watch_import_screen.dart';
 import 'paywall_screen.dart';
 import '../services/revenue_cat_service.dart';
 import '../services/analytics_service.dart';
@@ -123,8 +124,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<int> _trainingDays = TrainingDaysService.defaultsFor(4);
   String? _hrDeviceId;
   String? _cadenceDeviceId;
-  bool _healthConnected = false;
-  bool _watchImportOn = false;
+
+  /// Real Health Connect / Apple Health state for the row; null while
+  /// checking.
+  WatchImportScan? _watchScan;
   MaxHrResolution _maxHr = MaxHrResolution.fallback;
 
   @override
@@ -132,6 +135,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _loadSettings();
     _loadDeviceState();
+    _loadWatchImportStatus();
     CloudSyncService.instance.refreshPendingRunCount();
   }
 
@@ -183,17 +187,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadDeviceState() async {
     final hrId = await BleHeartRateService.instance.lastDeviceId();
     final cadenceId = await BleCadenceService.instance.lastDeviceId();
-    final healthGranted = await HealthBridgeService.instance.hasPermissions();
-    final watchImportOn = await HealthImportService.instance.isEnabled();
     final maxHr = await AthletePhysiology.instance.resolveMaxHr();
     if (!mounted) return;
     setState(() {
       _maxHr = maxHr;
       _hrDeviceId = hrId;
       _cadenceDeviceId = cadenceId;
-      _healthConnected = healthGranted;
-      _watchImportOn = watchImportOn;
     });
+  }
+
+  Future<void> _loadWatchImportStatus() async {
+    final scan = await HealthImportService.instance.scan();
+    if (mounted) setState(() => _watchScan = scan);
+  }
+
+  /// What the Health Connect row says - always what was actually checked.
+  String _watchImportSubtitle() {
+    final s = _watchScan;
+    if (s == null) return 'Checking…';
+    switch (s.access.platform) {
+      case HealthPlatformState.notInstalled:
+        return "Health Connect isn't installed";
+      case HealthPlatformState.updateRequired:
+        return 'Health Connect needs an update';
+      case HealthPlatformState.available:
+        break;
+    }
+    if (!s.enabled) return 'Not connected · import runs from your watch';
+    if (!s.access.canImport) return 'Exercise access is off · tap to fix';
+    if (s.readError != null) return "Couldn't read runs · tap for details";
+    if (s.entries.isEmpty) return 'Connected · no watch runs in 30 days';
+    final imported = s.count(WatchRunState.imported);
+    final ready = s.ready.length;
+    final failed = s.count(WatchRunState.failed);
+    return [
+      '$imported imported',
+      if (ready > 0) '$ready ready',
+      if (failed > 0) '$failed failed',
+    ].join(' · ');
   }
 
   Future<void> _editMaxHr() async {
@@ -601,22 +632,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           _deviceRow(
                             icon: PhosphorIconsRegular.shieldPlus,
                             title: 'Health Connect / Apple Health',
-                            subtitle: _watchImportOn
-                                ? 'Importing runs from your watch'
-                                : _healthConnected
-                                ? 'Connected · tap to import watch runs'
-                                : 'Not connected · import watch runs',
+                            subtitle: _watchImportSubtitle(),
                             onTap: () async {
                               HapticFeedback.lightImpact();
-                              // Requests heart rate + steps (live backfill)
-                              // and workouts + routes (watch-run import).
-                              final granted = await HealthImportService.instance
-                                  .enable();
-                              if (!mounted) return;
-                              setState(() {
-                                _watchImportOn = granted;
-                                if (granted) _healthConnected = true;
-                              });
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const WatchImportScreen(),
+                                ),
+                              );
+                              _loadWatchImportStatus();
                             },
                           ),
                           Divider(height: 24, color: context.colors.divider),

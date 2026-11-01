@@ -1747,6 +1747,20 @@ class DatabaseService {
     }
   }
 
+  /// Every run imported from a health source, keyed by its external id.
+  Future<Map<String, RunRecord>> getImportedRunsByExternalId() async {
+    try {
+      final db = await database;
+      final rows = await db.query('runs', where: 'external_id IS NOT NULL');
+      return {
+        for (final r in rows) r['external_id'] as String: RunRecord.fromMap(r),
+      };
+    } catch (e) {
+      debugPrint('[DB] getImportedRunsByExternalId error: $e');
+      return {};
+    }
+  }
+
   /// (start, end) of every run that ended on or after [since]. A run's `date`
   /// is its end; the start is end minus its wall-clock (or moving) time. Used
   /// to skip a watch workout the athlete also recorded live in Endura.

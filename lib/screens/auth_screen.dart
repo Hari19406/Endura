@@ -9,6 +9,20 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/analytics_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Shown when Sign up is used with an email that already has an account.
+const existingAccountMessage =
+    'An account with this email already exists. Sign in instead, or use '
+    'Continue with Google if you signed up with Google.';
+
+/// True when a sign-up "succeeded" only on paper: with email confirmation
+/// on, Supabase returns a fake user with an empty identities list for an
+/// already-registered email (no error, no email sent). A real new account
+/// always has one identity.
+bool isExistingAccountSignUp(AuthResponse response) {
+  final identities = response.user?.identities;
+  return identities != null && identities.isEmpty;
+}
+
 class AuthScreen extends StatefulWidget {
   final VoidCallback onAuthenticated;
 
@@ -66,11 +80,24 @@ class _AuthScreenState extends State<AuthScreen> {
 
     try {
       if (_isSignUp) {
-        await Supabase.instance.client.auth.signUp(
+        final response = await Supabase.instance.client.auth.signUp(
           email: _emailController.text.trim(),
           password: _passwordController.text,
           emailRedirectTo: 'com.hari.endura://auth-callback',
         );
+
+        // With email confirmation on, Supabase answers a sign-up for an
+        // already-registered email with a fake success (no error, no email
+        // sent) whose user has NO identities. Send them to sign in instead.
+        if (isExistingAccountSignUp(response)) {
+          if (mounted) {
+            setState(() {
+              _isSignUp = false;
+              _errorMessage = existingAccountMessage;
+            });
+          }
+          return;
+        }
 
         await Analytics.signup('email');
         if (mounted) _showEmailConfirmationDialog();
@@ -103,20 +130,23 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  /// Saves the Google first name. There is no `last_name` column (writing one
+  /// made this upsert fail every time). The display name is left to the
+  /// server's `profiles_default_display_name` trigger, which fills it from
+  /// the Google full name only when it's empty, so a name the athlete chose
+  /// is never overwritten.
   Future<void> _saveNameToProfile({
     required String userId,
     required String firstName,
-    required String lastName,
   }) async {
     try {
       await Supabase.instance.client.from('profiles').upsert({
         'id': userId,
         'first_name': firstName,
-        'last_name': lastName,
       });
-    } catch (_) {
-      // Non-fatal: profile name will be missing but auth succeeded.
-      // Onboarding/profile screen can prompt for it later if needed.
+    } catch (e) {
+      // Non-fatal: auth succeeded; the trigger still names the profile.
+      debugPrint('[Auth] save Google name failed: $e');
     }
   }
 
@@ -185,7 +215,7 @@ class _AuthScreenState extends State<AuthScreen> {
       return 'Please confirm your email before signing in.';
     if (message.contains('already registered') ||
         message.contains('already been registered'))
-      return 'An account with this email already exists. Switched to sign in.';
+      return existingAccountMessage;
     if (message.contains('Password should be'))
       return 'Password must be at least 8 characters.';
     if (message.toLowerCase().contains('rate limit') ||
@@ -244,12 +274,7 @@ class _AuthScreenState extends State<AuthScreen> {
       if (userId != null && displayName.isNotEmpty) {
         final parts = displayName.trim().split(RegExp(r'\s+'));
         final first = parts.isNotEmpty ? parts.first : '';
-        final last = parts.length > 1 ? parts.sublist(1).join(' ') : '';
-        await _saveNameToProfile(
-          userId: userId,
-          firstName: first,
-          lastName: last,
-        );
+        await _saveNameToProfile(userId: userId, firstName: first);
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('first_name', first);
       }

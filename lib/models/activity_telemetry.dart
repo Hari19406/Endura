@@ -784,9 +784,7 @@ class ActivityDetail {
         sourceApp: record.sourceApp,
       ),
       location: location ?? '',
-      title:
-          RunTitle.normalize(record.title) ??
-          _titleForWorkout(record.workoutType),
+      title: RunTitle.display(record.title, record.workoutType),
       avatarUrl: avatarUrl,
       distanceKm: record.distanceKm,
       avgPace: record.averagePace,
@@ -827,18 +825,6 @@ class ActivityDetail {
     final s = secPerKm.round();
     return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
   }
-
-  static String _titleForWorkout(String type) => switch (type) {
-    'easy' => 'Easy Run',
-    'tempo' => 'Tempo Run',
-    'interval' => 'Interval Workout',
-    'long' => 'Long Run',
-    'race' => 'Race',
-    'race_pace' || 'raceSpecific' => 'Race Pace Run',
-    'recovery' => 'Recovery Run',
-    'free' || 'free_run' || 'freeRun' => 'Free Run',
-    _ => 'Run',
-  };
 
   // ───────────────────────────────────────────────────────────────────────────
   //  Mock fixture

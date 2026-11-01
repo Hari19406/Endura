@@ -222,4 +222,16 @@ void main() {
       expect(controller.text.length, RunTitle.maxLength);
     });
   });
+
+  group('RunTitle.display', () {
+    test('prefers the stored title, cleaned', () {
+      expect(RunTitle.display('  Parkrun   PB ', 'easy'), 'Parkrun PB');
+    });
+
+    test('falls back to the workout type when blank or missing', () {
+      expect(RunTitle.display(null, 'tempo'), 'Tempo Run');
+      expect(RunTitle.display('   ', 'interval'), 'Interval Workout');
+      expect(RunTitle.display(null, 'something_new'), 'Run');
+    });
+  });
 }

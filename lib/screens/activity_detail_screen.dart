@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/activity_telemetry.dart';
+import '../models/run_source.dart';
 import '../models/shoe.dart';
 import '../services/analytics_service.dart';
 import '../services/best_efforts_service.dart';
@@ -26,6 +27,7 @@ import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/best_effort_rank_badge.dart';
 import '../widgets/matched_run_card.dart';
+import '../widgets/rename_run_sheet.dart';
 import '../widgets/run_comments_sheet.dart';
 import '../widgets/run_share_card.dart';
 import '../widgets/split_strategy_card.dart';
@@ -52,6 +54,10 @@ class ActivityDetailScreen extends StatefulWidget {
   /// (the History tab refreshes on that result).
   final Future<void> Function()? onDelete;
 
+  /// Supplied only for the viewer's own local runs — makes the title tappable
+  /// to rename. Fired with the new title once it's saved.
+  final ValueChanged<String>? onRenamed;
+
   /// The caller's current "reacted" state for this activity (e.g. a feed
   /// card's own local toggle) — seeds this screen's React pill so the two
   /// stay consistent.
@@ -74,6 +80,7 @@ class ActivityDetailScreen extends StatefulWidget {
     super.key,
     required this.activity,
     this.onDelete,
+    this.onRenamed,
     this.initialReacted = false,
     this.onReactedChanged,
     this.onReactionCountChanged,
@@ -106,6 +113,14 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   /// Whether this (local) run is marked as a race. A race is an ordinary run
   /// whose `workout_type` is 'race'.
   late bool _isRace = widget.activity.workoutType == 'race';
+
+  /// Shown title — starts from the activity and follows renames.
+  late String _title = widget.activity.title;
+
+  bool get _canRename =>
+      widget.onRenamed != null &&
+      !widget.activity.runIdIsCloud &&
+      widget.activity.runId != null;
 
   /// The viewer's shoe locker and the pair this (local) run is linked to.
   /// Empty / null for Feed runs and until loaded.
@@ -394,6 +409,18 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     if (a.calories != null) return a.calories;
     final est = _estimateCalories(a.distanceKm, a.movingTime.inSeconds);
     return est > 0 ? est : null;
+  }
+
+  Future<void> _rename() async {
+    final renamed = await showRenameRunSheet(
+      context,
+      runId: widget.activity.runId!,
+      currentTitle: _title,
+      surface: 'activity_detail',
+    );
+    if (renamed == null || !mounted) return;
+    setState(() => _title = renamed);
+    widget.onRenamed?.call(renamed);
   }
 
   Future<void> _confirmDelete() async {
@@ -778,45 +805,40 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 ],
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: c.surfaceAlt,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: c.border),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    PhosphorIconsRegular.watch,
-                    size: 12,
-                    color: c.textSecondary,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    a.source,
-                    style: TextStyle(
+            // Source chip only for runs imported from a watch app ("Garmin
+            // Connect"); runs recorded in Endura need no label.
+            if (a.source != RunSource.liveLabel)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: c.surfaceAlt,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: c.border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      PhosphorIconsRegular.watch,
+                      size: 12,
                       color: c.textSecondary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 4),
+                    Text(
+                      a.source,
+                      style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
           ],
         ),
         const SizedBox(height: 14),
-        Text(
-          a.title,
-          style: TextStyle(
-            color: c.textPrimary,
-            fontWeight: FontWeight.w800,
-            fontSize: 21,
-            letterSpacing: -0.4,
-          ),
-        ),
+        _titleRow(c),
         const SizedBox(height: 4),
         Row(
           children: [
@@ -829,6 +851,48 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           ],
         ),
       ],
+    );
+  }
+
+  Widget _titleRow(AppColors c) {
+    final style = TextStyle(
+      color: c.textPrimary,
+      fontWeight: FontWeight.w800,
+      fontSize: 21,
+      letterSpacing: -0.4,
+    );
+    if (!_canRename) return Text(_title, style: style);
+    // The pencil rides inline after the last word, so it stays beside the
+    // name even when a long title wraps.
+    return Semantics(
+      button: true,
+      hint: 'Rename run',
+      child: GestureDetector(
+        key: const Key('rename-run-title'),
+        behavior: HitTestBehavior.opaque,
+        onTap: _rename,
+        child: Text.rich(
+          TextSpan(
+            text: _title,
+            children: [
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: ExcludeSemantics(
+                    child: Icon(
+                      PhosphorIconsRegular.pencilSimple,
+                      size: 16,
+                      color: c.textTertiary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          style: style,
+        ),
+      ),
     );
   }
 

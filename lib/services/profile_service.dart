@@ -375,10 +375,28 @@ class ProfileService {
     try {
       final row = await _client
           .from('profiles')
-          .select('id, display_name, avatar_url, bio, city, country, is_public')
+          .select(
+            'id, display_name, first_name, avatar_url, bio, city, country, '
+            'is_public',
+          )
           .eq('id', _userId!)
           .maybeSingle();
-      return row == null ? null : AthleteProfile.fromMap(row);
+      if (row == null) return null;
+      final profile = AthleteProfile.fromMap(row);
+      if (profile.displayName?.trim().isNotEmpty ?? false) return profile;
+      // No display name saved yet: show the same name the Home greeting
+      // uses (Google full name, else first name) rather than "Runner".
+      // Display only — the server trigger fills the column itself.
+      final meta = _client.auth.currentUser?.userMetadata;
+      String? clean(Object? v) =>
+          (v is String && v.trim().isNotEmpty) ? v.trim() : null;
+      final fallback =
+          clean(meta?['full_name']) ??
+          clean(meta?['name']) ??
+          clean(row['first_name']);
+      return fallback == null
+          ? profile
+          : profile.copyWith(displayName: fallback);
     } catch (e) {
       debugPrint('[ProfileService] fetchAthleteProfile error: $e');
       return null;

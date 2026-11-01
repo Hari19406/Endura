@@ -229,7 +229,7 @@ class WorkoutDisplayModel {
       completed: completion != null,
       completedStats: completion == null
           ? null
-          : WorkoutComplianceMatcher.completedStatsLabel(
+          : WorkoutComplianceMatcher.completedStatsShort(
               completion,
               useMiles: UnitUtils.useMilesNotifier.value,
             ),
@@ -324,66 +324,11 @@ class WorkoutCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (!locked) ...[
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _accent(context).withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(_icon, size: 13, color: _accent(context)),
-                        const SizedBox(width: 6),
-                        Text(
-                          _badge,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: _accent(context),
-                            letterSpacing: 1.0,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (workout.feelHint.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: c.divider,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            PhosphorIconsRegular.chatCircle,
-                            size: 11,
-                            color: c.chartAccent,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            workout.feelHint,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: c.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
+              // One chip: the intent, or DONE once today's run is logged.
+              _headerChip(
+                color: workout.completed ? c.success : _accent(context),
+                icon: workout.completed ? PhosphorIconsRegular.check : _icon,
+                label: workout.completed ? 'DONE' : _badge,
               ),
               const SizedBox(height: 18),
             ],
@@ -441,40 +386,23 @@ class WorkoutCard extends StatelessWidget {
                   ),
                 ),
             ] else ...[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      workout.title,
-                      style: TextStyle(
-                        fontSize: 32,
-                        fontWeight: FontWeight.w700,
-                        color: c.textPrimary,
-                        letterSpacing: -0.8,
-                        height: 1.1,
-                      ),
-                    ),
-                  ),
-                  if (workout.completed) ...[
-                    const SizedBox(width: 12),
-                    _CompletedBadge(),
-                  ],
-                ],
+              Text(
+                workout.title,
+                style: TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.w700,
+                  color: c.textPrimary,
+                  letterSpacing: -0.8,
+                  height: 1.1,
+                ),
               ),
               const SizedBox(height: 20),
               if (workout.completed) ...[
                 Row(
                   children: [
-                    Icon(
-                      PhosphorIconsFill.checkCircle,
-                      size: 16,
-                      color: c.success,
-                    ),
-                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        workout.completedStats ?? 'Completed',
+                        workout.completedStats ?? '',
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
@@ -503,13 +431,22 @@ class WorkoutCard extends StatelessWidget {
               ] else
                 Row(
                   children: [
-                    if (workout.distance != null)
-                      _chipWidget(
-                        context,
-                        PhosphorIconsRegular.ruler,
-                        workout.distance!,
+                    // "Easy and steady · 12 km" — the feel hint lives here
+                    // now, not as a second chip up top.
+                    Expanded(
+                      child: Text(
+                        [
+                          if (workout.feelHint.isNotEmpty) workout.feelHint,
+                          if (workout.distance != null) workout.distance!,
+                        ].join(' · '),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: c.textSecondary,
+                        ),
                       ),
-                    const Spacer(),
+                    ),
+                    const SizedBox(width: 12),
                     if (!_isEmpty && onTap != null)
                       GestureDetector(
                         onTap: onTap == null
@@ -558,57 +495,30 @@ class WorkoutCard extends StatelessWidget {
     );
   }
 
-  Widget _chipWidget(BuildContext context, IconData icon, String label) {
-    final c = context.colors;
+  /// The card's single top chip (intent, or DONE in green).
+  Widget _headerChip({
+    required Color color,
+    required IconData icon,
+    required String label,
+  }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: c.divider,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: c.textTertiary),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: c.textPrimary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Small green "COMPLETED" pill shown on the WorkoutCard when a logged run has
-/// been matched to today's scheduled session.
-class _CompletedBadge extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: c.success.withValues(alpha: 0.16),
+        color: color.withValues(alpha: 0.2),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(PhosphorIconsRegular.check, size: 13, color: c.success),
-          const SizedBox(width: 5),
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 6),
           Text(
-            'COMPLETED',
+            label,
             style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-              color: c.success,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: color,
+              letterSpacing: 1.0,
             ),
           ),
         ],

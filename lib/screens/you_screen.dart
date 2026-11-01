@@ -39,6 +39,7 @@ import '../services/athlete_physiology.dart';
 import 'athlete_list_screen.dart';
 import 'athlete_discovery_screen.dart';
 import 'edit_athlete_profile_screen.dart';
+import '../widgets/glass_card.dart';
 import '../widgets/glass_header_actions.dart';
 
 class YouScreen extends StatefulWidget {
@@ -252,6 +253,7 @@ class _YouScreenState extends State<YouScreen>
         ? const <RunBestEffort>[]
         : await DatabaseService.instance.getRunBestEfforts(id.toString());
     if (!mounted) return;
+    var renamed = false;
     final deleted = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => ActivityDetailScreen(
@@ -271,10 +273,22 @@ class _YouScreenState extends State<YouScreen>
                   // public aggregates so they keep matching.
                   ProfileService.instance.refreshRunAggregates();
                 },
+          onRenamed: id == null ? null : (_) => renamed = true,
         ),
       ),
     );
-    if (deleted == true) loadData();
+    if (deleted == true) {
+      loadData();
+    } else if (renamed) {
+      _reloadRunRecords();
+    }
+  }
+
+  /// Re-reads just the History list (e.g. after a rename) — no spinner and
+  /// none of the stats/profile work [loadData] does.
+  Future<void> _reloadRunRecords() async {
+    final records = await DatabaseService.instance.getAllRuns();
+    if (mounted) setState(() => _runRecords = records);
   }
 
   void _navigateToSettings() {
@@ -335,6 +349,57 @@ class _YouScreenState extends State<YouScreen>
       context,
       MaterialPageRoute(
         builder: (_) => AthleteListScreen(userId: id, mode: mode),
+      ),
+    );
+  }
+
+  Widget _buildAddNameCard() {
+    final c = context.colors;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const Key('add-name-card'),
+        onTap: _editProfile,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: glassCardDecoration(c, borderColor: c.chartAccent),
+          child: Row(
+            children: [
+              Icon(
+                PhosphorIconsRegular.userCirclePlus,
+                size: 26,
+                color: c.chartAccent,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Add your name',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'So runners can find and follow you.',
+                      style: TextStyle(fontSize: 12.5, color: c.textTertiary),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                PhosphorIconsRegular.caretRight,
+                size: 18,
+                color: c.textTertiary,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -461,6 +526,7 @@ class _YouScreenState extends State<YouScreen>
                       records: _runRecords.cast<RunRecord>(),
                       onRefresh: loadData,
                       onOpenRun: _openRunDetail,
+                      onRunRenamed: _reloadRunRecords,
                     ),
                     ShoeLockerView(
                       shoes: _shoes,
@@ -493,6 +559,13 @@ class _YouScreenState extends State<YouScreen>
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
+          // No name anywhere (email sign-up): runners can't find you in
+          // search, so ask once, right here.
+          if (_profile != null &&
+              !(_profile!.displayName?.trim().isNotEmpty ?? false)) ...[
+            _buildAddNameCard(),
+            const SizedBox(height: 12),
+          ],
           // ① THIS WEEK — the hero
           _buildWeekHero(),
           const SizedBox(height: 12),

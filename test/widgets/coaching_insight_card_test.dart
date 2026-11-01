@@ -1,7 +1,7 @@
-/// CoachingInsightCard — renders the read-only insight with its evidence;
-/// the "plan not changed" note is contextual (pace-review recommendations
-/// only); the "New" badge is reserved for genuinely new findings and is never
-/// repeated for an unchanged insight.
+/// CoachingInsightCard — renders the read-only insight, with its evidence
+/// behind "See why"; the "plan not changed" note is contextual (pace-review
+/// recommendations only); the "New" badge is reserved for genuinely new
+/// findings and is never repeated for an unchanged insight.
 library;
 
 import 'dart:convert';
@@ -19,8 +19,9 @@ import 'package:run_app/widgets/coaching_insight_card.dart';
 
 final _now = DateTime(2026, 10, 12, 20);
 
-const _disclaimer = 'Suggestion only — your plan and paces have not changed.';
+const _disclaimer = kCoachingInsightUnchangedNote;
 const _newBadge = Key('coaching-insight-new');
+const _toggle = Key('coaching-insight-details-toggle');
 
 ResolvedWorkout _tempo() => ResolvedWorkout(
   templateId: 'tempo',
@@ -132,22 +133,16 @@ void main() {
       final h = _Harness();
       await _pump(tester, _card(h, _plan(const [])));
 
-      expect(find.text('Building your picture'), findsOneWidget);
+      expect(find.text('Getting to know your running'), findsOneWidget);
+      expect(find.textContaining("We're getting to know"), findsOneWidget);
+      expect(find.text('0 of 2 runs logged'), findsOneWidget);
+      // The old card repeated its instruction in a NEXT line.
+      expect(find.text('NEXT'), findsNothing);
       expect(
-        find.textContaining(
-          'Complete a tempo or interval workout from your plan and rate your '
-          'effort afterward.',
-        ),
-        findsOneWidget,
+        find.byKey(const Key('coaching-insight-suggestion')),
+        findsNothing,
       );
-      expect(find.text('NEXT'), findsOneWidget);
-      expect(
-        find.text(
-          'Complete and rate at least 2 tempo or interval sessions from your '
-          'plan within 3 weeks to unlock your first coaching insight.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.byKey(_toggle), findsNothing);
       expect(find.byKey(_newBadge), findsNothing);
       expect(find.textContaining('have not changed'), findsNothing);
       expect(h.reported, isEmpty);
@@ -159,7 +154,8 @@ void main() {
     ) async {
       final h = _Harness();
       await _pump(tester, _card(h, _plan(const [1])));
-      expect(find.text('Building your picture'), findsOneWidget);
+      expect(find.text('Getting to know your running'), findsOneWidget);
+      expect(find.text('1 of 2 runs logged'), findsOneWidget);
       expect(find.byKey(_newBadge), findsNothing);
       expect(h.reported, isEmpty);
     });
@@ -177,7 +173,7 @@ void main() {
           lookup: _runs(overrides: {2: (2400, 6), 5: (2400, 6)}),
         ),
       );
-      expect(find.text('Building your picture'), findsNothing);
+      expect(find.text('Getting to know your running'), findsNothing);
     });
   });
 
@@ -191,9 +187,14 @@ void main() {
 
       expect(find.text('Ahead of your target paces'), findsOneWidget);
       expect(find.byKey(_newBadge), findsOneWidget);
-      expect(find.text('RECOMMENDATION'), findsOneWidget);
-      expect(find.textContaining('may be worth reviewing'), findsOneWidget);
+      expect(find.textContaining('may be ready for a review'), findsOneWidget);
       expect(find.text(_disclaimer), findsOneWidget);
+
+      // Evidence stays behind "See why".
+      expect(find.textContaining('vs 5:00/km target'), findsNothing);
+      await tester.tap(find.byKey(_toggle));
+      await tester.pumpAndSettle();
+      expect(find.text('Hide details'), findsOneWidget);
       expect(
         find.textContaining('4:45/km vs 5:00/km target'),
         findsNWidgets(2),
@@ -210,6 +211,8 @@ void main() {
         tester,
         _card(_Harness(), _plan(const [1, 4]), useMiles: true),
       );
+      await tester.tap(find.byKey(_toggle));
+      await tester.pumpAndSettle();
       expect(find.textContaining('/mi vs'), findsNWidgets(2));
     });
   });
@@ -246,12 +249,13 @@ void main() {
     });
 
     testWidgets('a changed interpretation updates the card and is New; '
-        'conflicting evidence gives no recommendation', (tester) async {
+        'conflicting pace evidence gives no recommendation', (tester) async {
       final h = _Harness();
       await _pump(tester, _card(h, _plan(const [1, 4])));
       expect(find.text('Ahead of your target paces'), findsOneWidget);
 
-      // A new completed run, slower than target at RPE 7 → conflicting.
+      // A new completed run, slower than target at RPE 7 → conflicting pace,
+      // so 3 of 3 planned runs done (consistency) is the finding.
       await _pump(
         tester,
         _card(
@@ -261,14 +265,10 @@ void main() {
         ),
       );
 
-      expect(find.text('Mixed signals'), findsOneWidget);
+      expect(find.text('Showing up consistently'), findsOneWidget);
       expect(find.byKey(_newBadge), findsOneWidget);
-      expect(find.text('RECOMMENDATION'), findsNothing);
       expect(find.text(_disclaimer), findsNothing);
-      expect(h.reported, [
-        InsightKind.aheadOfTargets,
-        InsightKind.mixedSignals,
-      ]);
+      expect(h.reported, [InsightKind.aheadOfTargets, InsightKind.consistent]);
     });
 
     testWidgets('observational insights carry no disclaimer', (tester) async {
@@ -281,9 +281,143 @@ void main() {
           lookup: _runs(overrides: {2: (2400, 8), 5: (2400, 9)}),
         ),
       );
-      expect(find.text('Quality sessions feeling hard'), findsOneWidget);
-      expect(find.text('RECOMMENDATION'), findsNothing);
+      expect(find.text('Quality sessions feeling tough'), findsOneWidget);
       expect(find.text(_disclaimer), findsNothing);
+    });
+  });
+
+  group('easy runs and the next run', () {
+    ResolvedWorkout easy() => ResolvedWorkout(
+      templateId: 'easy',
+      name: 'Easy Run',
+      intent: WorkoutIntent.aerobicBase,
+      phase: TrainingPhase.build,
+      blocks: [
+        ResolvedBlock(
+          type: BlockType.main,
+          distanceKm: 6,
+          paceMinSecondsPerKm: 360,
+          paceMaxSecondsPerKm: 390,
+        ),
+      ],
+    );
+
+    MaterializedDay easyDay(int wd, {bool done = true}) => MaterializedDay(
+      weekday: wd,
+      slot: MaterializedSlot.easy,
+      intent: WorkoutIntent.aerobicBase,
+      templateId: 'easy',
+      workout: easy(),
+      completion: done
+          ? DayCompletion(
+              completedAt: DateTime(2026, 10, 5 + wd, 7),
+              actualKm: 8,
+              runId: '${wd + 1}',
+            )
+          : null,
+    );
+
+    MaterializedPlan plan(
+      List<MaterializedDay> week2, [
+      List<MaterializedDay> week3 = const [],
+    ]) => MaterializedPlan(
+      planId: 'p1',
+      builtAt: DateTime(2026, 9, 28),
+      builtFromVdot: 45,
+      inputsFingerprint: 'fp',
+      weeks: [
+        for (final (n, days) in [(2, week2), (3, week3)])
+          MaterializedWeek(
+            weekNumber: n,
+            phase: TrainingPhase.build,
+            targetKm: 40,
+            isCutback: false,
+            isFrozen: false,
+            days: days,
+          ),
+      ],
+    );
+
+    testWidgets('easy runs too fast, with the range behind See why', (
+      tester,
+    ) async {
+      final h = _Harness();
+      // 8 km in 2640 s = 5:30/km against a 6:00–6:30/km range.
+      await _pump(
+        tester,
+        _card(
+          h,
+          plan([easyDay(1), easyDay(3)]),
+          lookup: _runs(overrides: {2: (2640, 3), 4: (2640, 3)}),
+        ),
+      );
+      expect(find.text('Your easy runs are a bit quick'), findsOneWidget);
+      expect(find.byKey(_newBadge), findsOneWidget);
+      expect(h.reported, [InsightKind.easyTooFast]);
+
+      await tester.tap(find.byKey(_toggle));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('5:30/km vs 6:00–6:30/km range'),
+        findsNWidgets(2),
+      );
+      expect(find.textContaining('30s faster'), findsNWidgets(2));
+    });
+
+    testWidgets('building state shows the next open run', (tester) async {
+      // Week 3 Tuesday = 13 Oct; "now" is Monday 12 Oct.
+      await _pump(
+        tester,
+        _card(_Harness(), plan(const [], [easyDay(1, done: false)])),
+      );
+      expect(find.text('Getting to know your running'), findsOneWidget);
+      expect(find.text('Next up · Tomorrow · Easy Run'), findsOneWidget);
+    });
+
+    testWidgets('Next up skips rest days and uses the planned workout', (
+      tester,
+    ) async {
+      // Tue 13 Oct is a rest day; the next real run is Thu 15 Oct's tempo.
+      final rest = MaterializedDay(weekday: 1, slot: MaterializedSlot.rest);
+      final tempo = MaterializedDay(
+        weekday: 3,
+        slot: MaterializedSlot.quality1,
+        intent: WorkoutIntent.threshold,
+        templateId: 'tempo',
+        workout: _tempo(),
+      );
+      await _pump(tester, _card(_Harness(), plan(const [], [rest, tempo])));
+      expect(find.text('Next up · Thu 15 Oct · Tempo Run'), findsOneWidget);
+      expect(find.textContaining('Tomorrow'), findsNothing);
+      expect(find.textContaining('Rest day'), findsNothing);
+    });
+
+    testWidgets('a rest day today is shown alongside the next run', (
+      tester,
+    ) async {
+      // Mon 12 Oct ("now") is a rest day; next runs Tue 13 / Thu 15 Oct.
+      final rest = MaterializedDay(weekday: 0, slot: MaterializedSlot.rest);
+      final tempo = MaterializedDay(
+        weekday: 3,
+        slot: MaterializedSlot.quality1,
+        intent: WorkoutIntent.threshold,
+        templateId: 'tempo',
+        workout: _tempo(),
+      );
+      await _pump(tester, _card(_Harness(), plan(const [], [rest, tempo])));
+      expect(
+        find.text('Rest day today · Next run Thu 15 Oct · Tempo Run'),
+        findsOneWidget,
+      );
+
+      await _pump(
+        tester,
+        _card(_Harness(), plan(const [], [rest, easyDay(1, done: false)])),
+      );
+      expect(
+        find.text('Rest day today · Next run tomorrow · Easy Run'),
+        findsOneWidget,
+      );
     });
   });
 }

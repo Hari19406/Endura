@@ -3,12 +3,35 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'analytics_service.dart';
+import 'offering_result.dart';
 import 'profile_service.dart';
 
 class RevenueCatService {
   static const _androidKey = String.fromEnvironment('REVENUECAT_ANDROID_KEY');
   static const _iosKey = String.fromEnvironment('REVENUECAT_IOS_KEY');
+
+  /// Optional, debug builds only — see [selectRevenueCatKey].
+  static const _testStoreKey = String.fromEnvironment(
+    'REVENUECAT_TEST_STORE_KEY',
+  );
+
+  static String get _apiKey => selectRevenueCatKey(
+    isAndroid: Platform.isAndroid,
+    isDebug: kDebugMode,
+    androidKey: _androidKey,
+    iosKey: _iosKey,
+    testStoreKey: _testStoreKey,
+  );
+
+  static String? get _keyProblem => revenueCatKeyProblem(
+    key: _apiKey,
+    isAndroid: Platform.isAndroid,
+    isDebug: kDebugMode,
+  );
 
   /// Ceiling on the three native store calls below. Without it, a stalled
   /// store/network connection leaves the paywall's spinner running forever —
@@ -56,8 +79,19 @@ class RevenueCatService {
   /// Safe to call repeatedly: the first call configures the SDK, the same user
   /// again only refreshes, and a different user switches via `logIn` — never
   /// a second `configure`, which would also stack duplicate listeners.
-  static Future<void> init(String supabaseUserId) =>
-      _serial(() => _init(supabaseUserId));
+  static Future<void> init(String supabaseUserId) => _serial(() async {
+    try {
+      await _init(supabaseUserId);
+      _lastInitError = null;
+    } catch (e) {
+      // Remembered so the paywall can say *why* it has no prices.
+      _lastInitError = '$e';
+      rethrow;
+    }
+  });
+
+  /// Last reason [init] failed (null once it succeeds).
+  static String? _lastInitError;
 
   static Future<void> _init(String userId) async {
     switch (initActionFor(
@@ -66,12 +100,14 @@ class RevenueCatService {
       userId: userId,
     )) {
       case RcInitAction.configure:
+        final apiKey = _apiKey;
+        final keyProblem = _keyProblem;
+        if (keyProblem != null) throw StateError(keyProblem);
         if (kDebugMode) await Purchases.setLogLevel(LogLevel.debug);
-        final apiKey = Platform.isAndroid ? _androidKey : _iosKey;
         if (kDebugMode) {
           debugPrint(
             '[RevenueCat] configure: key length=${apiKey.length}, '
-            'startsWith goog_=${apiKey.startsWith('goog_')}, '
+            'store=${apiKey.split('_').first}, '
             'appUserID=$userId',
           );
         }
@@ -146,66 +182,105 @@ class RevenueCatService {
     }
   });
 
-  /// Returns the annual and monthly packages from the default offering.
-  static Future<({Package? annual, Package? monthly})> getOffering() async {
+  /// Loads the annual/monthly packages for the paywall, or says *why* it
+  /// can't ([OfferingResult.failure]) — never just "null".
+  ///
+  /// Self-healing: if startup never configured the SDK (init threw, or the
+  /// paywall opened before sign-in finished) it configures now instead of
+  /// leaving every Retry to fail the same way, and transient failures get one
+  /// automatic second attempt. Non-transient ones (bad key, dashboard/Play
+  /// config) are reported to analytics + Crashlytics so a broken release is
+  /// noticed without a user having to complain.
+  static Future<OfferingResult> fetchOffering() async {
+    var result = await _attemptOffering();
+    if (result.failure?.isTransient ?? false) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      result = await _attemptOffering();
+    }
+    final failure = result.failure;
+    if (failure != null) {
+      debugPrint(
+        '[RevenueCat] fetchOffering FAILED: ${failure.name} — ${result.detail}',
+      );
+      _reportOfferingFailure(failure, result.detail);
+    } else if (kDebugMode) {
+      debugPrint(
+        '[RevenueCat] fetchOffering ok: annual=${result.annual?.identifier}, '
+        'monthly=${result.monthly?.identifier}',
+      );
+    }
+    return result;
+  }
+
+  static Future<OfferingResult> _attemptOffering() async {
+    final keyProblem = _keyProblem;
+    if (keyProblem != null) {
+      return OfferingResult.failed(OfferingFailure.invalidKey, keyProblem);
+    }
+    if (!_configured) {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user != null) {
+        try {
+          await init(user.id);
+        } catch (_) {
+          // _lastInitError carries the reason.
+        }
+      }
+      if (!_configured) {
+        return OfferingResult.failed(
+          OfferingFailure.notConfigured,
+          _lastInitError ??
+              (user == null
+                  ? 'No signed-in user, so RevenueCat was never configured'
+                  : 'RevenueCat configure did not complete'),
+        );
+      }
+    }
     try {
       final offerings = await Purchases.getOfferings().timeout(_networkTimeout);
-      final current = offerings.current;
-      if (kDebugMode) {
-        debugPrint(
-          '[RevenueCat] getOffering: current="${current?.identifier}", '
-          'packages=${current?.availablePackages.length}',
-        );
-        if (current == null || current.availablePackages.isEmpty) {
-          debugPrint(
-            '[RevenueCat] getOffering: offerings.all keys='
-            '${offerings.all.keys.toList()}',
-          );
-        }
-        _logOfferingDiagnostics(current);
-      }
-      return (annual: current?.annual, monthly: current?.monthly);
-    } on TimeoutException catch (e) {
-      debugPrint(
-        '[RevenueCat] getOffering timed out after '
-        '${_networkTimeout.inSeconds}s: $e',
-      );
-      return (annual: null, monthly: null);
+      return resultFromOfferings(offerings);
     } catch (e) {
-      debugPrint('[RevenueCat] getOffering error: $e');
-      return (annual: null, monthly: null);
+      final failure = classifyOfferingsError(e);
+      if (kDebugMode &&
+          failure == OfferingFailure.storeConfig &&
+          !_apiKey.startsWith('test_')) {
+        return OfferingResult.failed(
+          failure,
+          'Expected on a debug build: it installs as com.hari.endura.debug, '
+          'which Play has no products for. Add REVENUECAT_TEST_STORE_KEY to '
+          'dart_defines.env, or check pricing on an internal-testing build. '
+          'Raw: $e',
+        );
+      }
+      return OfferingResult.failed(failure, '$e');
     }
   }
 
-  /// Debug-only: makes a misconfigured dashboard (vs. a genuine network
-  /// failure) distinguishable in logcat. Both look identical to the paywall
-  /// UI — "Couldn't load pricing" either way — but a null [current] or a
-  /// present offering whose `annual`/`monthly` are still null are dashboard
-  /// problems no amount of retrying fixes, not transient ones.
-  static void _logOfferingDiagnostics(Offering? current) {
-    if (current == null) {
-      debugPrint(
-        '[RevenueCat] getOffering: no current offering returned. Check the '
-        '"default" offering is set as the CURRENT offering in the '
-        'RevenueCat dashboard.',
-      );
-      return;
-    }
-    final packages = current.availablePackages;
-    debugPrint(
-      '[RevenueCat] getOffering: offering "${current.identifier}" — '
-      '${packages.length} package(s): '
-      '${packages.map((p) => p.identifier).join(', ')}',
-    );
-    if (current.annual == null && current.monthly == null) {
-      debugPrint(
-        '[RevenueCat] getOffering: neither \$rc_annual nor \$rc_monthly '
-        'resolved on this offering. Either the package(s) above are typed '
-        'as something other than Annual/Monthly in the RC dashboard, or '
-        'they have no Play Store product attached for this app — cross-check '
-        'Offerings → "${current.identifier}" → Packages against the '
-        'Play Console subscription products.',
-      );
+  static String? _reportedFailure;
+
+  /// Once per failure kind per process — Retry taps shouldn't spam.
+  static void _reportOfferingFailure(OfferingFailure failure, String? detail) {
+    // Debug builds can't load Play products by design — don't let them
+    // pollute the funnel or bury a real release failure.
+    if (kDebugMode) return;
+    if (_reportedFailure == failure.name) return;
+    _reportedFailure = failure.name;
+    Analytics.capture(
+      'paywall_pricing_failed',
+      properties: {'reason': failure.name},
+    ).catchError((_) {});
+    if (failure.isTransient) return;
+    try {
+      FirebaseCrashlytics.instance
+          .recordError(
+            Exception('RevenueCat offering unavailable: ${failure.name}'),
+            null,
+            reason: detail ?? failure.name,
+            fatal: false,
+          )
+          .catchError((_) {});
+    } catch (_) {
+      // Crashlytics not initialised (tests / dev launcher).
     }
   }
 

@@ -1,5 +1,7 @@
 package com.endura.runapp
 
+import android.content.Intent
+import android.os.Build
 import androidx.activity.result.ActivityResultLauncher
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
@@ -73,8 +75,18 @@ class HealthRouteChannel(private val activity: FlutterFragmentActivity) {
                     result.success(readSession(call))
                 }
                 "listRunSessions" -> scope.launch {
-                    result.success(listRunSessions(call))
+                    // An error, not an empty list: "no runs" and "couldn't
+                    // read" must look different on the import screen.
+                    try {
+                        result.success(listRunSessions(call))
+                    } catch (e: Exception) {
+                        result.error("read_failed", e.message, null)
+                    }
                 }
+                "status" -> scope.launch {
+                    result.success(status())
+                }
+                "openSettings" -> result.success(openSettings())
                 else -> result.notImplemented()
             }
         }
@@ -88,6 +100,55 @@ class HealthRouteChannel(private val activity: FlutterFragmentActivity) {
         } else {
             null
         }
+
+    /**
+     * {sdk: available|update_required|unavailable, granted: [permission]}.
+     * What the import screen shows, so it never claims access it doesn't have.
+     */
+    private suspend fun status(): Map<String, Any?> {
+        val sdk = when (HealthConnectClient.getSdkStatus(activity)) {
+            HealthConnectClient.SDK_AVAILABLE -> "available"
+            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "update_required"
+            else -> "unavailable"
+        }
+        val granted = if (sdk == "available") {
+            try {
+                HealthConnectClient.getOrCreate(activity)
+                    .permissionController.getGrantedPermissions().toList()
+            } catch (e: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+        return mapOf("sdk" to sdk, "granted" to granted)
+    }
+
+    /**
+     * Opens Endura's page in Health Connect (Android 14+), else the Health
+     * Connect app. After two denials Android stops showing the consent
+     * dialog, so this is the only way back. False when neither opens.
+     */
+    private fun openSettings(): Boolean {
+        val intents = buildList {
+            if (Build.VERSION.SDK_INT >= 34) {
+                add(
+                    Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")
+                        .putExtra(Intent.EXTRA_PACKAGE_NAME, activity.packageName)
+                )
+            }
+            add(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
+        }
+        for (intent in intents) {
+            try {
+                activity.startActivity(intent)
+                return true
+            } catch (e: Exception) {
+                // Try the next one.
+            }
+        }
+        return false
+    }
 
     /** True when the blanket route permission is (now) granted. */
     private suspend fun requestRouteAccess(): Boolean {
@@ -157,7 +218,8 @@ class HealthRouteChannel(private val activity: FlutterFragmentActivity) {
 
     /**
      * Running sessions (outdoor + treadmill) in [startMs, endMs]:
-     * [{id, start, end, source, manual, distanceM?, steps?}].
+     * [{id, start, end, source, manual, distanceM?, steps?}]. Throws when
+     * Health Connect refuses the read (e.g. Exercise access off).
      *
      * Replaces the `health` plugin's WORKOUT read, which also reads
      * TotalCaloriesBurnedRecord for every session and fails outright without
@@ -171,33 +233,29 @@ class HealthRouteChannel(private val activity: FlutterFragmentActivity) {
         val client = client()
         if (startMs == null || endMs == null || client == null) return emptyList()
 
-        return try {
-            val sessions = client.readRecords(
-                ReadRecordsRequest(
-                    recordType = ExerciseSessionRecord::class,
-                    timeRangeFilter = TimeRangeFilter.between(
-                        Instant.ofEpochMilli(startMs),
-                        Instant.ofEpochMilli(endMs),
-                    ),
-                )
-            ).records.filter {
-                it.exerciseType == ExerciseSessionRecord.EXERCISE_TYPE_RUNNING ||
-                    it.exerciseType == ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL
-            }
-            sessions.map { s ->
-                mapOf(
-                    "id" to s.metadata.id,
-                    "start" to s.startTime.toEpochMilli(),
-                    "end" to s.endTime.toEpochMilli(),
-                    "source" to s.metadata.dataOrigin.packageName,
-                    "manual" to (s.metadata.recordingMethod ==
-                        Metadata.RECORDING_METHOD_MANUAL_ENTRY),
-                    "distanceM" to sessionDistance(client, s),
-                    "steps" to sessionSteps(client, s),
-                )
-            }
-        } catch (e: Exception) {
-            emptyList()
+        val sessions = client.readRecords(
+            ReadRecordsRequest(
+                recordType = ExerciseSessionRecord::class,
+                timeRangeFilter = TimeRangeFilter.between(
+                    Instant.ofEpochMilli(startMs),
+                    Instant.ofEpochMilli(endMs),
+                ),
+            )
+        ).records.filter {
+            it.exerciseType == ExerciseSessionRecord.EXERCISE_TYPE_RUNNING ||
+                it.exerciseType == ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL
+        }
+        return sessions.map { s ->
+            mapOf(
+                "id" to s.metadata.id,
+                "start" to s.startTime.toEpochMilli(),
+                "end" to s.endTime.toEpochMilli(),
+                "source" to s.metadata.dataOrigin.packageName,
+                "manual" to (s.metadata.recordingMethod ==
+                    Metadata.RECORDING_METHOD_MANUAL_ENTRY),
+                "distanceM" to sessionDistance(client, s),
+                "steps" to sessionSteps(client, s),
+            )
         }
     }
 

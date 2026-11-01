@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:run_app/screens/paywall_screen.dart';
+import 'package:run_app/services/offering_result.dart';
 import 'package:run_app/theme/app_colors.dart';
 
 const _offeringContext = PresentedOfferingContext('default', null, null);
@@ -113,6 +114,35 @@ void main() {
       final cta = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
       expect(cta.onPressed, isNotNull);
     });
+  });
+
+  group('PaywallScreen — failure copy matches the cause', () {
+    for (final entry in {
+      OfferingFailure.network: 'Check your connection',
+      OfferingFailure.storeUnavailable: 'app store',
+      OfferingFailure.storeConfig: "isn't a connection problem",
+      OfferingFailure.invalidKey: "isn't a connection problem",
+    }.entries) {
+      testWidgets('${entry.key.name} → "${entry.value}"', (tester) async {
+        await tester.pumpWidget(
+          _host(
+            PaywallScreen(
+              debugOffering: (annual: null, monthly: null),
+              debugFailure: entry.key,
+            ),
+          ),
+        );
+        await _pumpSettled(tester);
+
+        expect(find.textContaining(entry.value), findsWidgets);
+        // Config problems must never tell the user to check their connection.
+        if (entry.key == OfferingFailure.storeConfig ||
+            entry.key == OfferingFailure.invalidKey) {
+          expect(find.textContaining('Check your connection'), findsNothing);
+        }
+        expect(find.text('Retry'), findsWidgets);
+      });
+    }
   });
 
   group('PaywallScreen — empty/failed offering', () {

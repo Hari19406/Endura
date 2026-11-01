@@ -16,7 +16,17 @@ import '../widgets/glass_surface.dart';
 
 class ManagePlanScreen extends StatefulWidget {
   final VoidCallback? onPlanChanged;
-  const ManagePlanScreen({super.key, this.onPlanChanged});
+
+  /// Clears the plan fields on the cloud profile before Remove Plan touches
+  /// anything local; false aborts. Defaults to
+  /// [ProfileService.clearPlanFields]. Overridable for tests.
+  final Future<bool> Function()? clearCloudPlanFields;
+
+  const ManagePlanScreen({
+    super.key,
+    this.onPlanChanged,
+    this.clearCloudPlanFields,
+  });
 
   @override
   State<ManagePlanScreen> createState() => _ManagePlanScreenState();
@@ -256,7 +266,9 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
       // Cloud first: if the profile can't be cleared (offline), abort before
       // touching anything local — otherwise Home's profile hydration rebuilds
       // the removed plan from the stale cloud profile.
-      final cloudCleared = await ProfileService.instance.clearPlanFields();
+      final cloudCleared =
+          await (widget.clearCloudPlanFields ??
+              ProfileService.instance.clearPlanFields)();
       if (!cloudCleared) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

@@ -5,10 +5,12 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../theme/app_colors.dart';
 import '../utils/database_service.dart';
+import '../utils/run_title.dart';
 import '../utils/unit_utils.dart';
 import '../utils/workout_type_style.dart';
 import '../widgets/route_trace_painter.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/rename_run_sheet.dart';
 import '../widgets/watch_import_card.dart';
 import '../models/run_source.dart';
 
@@ -23,11 +25,16 @@ class HistoryTab extends StatefulWidget {
   final Future<void> Function() onRefresh;
   final void Function(RunRecord) onOpenRun;
 
+  /// Called after a long-press rename is saved, so the owner can re-read
+  /// [records] without a full reload.
+  final VoidCallback? onRunRenamed;
+
   const HistoryTab({
     super.key,
     required this.records,
     required this.onRefresh,
     required this.onOpenRun,
+    this.onRunRenamed,
   });
 
   @override
@@ -512,20 +519,35 @@ class _HistoryTabState extends State<HistoryTab> {
 
   // ── Run card ─────────────────────────────────────────────────────────────
 
+  Future<void> _renameRun(RunRecord record) async {
+    final id = record.id;
+    if (id == null) return;
+    final renamed = await showRenameRunSheet(
+      context,
+      runId: id,
+      currentTitle: RunTitle.display(record.title, record.workoutType),
+      surface: 'history',
+    );
+    if (renamed != null) widget.onRunRenamed?.call();
+  }
+
   Widget _buildRunCard(RunRecord record) {
     final c = context.colors;
     final typeLabel = WorkoutTypeStyle.label(record.workoutType);
     final typeColor = WorkoutTypeStyle.color(context, record.workoutType);
+    final title = RunTitle.display(record.title, record.workoutType);
 
     return Semantics(
       button: true,
-      label: '$typeLabel run',
+      label: '$typeLabel run, $title',
+      onLongPressHint: 'Rename',
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: () => widget.onOpenRun(record),
+          onLongPress: record.id == null ? null : () => _renameRun(record),
           child: Container(
             decoration: glassCardDecoration(
               c,
@@ -537,7 +559,9 @@ class _HistoryTabState extends State<HistoryTab> {
               children: [
                 _buildRouteThumb(record, typeColor),
                 const SizedBox(width: 14),
-                Expanded(child: _buildCardBody(record, typeLabel, typeColor)),
+                Expanded(
+                  child: _buildCardBody(record, title, typeLabel, typeColor),
+                ),
               ],
             ),
           ),
@@ -586,7 +610,12 @@ class _HistoryTabState extends State<HistoryTab> {
     );
   }
 
-  Widget _buildCardBody(RunRecord record, String typeLabel, Color typeColor) {
+  Widget _buildCardBody(
+    RunRecord record,
+    String title,
+    String typeLabel,
+    Color typeColor,
+  ) {
     final c = context.colors;
     final hasMeta =
         record.durationSeconds > 0 ||
@@ -649,7 +678,18 @@ class _HistoryTabState extends State<HistoryTab> {
             ],
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: c.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 6),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [

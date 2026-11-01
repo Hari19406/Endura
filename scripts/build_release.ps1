@@ -43,6 +43,17 @@ if ($missing.Count -gt 0) {
     exit 1
 }
 
+# A RevenueCat Test Store key (test_...) or a swapped key builds fine but the
+# paywall then shows no prices in production.
+if (-not $values["REVENUECAT_ANDROID_KEY"].StartsWith("goog_")) {
+    Write-Error "REVENUECAT_ANDROID_KEY must start with 'goog_' (the Play Store public SDK key). Fix dart_defines.env before building."
+    exit 1
+}
+if (-not $values["REVENUECAT_IOS_KEY"].StartsWith("appl_")) {
+    Write-Error "REVENUECAT_IOS_KEY must start with 'appl_' (the App Store public SDK key). Fix dart_defines.env before building."
+    exit 1
+}
+
 Write-Host "All required dart-define keys present. Building release AAB..." -ForegroundColor Green
 
 Push-Location $repoRoot

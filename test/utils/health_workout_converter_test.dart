@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:run_app/models/run_source.dart';
 import 'package:run_app/services/health_bridge_service.dart';
 import 'package:run_app/services/health_import_service.dart';
+import 'package:run_app/utils/database_service.dart';
 import 'package:run_app/utils/health_workout_converter.dart';
 
 /// A straight northbound route at a steady [secPerKm], one fix per second.
@@ -179,15 +180,28 @@ void main() {
     });
   });
 
-  group('HealthImportService.filterPending', () {
+  group('HealthImportService.classify', () {
     final a = _workout(start, const Duration(minutes: 30), id: 'a');
     final b = _workout(
       start.add(const Duration(days: 1)),
       const Duration(minutes: 30),
       id: 'b',
     );
+    RunRecord saved(String id, {String polyline = 'abc', int? hr = 150}) =>
+        RunRecord(
+          id: 7,
+          distanceKm: 5,
+          averagePace: '6:00',
+          durationSeconds: 1800,
+          date: start.add(const Duration(minutes: 30)),
+          routePolyline: polyline,
+          avgHeartRate: hr,
+          externalId: id,
+        );
+    WatchRunState stateOf(List<WatchRunEntry> e, String id) =>
+        e.firstWhere((x) => x.workout.id == id).state;
 
-    test('drops imported, skipped, manual and Endura-written workouts', () {
+    test('gives every workout its real state; drops Endura-written ones', () {
       final manual = _workout(
         start.add(const Duration(days: 2)),
         const Duration(minutes: 20),
@@ -200,32 +214,74 @@ void main() {
         id: 'e',
         source: 'com.hari.endura',
       );
-      final c = _workout(
+      final failed = _workout(
         start.add(const Duration(days: 4)),
+        const Duration(minutes: 20),
+        id: 'f',
+      );
+      final removed = _workout(
+        start.add(const Duration(days: 5)),
+        const Duration(minutes: 20),
+        id: 'r',
+      );
+      final c = _workout(
+        start.add(const Duration(days: 6)),
         const Duration(minutes: 20),
         id: 'c',
       );
-      final pending = HealthImportService.filterPending(
-        [a, b, manual, ours, c],
-        importedIds: {'a'},
+      final at = DateTime(2026, 10, 30);
+      final entries = HealthImportService.classify(
+        [a, b, manual, ours, failed, removed, c],
+        importedRuns: {'a': saved('a')},
         skippedIds: {'b'},
+        log: {
+          'f': ImportLogEntry(imported: false, reason: 'No distance', at: at),
+          'r': ImportLogEntry(imported: true, at: at),
+        },
         existingRuns: const [],
       );
-      expect(pending.map((w) => w.id), ['c']);
+      expect(entries.map((e) => e.workout.id), ['c', 'r', 'f', 'm', 'b', 'a']);
+      expect(stateOf(entries, 'a'), WatchRunState.imported);
+      expect(stateOf(entries, 'b'), WatchRunState.skipped);
+      expect(stateOf(entries, 'm'), WatchRunState.manualEntry);
+      expect(
+        entries.firstWhere((e) => e.workout.id == 'm').reason,
+        startsWith('Typed in by hand in Garmin Connect'),
+      );
+      expect(stateOf(entries, 'f'), WatchRunState.failed);
+      expect(
+        entries.firstWhere((e) => e.workout.id == 'f').reason,
+        'No distance',
+      );
+      expect(stateOf(entries, 'r'), WatchRunState.removed);
+      expect(stateOf(entries, 'c'), WatchRunState.ready);
     });
 
-    test('drops a watch run the athlete also recorded live in Endura', () {
+    test('a watch run also recorded live in Endura is not offered', () {
       final live = (
         start.add(const Duration(minutes: 2)),
         start.add(const Duration(minutes: 31)),
       );
-      final pending = HealthImportService.filterPending(
+      final entries = HealthImportService.classify(
         [a, b],
-        importedIds: const {},
+        importedRuns: const {},
         skippedIds: const {},
+        log: const {},
         existingRuns: [live],
       );
-      expect(pending.map((w) => w.id), ['b']);
+      expect(stateOf(entries, 'a'), WatchRunState.alreadyInEndura);
+      expect(stateOf(entries, 'b'), WatchRunState.ready);
+    });
+
+    test('imports from before the log still say what they lack', () {
+      final entries = HealthImportService.classify(
+        [a],
+        importedRuns: {'a': saved('a', polyline: '', hr: null)},
+        skippedIds: const {},
+        log: const {},
+        existingRuns: const [],
+      );
+      expect(entries.single.warnings, ['No map', 'No heart rate recorded']);
     });
 
     test('Android package names map to readable app names', () {
@@ -239,6 +295,78 @@ void main() {
         HealthImportService.friendlySourceName('Apple Watch'),
         'Apple Watch',
       );
+    });
+  });
+
+  group('HealthImportService import reasons', () {
+    final noAccess = HealthAccessStatus.fromAndroid({
+      'sdk': 'available',
+      'granted': ['android.permission.health.READ_EXERCISE'],
+    });
+    final allAccess = HealthAccessStatus.fromAndroid({
+      'sdk': 'available',
+      'granted': [for (final a in HealthReadAccess.values) a.androidPermission],
+    });
+
+    test('rejections name the real cause', () {
+      final short = _workout(start, const Duration(seconds: 40));
+      final noDist = _workout(start, const Duration(minutes: 20));
+      final tiny = _workout(start, const Duration(minutes: 20), distanceM: 50);
+      const none = HealthRoute(status: 'none');
+      expect(
+        HealthImportService.rejectReason(short, none, allAccess),
+        'Shorter than a minute',
+      );
+      expect(
+        HealthImportService.rejectReason(noDist, none, noAccess),
+        'No distance: Distance access is off',
+      );
+      expect(
+        HealthImportService.rejectReason(noDist, none, allAccess),
+        'No distance recorded for this run',
+      );
+      expect(
+        HealthImportService.rejectReason(tiny, none, allAccess),
+        'Shorter than 80 m',
+      );
+    });
+
+    test('verified imports list missing map and heart rate', () {
+      final run = RunRecord(
+        distanceKm: 5,
+        averagePace: '6:00',
+        durationSeconds: 1800,
+        date: start,
+        routePolyline: '',
+      );
+      expect(
+        HealthImportService.importWarnings(
+          run,
+          const HealthRoute(status: 'consent_required'),
+          noAccess,
+        ),
+        [
+          'No map: route access not allowed',
+          'No heart rate: Heart rate access is off',
+        ],
+      );
+    });
+
+    test('access status reads granted permissions and platform state', () {
+      expect(noAccess.canImport, isTrue);
+      expect(noAccess.missing, isNot(contains(HealthReadAccess.exercise)));
+      expect(noAccess.missing, contains(HealthReadAccess.heartRate));
+      final off = HealthAccessStatus.fromAndroid({
+        'sdk': 'available',
+        'granted': <String>[],
+      });
+      expect(off.canImport, isFalse);
+      final missing = HealthAccessStatus.fromAndroid({
+        'sdk': 'unavailable',
+        'granted': <String>[],
+      });
+      expect(missing.platform, HealthPlatformState.notInstalled);
+      expect(missing.canImport, isFalse);
     });
   });
 }

@@ -80,6 +80,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="com.hari.endura" android:host="auth-callback" />
             </intent-filter>
+
+            <!-- Health Connect on Android 13 and below opens its permission
+                 screen only for apps that handle this; without it the
+                 consent dialog never shows and nothing can be imported. -->
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
             
         </activity>
         <!-- image_cropper (uCrop) runs the avatar crop in its own native

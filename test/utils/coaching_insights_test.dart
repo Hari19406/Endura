@@ -44,7 +44,215 @@ QualitySessionObservation _obs(
 CoachingInsight _eval(List<QualitySessionObservation> obs) =>
     CoachingInsights.evaluate(obs, now: _now);
 
+/// An easy run `daysAgo` days back against a 6:00–6:30/km range, flat.
+EasyRunObservation _easy(
+  String key, {
+  int daysAgo = 1,
+  double? pace = 375,
+  double? gap,
+  double km = 6,
+  double elev = 0,
+  WorkoutIntent intent = WorkoutIntent.aerobicBase,
+}) => EasyRunObservation(
+  sessionKey: key,
+  date: _now.subtract(Duration(days: daysAgo)),
+  intent: intent,
+  workoutName: 'Easy $key',
+  targetPaceMinSecPerKm: 360,
+  targetPaceMaxSecPerKm: 390,
+  workPaceSecPerKm: pace,
+  gapPaceSecPerKm: gap,
+  distanceKm: km,
+  elevationGainM: elev,
+  rpe: null,
+);
+
+CoachingInsight _all({
+  List<QualitySessionObservation> quality = const [],
+  List<EasyRunObservation> easy = const [],
+  PlanAdherence? adherence,
+  UpcomingRun? next,
+}) => CoachingInsights.evaluateAll(
+  CoachingInputs(
+    quality: quality,
+    easy: easy,
+    adherence: adherence,
+    nextRun: next,
+  ),
+  now: _now,
+);
+
 void main() {
+  group('evaluateAll — easy runs', () {
+    test('repeatedly quicker than the easy range → easyTooFast', () {
+      final i = _all(
+        easy: [
+          _easy('a', daysAgo: 1, pace: 330),
+          _easy('b', daysAgo: 3, pace: 335),
+          _easy('c', daysAgo: 5, pace: 372),
+        ],
+      );
+      expect(i.kind, InsightKind.easyTooFast);
+      expect(i.interpretation, contains('2 of your last 3 easy runs'));
+      expect(i.easyRuns, hasLength(3));
+      expect(i.easyRuns.first.deltaSecPerKm, -30);
+    });
+
+    test('long runs count as easy runs', () {
+      final i = _all(
+        easy: [
+          _easy('a', pace: 330, intent: WorkoutIntent.endurance),
+          _easy('b', daysAgo: 4, pace: 332, intent: WorkoutIntent.endurance),
+        ],
+      );
+      expect(i.kind, InsightKind.easyTooFast);
+    });
+
+    test('inside the range (or slower) → easyOnTarget', () {
+      final i = _all(
+        easy: [_easy('a', pace: 370), _easy('b', daysAgo: 3, pace: 420)],
+      );
+      expect(i.kind, InsightKind.easyOnTarget);
+      expect(i.suggestion, isNull);
+    });
+
+    test('within the 10 s/km tolerance is not too fast', () {
+      final s = CoachingInsights.assessEasy(_easy('a', pace: 352));
+      expect(s.signal, EasyPaceSignal.inRange);
+    });
+
+    test('one fast, one easy → no easy finding', () {
+      final i = _all(
+        easy: [_easy('a', pace: 330), _easy('b', daysAgo: 3, pace: 375)],
+      );
+      expect(i.kind, InsightKind.insufficientData);
+    });
+
+    test('hilly run uses GAP, or is not compared without it', () {
+      final withGap = CoachingInsights.assessEasy(
+        _easy('a', pace: 400, gap: 330, elev: 90),
+      );
+      expect(withGap.usedGap, isTrue);
+      expect(withGap.signal, EasyPaceSignal.tooFast);
+      final noGap = CoachingInsights.assessEasy(
+        _easy('a', pace: 330, elev: 90),
+      );
+      expect(noGap.signal, isNull);
+    });
+  });
+
+  group('evaluateAll — consistency', () {
+    test('80%+ of planned runs done → consistent', () {
+      final i = _all(adherence: const PlanAdherence(planned: 5, completed: 4));
+      expect(i.kind, InsightKind.consistent);
+      expect(i.interpretation, contains('4 of your 5 planned runs'));
+    });
+
+    test('every planned run done gets its own line', () {
+      final i = _all(adherence: const PlanAdherence(planned: 4, completed: 4));
+      expect(i.interpretation, contains("haven't missed"));
+    });
+
+    test('a low count is never shown as a miss', () {
+      final i = _all(adherence: const PlanAdherence(planned: 6, completed: 2));
+      expect(i.kind, InsightKind.insufficientData);
+    });
+
+    test('too few planned runs to call it', () {
+      final i = _all(adherence: const PlanAdherence(planned: 2, completed: 2));
+      expect(i.kind, InsightKind.insufficientData);
+    });
+  });
+
+  group('evaluateAll — priority', () {
+    final fastEasy = [_easy('a', pace: 330), _easy('b', daysAgo: 3, pace: 331)];
+
+    test('feeling hard beats easy runs too fast', () {
+      final i = _all(
+        quality: [_obs('q1', rpe: 8), _obs('q2', daysAgo: 6, rpe: 9)],
+        easy: fastEasy,
+      );
+      expect(i.kind, InsightKind.harderThanPrescribed);
+    });
+
+    test('easy runs too fast beat a quality pace trend', () {
+      final i = _all(
+        quality: [
+          _obs('q1', work: 285, rpe: 4),
+          _obs('q2', daysAgo: 6, work: 286, rpe: 4),
+        ],
+        easy: fastEasy,
+      );
+      expect(i.kind, InsightKind.easyTooFast);
+    });
+
+    test('a quality pace trend beats easy runs on target and consistency', () {
+      final i = _all(
+        quality: [
+          _obs('q1', work: 285, rpe: 4),
+          _obs('q2', daysAgo: 6, work: 286, rpe: 4),
+        ],
+        easy: [_easy('a'), _easy('b', daysAgo: 3)],
+        adherence: const PlanAdherence(planned: 5, completed: 5),
+      );
+      expect(i.kind, InsightKind.aheadOfTargets);
+    });
+
+    test('consistency beats an inconclusive quality read', () {
+      final i = _all(
+        quality: [
+          _obs('q1', work: 280, rpe: 4),
+          _obs('q2', daysAgo: 6, work: 320, rpe: 7),
+        ],
+        adherence: const PlanAdherence(planned: 4, completed: 4),
+      );
+      expect(i.kind, InsightKind.consistent);
+    });
+
+    test('an inconclusive quality read beats building', () {
+      final i = _all(
+        quality: [
+          _obs('q1', work: 280, rpe: 4),
+          _obs('q2', daysAgo: 6, work: 320, rpe: 7),
+        ],
+      );
+      expect(i.kind, InsightKind.mixedSignals);
+    });
+  });
+
+  group('evaluateAll — building the picture', () {
+    final next = UpcomingRun(
+      date: DateTime(2026, 10, 14),
+      workoutName: 'Easy Run',
+    );
+
+    test('nothing logged: welcome copy, 0 of 2, next run, no repetition', () {
+      final i = _all(next: next);
+      expect(i.kind, InsightKind.insufficientData);
+      expect(i.interpretation, startsWith("We're getting to know"));
+      expect(i.suggestion, isNull);
+      expect(i.progressLogged, 0);
+      expect(i.progressNeeded, 2);
+      expect(i.nextRun, same(next));
+      expect(i.interpretation, isNot(contains('Endura')));
+    });
+
+    test('one run logged: progress moves', () {
+      final i = _all(easy: [_easy('a')]);
+      expect(i.progressLogged, 1);
+      expect(i.interpretation, startsWith('Nice start'));
+    });
+
+    test('no count once a rule is full but nothing was found', () {
+      final i = _all(
+        easy: [_easy('a', pace: 330), _easy('b', daysAgo: 3, pace: 375)],
+      );
+      expect(i.kind, InsightKind.insufficientData);
+      expect(i.progressLogged, isNull);
+      expect(i.interpretation, contains('still getting a clear read'));
+    });
+  });
+
   group('trends', () {
     test('consistent improvement across qualifying sessions', () {
       final i = _eval([
@@ -54,7 +262,7 @@ void main() {
       ]);
       expect(i.kind, InsightKind.aheadOfTargets);
       expect(i.suggestsPaceReview, isTrue);
-      expect(i.suggestion, contains('may be worth reviewing'));
+      expect(i.suggestion, contains('may be ready for a review'));
     });
 
     test('a single unusually fast workout does not trigger a trend', () {
@@ -76,7 +284,7 @@ void main() {
       expect(i.kind, InsightKind.harderThanPrescribed);
       expect(i.suggestsPaceReview, isFalse);
       expect(i.suggestion, isNot(contains('review')));
-      expect(i.suggestion, contains('Worth watching'));
+      expect(i.suggestion, contains("Let's see how the next one feels"));
     });
 
     test('hard sessions in heat are not counted as evidence', () {
@@ -158,7 +366,7 @@ void main() {
         _obs('b', daysAgo: 6, work: 286, rpe: 4, slowdown: null, temp: null),
       ]);
       expect(i.kind, InsightKind.aheadOfTargets);
-      expect(i.limitations.join(' '), contains('without weather data'));
+      expect(i.limitations.join(' '), contains('no weather data'));
     });
 
     test('hilly interval session without comparable GAP is not compared', () {

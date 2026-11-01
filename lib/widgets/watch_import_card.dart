@@ -7,6 +7,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../services/health_bridge_service.dart';
 import '../services/health_import_service.dart';
+import '../screens/watch_import_screen.dart';
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
 
@@ -30,21 +31,31 @@ class WatchImportCard extends StatefulWidget {
   State<WatchImportCard> createState() => _WatchImportCardState();
 }
 
-class _WatchImportCardState extends State<WatchImportCard> {
+class _WatchImportCardState extends State<WatchImportCard>
+    with WidgetsBindingObserver {
   List<HealthRunWorkout> _pending = const [];
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     HealthImportService.instance.changes.addListener(_load);
     _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     HealthImportService.instance.changes.removeListener(_load);
     super.dispose();
+  }
+
+  // The watch app may have synced new runs while Endura was in the
+  // background.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
   }
 
   Future<void> _load() async {
@@ -57,18 +68,31 @@ class _WatchImportCardState extends State<WatchImportCard> {
     if (_busy) return;
     HapticFeedback.lightImpact();
     setState(() => _busy = true);
-    final count = await HealthImportService.instance.importWorkouts(_pending);
+    final r = await HealthImportService.instance.importWorkouts(_pending);
     if (!mounted) return;
     setState(() => _busy = false);
-    if (count > 0) await widget.onImported();
+    if (r.imported > 0) await widget.onImported();
     if (!mounted) return;
+    String runs(int n) => '$n ${n == 1 ? 'run' : 'runs'}';
+    final text = r.imported == 0
+        ? "${runs(r.failed)} couldn't be imported"
+        : [
+            'Imported ${runs(r.imported)}',
+            if (r.withWarnings > 0) '${r.withWarnings} with missing data',
+            if (r.failed > 0) '${r.failed} failed',
+          ].join(' · ');
+    final needsDetail = r.failed > 0 || r.withWarnings > 0;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          count > 0
-              ? 'Imported $count ${count == 1 ? 'run' : 'runs'}'
-              : 'Nothing could be imported',
-        ),
+        content: Text(text),
+        action: needsDetail
+            ? SnackBarAction(
+                label: 'Details',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const WatchImportScreen()),
+                ),
+              )
+            : null,
       ),
     );
   }

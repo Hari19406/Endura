@@ -58,15 +58,19 @@ Future<void> _seedActivePlan() async {
 
 /// Mounts ManagePlanScreen behind a real push (not as MaterialApp.home) so
 /// its "Cancel"/pop-back-to-Home behaviour matches how home_screen.dart
-/// actually opens it.
-Widget _host(VoidCallback? onPlanChanged) => MaterialApp(
+/// actually opens it. The cloud profile clear succeeds unless [cloudOk] is
+/// false (offline).
+Widget _host(VoidCallback? onPlanChanged, {bool cloudOk = true}) => MaterialApp(
   theme: ThemeData(extensions: const [AppColors.light]),
   home: Scaffold(
     body: Builder(
       builder: (context) => TextButton(
         onPressed: () => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => ManagePlanScreen(onPlanChanged: onPlanChanged),
+            builder: (_) => ManagePlanScreen(
+              onPlanChanged: onPlanChanged,
+              clearCloudPlanFields: () async => cloudOk,
+            ),
           ),
         ),
         child: const Text('open manage plan'),
@@ -125,34 +129,55 @@ void main() {
     expect(find.text('Manage Plan'), findsOneWidget);
   });
 
+  testWidgets('confirming Remove Plan tears down both EngineMemory and the '
+      'PlanStore materialised plan, then returns to the caller', (
+    tester,
+  ) async {
+    await _seedActivePlan();
+    var notified = false;
+    await tester.pumpWidget(_host(() => notified = true));
+    await tester.tap(find.text('open manage plan'));
+    await tester.pumpAndSettle();
+
+    await openConfirmSheet(tester);
+    // Two "Remove Plan" labels are now on screen — the Danger Zone's own
+    // trigger underneath, and the sheet's confirm button on top; the sheet
+    // one is the one added last.
+    await tester.tap(find.text('Remove Plan').last);
+    await tester.pumpAndSettle();
+
+    expect(notified, isTrue);
+    // Popped back to the caller.
+    expect(find.text('open manage plan'), findsOneWidget);
+    expect(find.text('Manage Plan'), findsNothing);
+
+    final after = await EngineMemoryService().load();
+    expect(after.hasRacePlan, isFalse);
+    expect(after.materializedPlanId, isNull);
+    // The materialised plan itself is gone too — a stale plan must not be
+    // readable by Home/PlanOverview's own direct PlanStore.load() calls.
+    expect(await PlanStore.instance.load(), isNull);
+  });
+
   testWidgets(
-    'confirming Remove Plan tears down both EngineMemory and the '
-    'PlanStore materialised plan, then returns to the caller',
+    'if the cloud profile cannot be cleared (offline), nothing local is '
+    'removed and the athlete is told to retry',
     (tester) async {
       await _seedActivePlan();
       var notified = false;
-      await tester.pumpWidget(_host(() => notified = true));
+      await tester.pumpWidget(_host(() => notified = true, cloudOk: false));
       await tester.tap(find.text('open manage plan'));
       await tester.pumpAndSettle();
 
       await openConfirmSheet(tester);
-      // Two "Remove Plan" labels are now on screen — the Danger Zone's own
-      // trigger underneath, and the sheet's confirm button on top; the sheet
-      // one is the one added last.
       await tester.tap(find.text('Remove Plan').last);
       await tester.pumpAndSettle();
 
-      expect(notified, isTrue);
-      // Popped back to the caller.
-      expect(find.text('open manage plan'), findsOneWidget);
-      expect(find.text('Manage Plan'), findsNothing);
-
-      final after = await EngineMemoryService().load();
-      expect(after.hasRacePlan, isFalse);
-      expect(after.materializedPlanId, isNull);
-      // The materialised plan itself is gone too — a stale plan must not be
-      // readable by Home/PlanOverview's own direct PlanStore.load() calls.
-      expect(await PlanStore.instance.load(), isNull);
+      expect(notified, isFalse);
+      expect(find.textContaining("Couldn't remove your plan"), findsOneWidget);
+      expect(find.text('Manage Plan'), findsOneWidget);
+      expect((await EngineMemoryService().load()).hasRacePlan, isTrue);
+      expect(await PlanStore.instance.load(), isNotNull);
     },
   );
 }

@@ -185,8 +185,72 @@ void main() {
     test('only linked quality sessions with a readable run row', () async {
       final obs = await loader.load(_plan(), now: _now);
       expect(obs.map((o) => o.sessionKey), ['p1::w2::d1', 'p1::w2::d5']);
-      // Easy day skipped before lookup; auto-matched id never looked up.
-      expect(lookedUp, [1, 2]);
+      // Auto-matched id never looked up; the easy day is read for easy-run
+      // insights.
+      expect(lookedUp, [1, 3, 2]);
+    });
+
+    test('easy runs carry their pace range and whole-run pace', () async {
+      final inputs = await loader.loadInputs(_plan(), now: _now);
+      expect(inputs.easy, hasLength(1));
+      final e = inputs.easy.single;
+      expect(e.sessionKey, 'p1::w2::d3');
+      expect(e.targetPaceMinSecPerKm, 360);
+      expect(e.targetPaceMaxSecPerKm, 390);
+      expect(e.workPaceSecPerKm, closeTo(370, 0.01)); // 2220 s / 6 km
+    });
+
+    test('planned vs done over two weeks, and the next open run', () async {
+      final base = _plan();
+      final week = base.weeks.single;
+      final plan = MaterializedPlan(
+        planId: base.planId,
+        builtAt: base.builtAt,
+        builtFromVdot: base.builtFromVdot,
+        inputsFingerprint: base.inputsFingerprint,
+        weeks: [
+          MaterializedWeek(
+            weekNumber: week.weekNumber,
+            phase: week.phase,
+            targetKm: week.targetKm,
+            isCutback: week.isCutback,
+            isFrozen: week.isFrozen,
+            days: [
+              ...week.days,
+              // Sun 11 Oct: planned, not done → counts as planned.
+              MaterializedDay(
+                weekday: 5 + 1,
+                slot: MaterializedSlot.easy,
+                intent: WorkoutIntent.aerobicBase,
+                templateId: 'easy',
+                workout: _easy(),
+              ),
+            ],
+          ),
+          MaterializedWeek(
+            weekNumber: 3,
+            phase: TrainingPhase.build,
+            targetKm: 40,
+            isCutback: false,
+            isFrozen: false,
+            days: [
+              // Mon 12 Oct (today), still open → next run.
+              MaterializedDay(
+                weekday: 0,
+                slot: MaterializedSlot.easy,
+                intent: WorkoutIntent.aerobicBase,
+                templateId: 'easy',
+                workout: _easy(),
+              ),
+            ],
+          ),
+        ],
+      );
+      final inputs = await loader.loadInputs(plan, now: _now);
+      expect(inputs.adherence!.planned, 5);
+      expect(inputs.adherence!.completed, 4);
+      expect(inputs.nextRun!.date, DateTime(2026, 10, 12));
+      expect(inputs.nextRun!.workoutName, 'Easy Run');
     });
 
     test('maps existing data without re-implementing calculations', () async {

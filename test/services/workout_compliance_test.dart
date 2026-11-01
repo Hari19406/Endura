@@ -278,4 +278,19 @@ void main() {
       'Completed: 6.0 km',
     );
   });
+
+  test('completedStatsShort drops the "Completed" prefix', () {
+    final withPace = DayCompletion(
+      completedAt: _start,
+      actualKm: 8.2,
+      actualPaceSecPerKm: 312,
+    );
+    expect(
+      WorkoutComplianceMatcher.completedStatsShort(withPace),
+      '8.2 km · 5:12/km',
+    );
+
+    final noPace = DayCompletion(completedAt: _start, actualKm: 6.0);
+    expect(WorkoutComplianceMatcher.completedStatsShort(noPace), '6.0 km');
+  });
 }

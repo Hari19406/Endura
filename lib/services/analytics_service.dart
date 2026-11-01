@@ -314,10 +314,21 @@ class Analytics {
     required int count,
     required int withRoute,
     required List<String> sources,
+    int failed = 0,
   }) => capture(
     'health_runs_imported',
-    properties: {'count': count, 'with_route': withRoute, 'sources': sources},
+    properties: {
+      'count': count,
+      'with_route': withRoute,
+      'sources': sources,
+      'failed': failed,
+    },
   );
+
+  /// One watch run that could not be imported, with the reason shown to the
+  /// athlete - so silent import failures show up in PostHog.
+  static Future<void> healthRunImportFailed({required String reason}) =>
+      capture('health_run_import_failed', properties: {'reason': reason});
 
   // ── Errors ─────────────────────────────────────────────────────────────────
   static Future<void> runSaveFailed(String reason) =>

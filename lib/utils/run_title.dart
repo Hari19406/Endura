@@ -45,6 +45,25 @@ class RunTitle {
     return forTimeOfDay(startedAt);
   }
 
+  /// Fallback label for a saved run with no stored title (recorded before
+  /// titles existed, or imported from a watch).
+  static String forWorkoutType(String type) => switch (type) {
+    'easy' => 'Easy Run',
+    'tempo' => 'Tempo Run',
+    'interval' => 'Interval Workout',
+    'long' => 'Long Run',
+    'race' => 'Race',
+    'race_pace' || 'raceSpecific' => 'Race Pace Run',
+    'recovery' => 'Recovery Run',
+    'free' || 'free_run' || 'freeRun' => 'Free Run',
+    _ => 'Run',
+  };
+
+  /// The name to show for a saved run: its stored title, else the
+  /// workout-type fallback.
+  static String display(String? stored, String workoutType) =>
+      normalize(stored) ?? forWorkoutType(workoutType);
+
   /// Clean a user-typed title for storage: trims, collapses runs of
   /// whitespace, and caps at [maxLength]. Null when nothing is left — callers
   /// fall back to the default title rather than saving a blank name.
