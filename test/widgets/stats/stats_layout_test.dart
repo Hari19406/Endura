@@ -326,6 +326,36 @@ void main() {
     });
   });
 
+  // StatsCard doesn't clip, so an unclipped chip row painted chips that had
+  // scrolled out of view across the card border and the screen.
+  testWidgets('StatsChipRow clips chips to the card content', (t) async {
+    t.view.physicalSize = const Size(360, 200);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(20),
+            child: StatsChipRow(
+              chips: [
+                for (var i = 0; i < 12; i++)
+                  SizedBox(width: 80, height: 32, child: Text('chip $i')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final scroll = t.widget<SingleChildScrollView>(
+      find.descendant(
+        of: find.byType(StatsChipRow),
+        matching: find.byType(SingleChildScrollView),
+      ),
+    );
+    expect(scroll.clipBehavior, isNot(Clip.none));
+  });
+
   test('WeatherAnalytics fixture has a heat impact (sanity)', () {
     final r = WeatherAnalytics.analyze([
       ..._wx(6, 22, 3300),

@@ -30,7 +30,10 @@ class LocationService {
       final region = (place.administrativeArea ?? place.subAdministrativeArea)
           ?.trim();
 
-      if (city != null && city.isNotEmpty && region != null && region.isNotEmpty) {
+      if (city != null &&
+          city.isNotEmpty &&
+          region != null &&
+          region.isNotEmpty) {
         return '$city, $region';
       }
       if (city != null && city.isNotEmpty) return city;
@@ -87,6 +90,51 @@ class LocationService {
           ? place.locality!.trim()
           : place.subAdministrativeArea?.trim();
       return (city == null || city.isEmpty) ? null : city;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Session cache for [placeForCoordinates], keyed by coordinates rounded to
+  /// ~100 m, so a scrolling list geocodes each start point once.
+  static final Map<String, Future<String?>> _placeCache = {};
+
+  /// "Adyar, Tamil Nadu"-style label (neighbourhood or city, then region)
+  /// for a past run's start point, as Strava shows under the athlete name.
+  /// Display only, never the coordinates. Null on any failure. A failed
+  /// lookup isn't cached, so it is retried the next time it's asked for.
+  static Future<String?> placeForCoordinates(
+    double lat,
+    double lng, {
+    Duration timeout = const Duration(seconds: 4),
+  }) {
+    final key = '${lat.toStringAsFixed(3)},${lng.toStringAsFixed(3)}';
+    return _placeCache[key] ??= _lookupPlace(lat, lng, timeout).then((label) {
+      if (label == null) _placeCache.remove(key);
+      return label;
+    });
+  }
+
+  static Future<String?> _lookupPlace(
+    double lat,
+    double lng,
+    Duration timeout,
+  ) async {
+    try {
+      final placemarks = await geocoding
+          .placemarkFromCoordinates(lat, lng)
+          .timeout(timeout);
+      if (placemarks.isEmpty) return null;
+      final place = placemarks.first;
+      String? clean(String? s) =>
+          (s == null || s.trim().isEmpty) ? null : s.trim();
+      final area = clean(place.subLocality) ?? clean(place.locality);
+      final region =
+          clean(place.administrativeArea) ?? clean(place.subAdministrativeArea);
+      if (area != null && region != null && area != region) {
+        return '$area, $region';
+      }
+      return area ?? region;
     } catch (_) {
       return null;
     }

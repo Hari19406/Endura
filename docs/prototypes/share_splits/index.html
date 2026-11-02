@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Splits Share Card</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;900&family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* Transparent story overlays, 360x640 like RunShareCard (exported 3x), using
+   the share-card text rules: solid white, bold, tight dark shadow. */
+:root { --page: #0A0B0F; --muted: #8A8A8F; --chip: #181A24; --border: #2C2C2E; --accent: #FFB300; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--page); color: #F4F4F5; font-family: Inter, system-ui, sans-serif; padding: 20px 16px 40px; }
+h1 { font-size: 18px; font-weight: 800; }
+.sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.controls { display: flex; flex-wrap: wrap; gap: 14px; margin: 16px 0 20px; }
+.seg { display: inline-flex; flex-wrap: wrap; background: var(--chip); border: 1px solid var(--border); border-radius: 20px; padding: 3px; }
+.seg button { background: none; border: 0; color: var(--muted); font: 600 13px Inter, sans-serif; padding: 7px 12px; border-radius: 16px; cursor: pointer; min-height: 34px; }
+.seg button.on { background: #2a2d3a; color: #fff; }
+.ctl { font-size: 11px; font-weight: 700; letter-spacing: .8px; color: var(--muted); text-transform: uppercase; margin-bottom: 5px; }
+.row { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; }
+.cap { text-align: center; font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 4px; }
+.capsub { text-align: center; font-size: 12px; color: var(--muted); margin-bottom: 10px; max-width: 360px; }
+.card {
+  width: 360px; max-width: 100%; aspect-ratio: 9/16; border-radius: 14px; overflow: hidden; position: relative; color: #fff;
+  padding: 32px 28px 28px; display: flex; flex-direction: column;
+}
+.bg-photo .card { background:
+    radial-gradient(120% 60% at 30% 20%, #e9f3fb 0%, transparent 60%),
+    linear-gradient(180deg, #b9d6ec 0%, #d9e6ee 45%, #c8b99f 70%, #9c8a70 100%); }
+.bg-dark .card { background: radial-gradient(90% 60% at 70% 30%, #3b4a5e, #11151c 70%); }
+.bg-check .card { background: repeating-conic-gradient(#3a3a3a 0 25%, #4a4a4a 0 50%) 0 0 / 28px 28px; }
+.sh { text-shadow: 0 1px 2px rgba(0,0,0,.55), 0 0 8px rgba(0,0,0,.3); }
+.bsh { box-shadow: 0 1px 2px rgba(0,0,0,.45), 0 0 6px rgba(0,0,0,.2); }
+.num { font-variant-numeric: tabular-nums; }
+.lbl { font: 700 12px Inter, sans-serif; letter-spacing: 1.3px; }
+.brand { font: 900 22px 'Barlow Condensed', sans-serif; letter-spacing: 3px; text-align: center; }
+
+/* A — Split Strips (Strava-style, single column at any length) */
+.a-wrap { margin: auto 0; }
+.a-title { font: 800 22px Inter, sans-serif; margin-bottom: 12px; }
+.a-row { display: grid; grid-template-columns: 30px 1fr 44px; align-items: center; column-gap: 10px; height: var(--rowh); }
+.a-row .k { font: 700 var(--fs) Inter, sans-serif; }
+.a-row .p { font: 700 var(--fs) Inter, sans-serif; text-align: right; }
+.a-row .bar { height: var(--barh); border-radius: 99px; background: #fff; }
+.a-row.fast .bar { background: var(--accent); }
+.a-row.fast .p, .a-row.fast .k { color: var(--accent); }
+.a-foot { display: flex; justify-content: center; margin-top: 16px; }
+
+/* B — Split Columns */
+.b-top { text-align: center; }
+.b-top .big { font: 700 64px 'Barlow Condensed', sans-serif; line-height: 1; }
+.b-top .big i { font-style: normal; font-size: 26px; }
+.b-meta { display: flex; justify-content: center; gap: 22px; margin-top: 10px; }
+.b-meta b { display: block; font: 700 22px 'Barlow Condensed', sans-serif; text-align: center; }
+/* Right gutter (46px) holds the AVG label so it never sits on a column. */
+.b-chart { flex: 1; display: flex; align-items: flex-end; gap: var(--bgap); margin-top: 34px; position: relative; padding-bottom: 22px; margin-right: 46px; }
+.b-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; position: relative; min-width: 0; }
+.b-col .bar { width: 100%; background: #fff; border-radius: 2px 2px 1px 1px; }
+.b-col.fast .bar { background: var(--accent); }
+.b-col .t { position: absolute; bottom: calc(var(--h) + 6px); font: 700 13px 'Barlow Condensed', sans-serif; white-space: nowrap; }
+.b-col.fast .t { color: var(--accent); }
+.b-col .k { position: absolute; bottom: -20px; font: 700 11px Inter, sans-serif; white-space: nowrap; }
+.b-avg { position: absolute; left: 0; right: -6px; border-top: 1.5px dashed #fff; }
+.b-avg span { position: absolute; left: calc(100% + 4px); top: -14px; width: 44px; font: 700 11px Inter, sans-serif; letter-spacing: .5px; line-height: 1.15; }
+.b-avg span b { display: block; font: 700 14px 'Barlow Condensed', sans-serif; letter-spacing: 0; }
+.b-legend { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.b-legend div { font: 700 11px Inter, sans-serif; letter-spacing: 1px; }
+.b-legend b { display: block; font: 700 20px 'Barlow Condensed', sans-serif; letter-spacing: 0; margin-top: 2px; }
+.b-legend .fast b { color: var(--accent); }
+.b-legend .r { text-align: right; }
+.b-brand { margin-top: 14px; }
+
+.notes { max-width: 760px; margin: 26px auto 0; color: #B4B4B8; font-size: 13.5px; line-height: 1.55; }
+.notes h2 { font-size: 12px; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); margin: 18px 0 6px; }
+.notes b { color: #fff; }
+.notes ul { padding-left: 18px; }
+.notes li + li { margin-top: 4px; }
+</style>
+</head>
+<body class="bg-check">
+<h1>Splits share cards, revision 2</h1>
+<p class="sub">Both ship. A is now thin Strava-style strips in one column at any length. B shows how it scales to 42.2 km.</p>
+
+<div class="controls">
+  <div><div class="ctl">Run</div><div class="seg" data-ctl="run">
+    <button data-v="5">5 km</button><button data-v="15">15.1 km</button><button data-v="21">21.1 km</button><button class="on" data-v="42">42.2 km</button></div></div>
+  <div><div class="ctl">Behind it</div><div class="seg" data-ctl="bg">
+    <button class="on" data-v="check">Transparent</button><button data-v="photo">Bright photo</button><button data-v="dark">Dark photo</button></div></div>
+  <div><div class="ctl">Fastest km colour</div><div class="seg" data-ctl="acc">
+    <button class="on" data-v="#FFB300">Amber</button><button data-v="#00E5CC">Endura blue</button><button data-v="#FF007F">Magenta</button></div></div>
+</div>
+
+<div class="row">
+  <div><div class="cap">A · Split Strips</div><div class="capsub">Thin pills, one row per km, fastest in colour. Rows shrink to fit, always one column.</div><div class="card" id="A"></div></div>
+  <div><div class="cap">B · Split Columns</div><div class="capsub">Columns thin out on long runs. Labels only on fastest/slowest and every 5–10 km.</div><div class="card" id="B"></div></div>
+</div>
+
+<div class="notes">
+  <h2>How long runs are handled</h2>
+  <ul>
+    <li><b>A, one column always</b>: rows shrink to fit the card. Up to ~15 splits: 13px text and thick strips. 16–30: 11px. 31–50 (marathon): 10px text and 5px strips, which is still readable once exported at 3×. <b>Over 50 splits</b> (ultras): rows become 5 km blocks so text never goes below 10px.</li>
+    <li><b>B</b>: one column per km down to about 4px wide (42 columns fit). Paces show only on the fastest and slowest columns, km ticks every 5 km (every 10 km past 30), plus the dashed average. <b>Over 50 splits</b>: 2 km columns (5 km past 100).</li>
+    <li><b>Fastest km</b>: coloured strip/column and pace. It follows the share sheet's accent picker, amber by default so it stands out from the white.</li>
+    <li><b>Last partial km</b> (e.g. 0.2): shown as its own row/column with its real distance, like Strava.</li>
+  </ul>
+</div>
+
+<script>
+function seeded(n, base, spread, seed, negSplit) {
+  let s = seed; const r = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
+  return Array.from({ length: n }, (_, i) => Math.round(base + (r() - .5) * spread - (negSplit ? i * negSplit : 0)));
+}
+const RUNS = {
+  5:  { km: 5.02, time: '24:51', avg: '4:57', s: [301, 298, 296, 299, 291], part: [0.02, 6] },
+  15: { km: 15.08, time: '1:15:22', avg: '5:00', s: [312, 305, 301, 299, 303, 296, 298, 300, 302, 297, 301, 295, 299, 288, 290], part: [0.08, 22] },
+  21: { km: 21.10, time: '1:52:31', avg: '5:20', s: [330,322,318,320,316,321,319,317,322,325,318,315,320,324,326,321,318,316,312,309,301], part: [0.1, 31] },
+  42: { km: 42.20, time: '3:44:10', avg: '5:19', s: [...seeded(30, 314, 16, 7, 0), ...seeded(12, 330, 30, 3, -1.5)], part: [0.2, 62] },
+};
+const state = { run: 42, acc: '#FFB300' };
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+
+function splits() {
+  const r = RUNS[state.run];
+  const list = r.s.map((sec, i) => ({ k: String(i + 1), pace: sec, part: false, n: i + 1 }));
+  const [pkm, psec] = r.part;
+  list.push({ k: String(pkm), pace: psec / pkm, part: true, n: list.length + 1 });
+  const full = list.filter(x => !x.part);
+  const fastest = Math.min(...full.map(x => x.pace));
+  // One highlight only: on a tie, the first km to hit the fastest pace wins.
+  const first = list.find(x => !x.part && x.pace === fastest);
+  list.forEach(x => x.fast = x === first);
+  return { r, list, full };
+}
+
+function renderA() {
+  const { list, full } = splits();
+  const slow = Math.max(...list.map(x => x.pace)), fast = Math.min(...full.map(x => x.pace));
+  const n = list.length;
+  const rowh = Math.max(10.5, Math.min(24, Math.floor(460 / n * 10) / 10));
+  const fs = rowh >= 20 ? 13 : rowh >= 14 ? 11 : 10;
+  const barh = Math.max(5, Math.round(rowh * 0.42));
+  // Longer = faster: slowest gets 35% of the track, fastest 100%.
+  const w = x => 35 + 65 * (slow - x.pace) / Math.max(1, slow - fast);
+  A.innerHTML = `<div class="a-wrap" style="--rowh:${rowh}px;--fs:${fs}px;--barh:${barh}px">
+      <div class="a-title sh">KM Splits</div>
+      ${list.map(x => `<div class="a-row ${x.fast ? 'fast' : ''}">
+        <span class="k num sh">${x.k}</span>
+        <span><span class="bar bsh" style="display:block;width:${w(x)}%"></span></span>
+        <span class="p num sh">${fmt(x.pace)}</span></div>`).join('')}
+      <div class="a-foot"><span class="brand sh">ENDURA</span></div>
+    </div>`;
+}
+
+function renderB() {
+  const { r, list, full } = splits();
+  const slow = Math.max(...full.map(x => x.pace)), fast = Math.min(...full.map(x => x.pace));
+  const n = list.length, H = 250;
+  // The run's real average (matches the headline), not a mean of the splits.
+  const [am, as] = r.avg.split(':').map(Number);
+  const avg = am * 60 + as;
+  const h = p => 30 + (H - 30) * (slow - p) / Math.max(1, slow - fast) * 0.9;
+  const tickEvery = n > 30 ? 10 : n > 12 ? 5 : 1;
+  // Long runs: no labels inside the chart (they collide); a legend below
+  // names the fastest and slowest km instead.
+  const legend = n > 8;
+  const slowest = full.find(x => x.pace === slow);
+  const fastest = list.find(x => x.fast);
+  const cols = list.map(x => {
+    const hh = x.part ? 26 : h(x.pace);
+    const showT = !legend && !x.part;
+    const showK = x.part ? !legend : (x.n === 1 || x.n % tickEvery === 0);
+    return `<div class="b-col ${x.fast ? 'fast' : ''}" style="--h:${hh}px">
+        ${showT ? `<span class="t num sh">${fmt(x.pace)}</span>` : ''}
+        <span class="bar bsh" style="height:${hh}px"></span>
+        ${showK ? `<span class="k num sh">${x.k}</span>` : ''}</div>`;
+  }).join('');
+  B.innerHTML = `<div class="b-top"><div class="lbl sh">AVG PACE</div><div class="big num sh">${r.avg}<i> /km</i></div>
+      <div class="b-meta"><div><div class="lbl sh">DISTANCE</div><b class="num sh">${r.km.toFixed(2)} km</b></div>
+      <div><div class="lbl sh">TIME</div><b class="num sh">${r.time}</b></div></div></div>
+    <div class="b-chart" style="--bgap:${n > 30 ? 2 : n > 12 ? 3 : 6}px">${cols}
+      <div class="b-avg" style="bottom:${22 + h(avg)}px"><span class="sh">AVG<b class="num">${fmt(avg)}</b></span></div></div>
+    ${legend ? `<div class="b-legend">
+      <div class="fast sh">FASTEST · KM ${fastest.k}<b class="num">${fmt(fastest.pace)} /km</b></div>
+      <div class="r sh">SLOWEST · KM ${slowest.k}<b class="num">${fmt(slowest.pace)} /km</b></div></div>` : ''}
+    <div class="brand b-brand sh">ENDURA</div>`;
+}
+
+function render() {
+  document.documentElement.style.setProperty('--accent', state.acc);
+  renderA(); renderB();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('.seg button'); if (!b) return;
+  b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  const c = b.parentElement.dataset.ctl;
+  if (c === 'run') state.run = +b.dataset.v;
+  if (c === 'acc') state.acc = b.dataset.v;
+  if (c === 'bg') document.body.className = 'bg-' + b.dataset.v;
+  render();
+});
+render();
+</script>
+</body>
+</html>

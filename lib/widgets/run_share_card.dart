@@ -130,6 +130,9 @@ enum ShareCardTemplate {
   overlayDuo,
   overlayTrio,
   verticalMetrics,
+  verticalRoute,
+  splitStrips,
+  splitColumns,
   telemetryHud,
   raceTicket,
 }
@@ -150,6 +153,9 @@ String _labelOf(ShareCardTemplate t) => switch (t) {
   ShareCardTemplate.overlayDuo => 'Overlay Duo',
   ShareCardTemplate.overlayTrio => 'Overlay Trio',
   ShareCardTemplate.verticalMetrics => 'Vertical Stack',
+  ShareCardTemplate.verticalRoute => 'Vertical Route',
+  ShareCardTemplate.splitStrips => 'Split Strips',
+  ShareCardTemplate.splitColumns => 'Split Columns',
   ShareCardTemplate.telemetryHud => 'Telemetry HUD',
   ShareCardTemplate.raceTicket => 'Race Ticket',
 };
@@ -159,6 +165,9 @@ bool _templateAvailable(ShareCardTemplate t, ShareRunData d) => switch (t) {
   // Split Receipt always works: without recorded splits it shows only the
   // totals block (TOTAL / TIME / AVG PACE / ELEV GAIN).
   ShareCardTemplate.elevationStrip => d.elevationProfileM.length >= 2,
+  ShareCardTemplate.verticalRoute => d.gpsPoints.length >= 2,
+  ShareCardTemplate.splitStrips ||
+  ShareCardTemplate.splitColumns => d.splits.isNotEmpty,
   _ => true,
 };
 
@@ -1136,24 +1145,25 @@ class RunShareCard extends StatelessWidget {
 
   static const double _kmPerMile = 1.609344;
 
+  /// Tight dark edge + soft halo: keeps solid white text legible on bright
+  /// photos without the grey, embossed look a single wide blur gave it.
   static const List<Shadow> _shadow = [
-    Shadow(offset: Offset(0, 1), blurRadius: 4.0, color: Colors.black54),
+    Shadow(offset: Offset(0, 1), blurRadius: 2.0, color: Color(0x8C000000)),
+    Shadow(offset: Offset(0, 0), blurRadius: 8.0, color: Color(0x4D000000)),
   ];
 
   // ── Athletic condensed identity — Full Map Route & Vertical Stack ───────
   // The italic serif styles used by Overlay Duo/Trio are a separate,
   // unrelated typographic system.
 
-  /// `ENDURA` watermark.
+  /// `ENDURA` watermark. 22px (was 17): at 17 with wide tracking it read as
+  /// a faint caption next to Strava's solid logo.
   static TextStyle get _brandMarkStyle => GoogleFonts.barlowCondensed(
-    fontSize: 17,
+    fontSize: 22,
     fontWeight: FontWeight.w900,
-    letterSpacing: 3.5,
+    letterSpacing: 3,
     color: Colors.white,
-    shadows: const [
-      Shadow(offset: Offset(0, 1), blurRadius: 4.0, color: Colors.black54),
-      Shadow(offset: Offset(0, 2), blurRadius: 10.0, color: Colors.black38),
-    ],
+    shadows: _shadow,
   );
 
   /// Distance/Pace/Time values.
@@ -1165,12 +1175,13 @@ class RunShareCard extends StatelessWidget {
     shadows: _shadow,
   );
 
-  /// DISTANCE/PACE/TIME labels.
+  /// DISTANCE/PACE/TIME labels. Solid white, 13px bold (was 80% white,
+  /// 11px semi-bold, which looked grey once exported).
   static TextStyle get _mapMetricLabelStyle => GoogleFonts.inter(
-    fontWeight: FontWeight.w600,
-    fontSize: 11,
-    letterSpacing: 1.5,
-    color: Colors.white.withValues(alpha: 0.8),
+    fontWeight: FontWeight.w700,
+    fontSize: 13,
+    letterSpacing: 1.2,
+    color: Colors.white,
     shadows: _shadow,
   );
 
@@ -1269,6 +1280,9 @@ class RunShareCard extends StatelessWidget {
       ShareCardTemplate.overlayDuo => _buildOverlayDuoContent(),
       ShareCardTemplate.overlayTrio => _buildOverlayTrioContent(),
       ShareCardTemplate.verticalMetrics => _buildVerticalMetricsContent(),
+      ShareCardTemplate.verticalRoute => _buildVerticalRouteContent(),
+      ShareCardTemplate.splitStrips => _buildSplitStripsContent(),
+      ShareCardTemplate.splitColumns => _buildSplitColumnsContent(),
       ShareCardTemplate.telemetryHud => _buildTelemetryHudContent(),
       ShareCardTemplate.raceTicket => _buildRaceTicketContent(),
     };
@@ -1325,10 +1339,10 @@ class RunShareCard extends StatelessWidget {
         Text(
           '$_typeLabel · $_dateShort',
           style: GoogleFonts.inter(
-            fontSize: 10.8,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.8,
-            color: Colors.white.withValues(alpha: 0.85),
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.6,
+            color: Colors.white,
             shadows: _shadow,
           ),
         ),
@@ -1361,10 +1375,10 @@ class RunShareCard extends StatelessWidget {
         Text(
           '$_pace /$_unit  ·  $_clock',
           style: GoogleFonts.inter(
-            fontSize: 12.2,
-            fontWeight: FontWeight.w600,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
             letterSpacing: 1.1,
-            color: Colors.white.withValues(alpha: 0.9),
+            color: Colors.white,
             shadows: _shadow,
           ),
         ),
@@ -1390,15 +1404,15 @@ class RunShareCard extends StatelessWidget {
         Text(
           label,
           style: GoogleFonts.inter(
-            fontSize: 8.6,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.8,
-            color: Colors.white.withValues(alpha: 0.75),
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.3,
+            color: Colors.white,
             shadows: _shadow,
           ),
         ),
         const SizedBox(height: 4),
-        Text(value, style: heavy.copyWith(fontSize: 13, letterSpacing: 1.1)),
+        Text(value, style: heavy.copyWith(fontSize: 16, letterSpacing: 0.8)),
       ],
     );
 
@@ -1460,8 +1474,8 @@ class RunShareCard extends StatelessWidget {
 
   Widget _buildBigNumberContent() {
     final label = GoogleFonts.inter(
-      fontSize: 11.2,
-      fontWeight: FontWeight.w600,
+      fontSize: 12.5,
+      fontWeight: FontWeight.w700,
       letterSpacing: 1.4,
       height: 1.35,
       color: Colors.white,
@@ -1605,8 +1619,8 @@ class RunShareCard extends StatelessWidget {
       shadows: _shadow,
     );
     final lbl = mono.copyWith(
-      fontSize: 9.7,
-      fontWeight: FontWeight.w600,
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
       height: 1.3,
     );
     const side = BorderSide(color: Colors.white, width: 2);
@@ -1662,7 +1676,7 @@ class RunShareCard extends StatelessWidget {
                     Text(
                       'N',
                       style: mono.copyWith(
-                        fontSize: 9.4,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1687,8 +1701,8 @@ class RunShareCard extends StatelessWidget {
                       Text(
                         scale.label,
                         style: mono.copyWith(
-                          fontSize: 8.3,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ],
@@ -1745,9 +1759,9 @@ class RunShareCard extends StatelessWidget {
   Widget _buildConsoleContent() {
     final led = _accentOr(const Color(0xFFFFB300));
     final capStyle = GoogleFonts.shareTechMono(
-      fontSize: 9.7,
-      letterSpacing: 2.2,
-      color: led.withValues(alpha: 0.85),
+      fontSize: 11.5,
+      letterSpacing: 2,
+      color: led,
       shadows: [
         Shadow(blurRadius: 4, color: led.withValues(alpha: 0.6)),
         const Shadow(
@@ -2224,16 +2238,16 @@ class RunShareCard extends StatelessWidget {
       shadows: _shadow,
     );
     final label = GoogleFonts.inter(
-      fontSize: 8.3,
-      fontWeight: FontWeight.w600,
-      letterSpacing: 1.8,
-      color: Colors.white.withValues(alpha: 0.75),
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1.3,
+      color: Colors.white,
       shadows: _shadow,
     );
     final value = GoogleFonts.archivo(
-      fontSize: 13,
+      fontSize: 16,
       fontWeight: FontWeight.w700,
-      letterSpacing: 1.1,
+      letterSpacing: 0.8,
       color: Colors.white,
       shadows: _shadow,
     );
@@ -2407,7 +2421,11 @@ class RunShareCard extends StatelessWidget {
       );
     }
 
-    final scaleStyle = small.copyWith(fontSize: 8.6, letterSpacing: 1.4);
+    final scaleStyle = small.copyWith(
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1.2,
+    );
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2507,12 +2525,12 @@ class RunShareCard extends StatelessWidget {
     const chartH = 122.0;
     final peakX = samples.indexOf(hi) / (samples.length - 1) * chartW;
     final peakY = ElevationProfilePainter.yFor(hi, lo, span, chartH);
-    final axis = small.copyWith(fontSize: 9.4, letterSpacing: 1.4);
+    final axis = small.copyWith(fontSize: 11, letterSpacing: 1.2);
     final label = GoogleFonts.inter(
-      fontSize: 8.6,
-      fontWeight: FontWeight.w600,
-      letterSpacing: 1.8,
-      color: Colors.white.withValues(alpha: 0.75),
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1.3,
+      color: Colors.white,
       shadows: _shadow,
     );
     Widget stat(String l, String v) => Column(
@@ -2735,9 +2753,9 @@ class RunShareCard extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: Colors.white.withValues(alpha: 0.8),
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
             letterSpacing: 0.8,
             shadows: _shadow,
           ),
@@ -2780,6 +2798,71 @@ class RunShareCard extends StatelessWidget {
     );
   }
 
+  // ── Vertical Route — Strava-style sticker: stats, route, ENDURA ─────────
+
+  /// Distance / Pace / Time centred with title-case labels, the route trace
+  /// under them and a large wordmark, in the shape of Strava's stats sticker.
+  /// Transparent like every overlay, so the route sits on the user's photo.
+  Widget _buildVerticalRouteContent() {
+    Widget metric(String label, String value) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.inter(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+            shadows: _shadow,
+          ),
+        ),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            maxLines: 1,
+            style: _mapMetricValueStyle.copyWith(fontSize: 48, height: 1.1),
+          ),
+        ),
+      ],
+    );
+
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          metric('Distance', _distanceText),
+          const SizedBox(height: 18),
+          metric('Pace', _paceText),
+          const SizedBox(height: 18),
+          metric('Time', _formatDurationShort(data.durationSeconds)),
+          const SizedBox(height: 40),
+          SizedBox(
+            width: 220,
+            height: 150,
+            child: _route(
+              color: _accentOr(Colors.white),
+              strokeWidth: 5,
+              padding: 6,
+            ),
+          ),
+          const SizedBox(height: 40),
+          Text('ENDURA', style: _brandMarkStyle.copyWith(fontSize: 30)),
+        ],
+      ),
+    );
+  }
+
+  /// "1h 52m" or "42m 18s" — Strava's sticker drops seconds past an hour.
+  String _formatDurationShort(int seconds) {
+    final h = seconds ~/ 3600;
+    final m = (seconds % 3600) ~/ 60;
+    final s = seconds % 60;
+    if (h > 0) return '${h}h ${m}m';
+    return '${m}m ${s}s';
+  }
+
   Widget _buildVerticalMetric(String label, String value) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -2794,6 +2877,429 @@ class RunShareCard extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  // ── Split Strips / Split Columns — per-km (or mile) pace overlays ───────
+
+  /// Splits as display rows: whole units labelled "1", "2", …, a trailing
+  /// partial labelled with its own distance ("0.2"). When there are more
+  /// than [maxRows], consecutive splits merge into blocks of the first size
+  /// in [blockSizes] that fits ("1–5", "6–10", …) so text never has to
+  /// shrink below its floor.
+  List<_UnitSplit> _splitRows({
+    required int maxRows,
+    required List<int> blockSizes,
+  }) {
+    final raw = _unitSplits();
+    final rows = <_UnitSplit>[
+      for (var i = 0; i < raw.length; i++)
+        _UnitSplit(
+          label: raw[i].partial
+              ? raw[i].units.toStringAsFixed(raw[i].units < 0.095 ? 2 : 1)
+              : '${i + 1}',
+          units: raw[i].units,
+          seconds: raw[i].seconds,
+          partial: raw[i].partial,
+        ),
+    ];
+    if (rows.length <= maxRows) return rows;
+
+    final size = blockSizes.firstWhere(
+      (b) => (rows.length / b).ceil() <= maxRows,
+      orElse: () => blockSizes.last,
+    );
+    final out = <_UnitSplit>[];
+    for (var i = 0; i < rows.length; i += size) {
+      final chunk = rows.sublist(i, math.min(i + size, rows.length));
+      final first = i + 1;
+      final last = i + chunk.length;
+      final endsPartial = chunk.last.partial;
+      out.add(
+        _UnitSplit(
+          label: chunk.length == 1
+              ? chunk.first.label
+              : '$first–${endsPartial ? 'END' : last}',
+          units: chunk.fold(0.0, (a, s) => a + s.units),
+          seconds: chunk.fold(0.0, (a, s) => a + s.seconds),
+          // A merged block counts as whole unless it is only the partial.
+          partial: chunk.length == 1 && chunk.first.partial,
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Index of the fastest whole split (first one on a tie), or -1.
+  static int _fastestIndex(List<_UnitSplit> rows) {
+    var best = -1;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].partial) continue;
+      if (best < 0 || rows[i].pace < rows[best].pace) best = i;
+    }
+    return best;
+  }
+
+  /// Index of the slowest whole split (first one on a tie), or -1.
+  static int _slowestIndex(List<_UnitSplit> rows) {
+    var worst = -1;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].partial) continue;
+      if (worst < 0 || rows[i].pace > rows[worst].pace) worst = i;
+    }
+    return worst;
+  }
+
+  /// 0 (slowest) → 1 (fastest) across the whole splits; partials clamp in.
+  static double Function(double pace) _speedScale(List<_UnitSplit> rows) {
+    final whole = [
+      for (final r in rows)
+        if (!r.partial) r.pace,
+    ];
+    if (whole.isEmpty) return (_) => 1;
+    final slow = whole.reduce(math.max);
+    final fast = whole.reduce(math.min);
+    final span = slow - fast;
+    return (p) => span <= 0 ? 1 : ((slow - p) / span).clamp(0.0, 1.0);
+  }
+
+  static const _splitAccent = Color(0xFFFFB300);
+
+  /// Strava-style sticker: "KM Splits", one thin pill per km (longer =
+  /// faster) with its pace, the fastest in the accent. Always one column:
+  /// rows shrink to fit (a marathon still fits), and past 50 splits they
+  /// merge into 5-unit blocks.
+  Widget _buildSplitStripsContent() {
+    final rows = _splitRows(maxRows: 50, blockSizes: const [5, 10]);
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final acc = _accentOr(_splitAccent);
+    final fastest = _fastestIndex(rows);
+    final speed = _speedScale(rows);
+    final grouped = rows.any((r) => r.label.contains('–'));
+
+    final rowH = (460 / rows.length).clamp(10.5, 24.0);
+    final fs = rowH >= 20
+        ? 13.0
+        : rowH >= 14
+        ? 11.0
+        : 10.0;
+    final barH = math.max(5.0, (rowH * 0.42).roundToDouble());
+    TextStyle text(bool hot) => GoogleFonts.inter(
+      fontSize: fs,
+      height: 1,
+      fontWeight: FontWeight.w700,
+      color: hot ? acc : Colors.white,
+      fontFeatures: const [FontFeature.tabularFigures()],
+      shadows: _shadow,
+    );
+
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            _miles ? 'Mile Splits' : 'KM Splits',
+            style: GoogleFonts.inter(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+              shadows: _shadow,
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < rows.length; i++)
+            SizedBox(
+              height: rowH,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: grouped ? 46 : 30,
+                    child: Text(
+                      rows[i].label,
+                      maxLines: 1,
+                      style: text(i == fastest),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FractionallySizedBox(
+                        widthFactor: 0.35 + 0.65 * speed(rows[i].pace),
+                        child: Container(
+                          key: i == fastest
+                              ? const Key('split-strips-fastest')
+                              : null,
+                          height: barH,
+                          decoration: BoxDecoration(
+                            color: i == fastest ? acc : Colors.white,
+                            borderRadius: BorderRadius.circular(barH),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x73000000),
+                                blurRadius: 2,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 44,
+                    child: Text(
+                      _mmss(rows[i].pace),
+                      maxLines: 1,
+                      textAlign: TextAlign.right,
+                      style: text(i == fastest),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 16),
+          Center(child: Text('ENDURA', style: _brandMarkStyle)),
+        ],
+      ),
+    );
+  }
+
+  /// Average pace large, then one column per km (taller = faster) with a
+  /// dashed line at the run's real average. The AVG label sits in a gutter
+  /// right of the chart so it never covers a column. Up to 8 columns each
+  /// carry their pace; beyond that a FASTEST / SLOWEST legend replaces them.
+  /// Past 50 splits columns merge into 2-unit (then 5-unit) blocks.
+  Widget _buildSplitColumnsContent() {
+    final rows = _splitRows(maxRows: 50, blockSizes: const [2, 5, 10]);
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final acc = _accentOr(_splitAccent);
+    final fastest = _fastestIndex(rows);
+    final slowest = _slowestIndex(rows);
+    final speed = _speedScale(rows);
+    final n = rows.length;
+    final legend = n > 8;
+    final unitWord = _miles ? 'MI' : 'KM';
+
+    // The run's real average per display unit — matches the headline.
+    final avgPace = _distance > 0 ? data.durationSeconds / _distance : 0.0;
+
+    final small = GoogleFonts.inter(
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+      color: Colors.white,
+      shadows: _shadow,
+    );
+    final cond = _mapMetricValueStyle;
+
+    Widget meta(String label, String value) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: _mapMetricLabelStyle.copyWith(fontSize: 12)),
+        const SizedBox(height: 2),
+        Text(value, style: cond.copyWith(fontSize: 22)),
+      ],
+    );
+
+    Widget legendItem(String label, int i, {required bool right}) => Column(
+      crossAxisAlignment: right
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '$label · $unitWord ${rows[i].label}',
+          style: small.copyWith(letterSpacing: 1),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '${_mmss(rows[i].pace)} /$_unit',
+          style: cond.copyWith(
+            fontSize: 20,
+            color: i == fastest ? acc : Colors.white,
+          ),
+        ),
+      ],
+    );
+
+    return Column(
+      children: [
+        Text('AVG PACE', style: _mapMetricLabelStyle.copyWith(fontSize: 12)),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: _pace),
+                TextSpan(text: ' /$_unit', style: cond.copyWith(fontSize: 26)),
+              ],
+            ),
+            maxLines: 1,
+            style: cond.copyWith(fontSize: 64, height: 1),
+          ),
+        ),
+        const SizedBox(height: 10),
+        // Scales down rather than overflowing with long values / wide fonts.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              meta('DISTANCE', _distanceText),
+              const SizedBox(width: 24),
+              meta('TIME', _clock),
+            ],
+          ),
+        ),
+        const SizedBox(height: 30),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, box) => _splitChart(
+              rows: rows,
+              size: box.biggest,
+              fastest: fastest,
+              speed: speed,
+              avgPace: avgPace,
+              accent: acc,
+              labelEach: !legend,
+              small: small,
+              cond: cond,
+            ),
+          ),
+        ),
+        if (legend && fastest >= 0 && slowest >= 0) ...[
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Flexible(child: legendItem('FASTEST', fastest, right: false)),
+              const SizedBox(width: 12),
+              Flexible(child: legendItem('SLOWEST', slowest, right: true)),
+            ],
+          ),
+        ],
+        const SizedBox(height: 14),
+        Text('ENDURA', style: _brandMarkStyle),
+      ],
+    );
+  }
+
+  /// The Split Columns chart: bars + dashed average painted, text placed on
+  /// top at computed positions (labels may be wider than a 4px column, so
+  /// they can't live inside the columns).
+  Widget _splitChart({
+    required List<_UnitSplit> rows,
+    required Size size,
+    required int fastest,
+    required double Function(double) speed,
+    required double avgPace,
+    required Color accent,
+    required bool labelEach,
+    required TextStyle small,
+    required TextStyle cond,
+  }) {
+    const gutter = 46.0; // AVG label lives here, never over a column.
+    const tickH = 20.0;
+    const topRoom = 20.0; // per-column pace labels above the tallest bar
+    final n = rows.length;
+    final chartW = math.max(0.0, size.width - gutter);
+    final gap = n > 30
+        ? 2.0
+        : n > 12
+        ? 3.0
+        : 6.0;
+    final colW = math.max(1.5, (chartW - gap * (n - 1)) / n);
+    final plotH = math.max(20.0, size.height - tickH - topRoom);
+    final minH = plotH * 0.12;
+    double barH(double pace) => minH + (plotH - minH) * speed(pace);
+    double colX(int i) => i * (colW + gap);
+
+    final tickEvery = n > 30
+        ? 10
+        : n > 12
+        ? 5
+        : 1;
+    bool showTick(int i) =>
+        rows[i].partial ? labelEach : (i == 0 || (i + 1) % tickEvery == 0);
+
+    final avgH = barH(avgPace).clamp(0.0, plotH);
+
+    return SizedBox(
+      width: size.width,
+      height: size.height,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: 0,
+            bottom: tickH,
+            width: chartW,
+            height: plotH,
+            child: CustomPaint(
+              painter: _SplitColumnsPainter(
+                heights: [for (final r in rows) barH(r.pace)],
+                colors: [
+                  for (var i = 0; i < n; i++)
+                    i == fastest ? accent : Colors.white,
+                ],
+                colW: colW,
+                gap: gap,
+                avgHeight: avgH,
+                avgOverhang: 6,
+              ),
+            ),
+          ),
+          for (var i = 0; i < n; i++)
+            if (showTick(i))
+              Positioned(
+                left: colX(i) + colW / 2 - 22,
+                width: 44,
+                bottom: 0,
+                child: Text(
+                  rows[i].label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  style: small,
+                ),
+              ),
+          if (labelEach)
+            for (var i = 0; i < n; i++)
+              if (!rows[i].partial)
+                Positioned(
+                  left: colX(i) + colW / 2 - 24,
+                  width: 48,
+                  bottom: tickH + barH(rows[i].pace) + 4,
+                  child: Text(
+                    _mmss(rows[i].pace),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    style: cond.copyWith(
+                      fontSize: 14,
+                      color: i == fastest ? accent : Colors.white,
+                    ),
+                  ),
+                ),
+          if (avgPace > 0)
+            Positioned(
+              left: chartW + 6,
+              width: gutter - 6,
+              bottom: tickH + avgH - 30,
+              child: Column(
+                key: const Key('split-columns-avg'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('AVG', style: small.copyWith(letterSpacing: 0.5)),
+                  Text(_mmss(avgPace), style: cond.copyWith(fontSize: 15)),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -2918,8 +3424,8 @@ class RunShareCard extends StatelessWidget {
               Text(
                 'SHARED BY',
                 style: _mapMetricLabelStyle.copyWith(
-                  fontSize: 9,
-                  letterSpacing: 2,
+                  fontSize: 11,
+                  letterSpacing: 1.8,
                 ),
               ),
               const SizedBox(width: 8),
@@ -2948,6 +3454,69 @@ class _UnitSplit {
 
   /// Seconds per display unit.
   double get pace => seconds / units;
+}
+
+/// Split Columns' bars (bottom-aligned, soft shadow) and the dashed average
+/// line, which runs a few px past the last column into the AVG gutter.
+class _SplitColumnsPainter extends CustomPainter {
+  final List<double> heights;
+  final List<Color> colors;
+  final double colW;
+  final double gap;
+  final double avgHeight;
+  final double avgOverhang;
+
+  const _SplitColumnsPainter({
+    required this.heights,
+    required this.colors,
+    required this.colW,
+    required this.gap,
+    required this.avgHeight,
+    required this.avgOverhang,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shadow = Paint()
+      ..color = const Color(0x66000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
+    final radius = Radius.circular(math.min(2.0, colW / 2));
+    for (var i = 0; i < heights.length; i++) {
+      final x = i * (colW + gap);
+      final rect = RRect.fromRectAndCorners(
+        Rect.fromLTWH(x, size.height - heights[i], colW, heights[i]),
+        topLeft: radius,
+        topRight: radius,
+      );
+      canvas.drawRRect(rect.shift(const Offset(0, 1)), shadow);
+      canvas.drawRRect(rect, Paint()..color = colors[i]);
+    }
+
+    if (avgHeight > 0) {
+      final y = size.height - avgHeight;
+      final line = Paint()
+        ..color = Colors.white
+        ..strokeWidth = 1.5;
+      final lineShadow = Paint()
+        ..color = const Color(0x59000000)
+        ..strokeWidth = 2.5
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5);
+      final end = size.width + avgOverhang;
+      for (var x = 0.0; x < end; x += 7) {
+        final x2 = math.min(x + 4, end);
+        canvas.drawLine(Offset(x, y + 1), Offset(x2, y + 1), lineShadow);
+        canvas.drawLine(Offset(x, y), Offset(x2, y), line);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SplitColumnsPainter old) =>
+      old.heights != heights ||
+      old.colors != colors ||
+      old.colW != colW ||
+      old.gap != gap ||
+      old.avgHeight != avgHeight;
 }
 
 /// Small solid triangle pointing up — Blueprint's north arrow.

@@ -108,4 +108,135 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  group('Split Strips / Split Columns', () {
+    ShareRunData run(
+      List<int> secs, {
+      double partialKm = 0,
+      int partialSec = 0,
+    }) {
+      final km = secs.length + partialKm;
+      final total = secs.fold(0, (a, s) => a + s) + partialSec;
+      return ShareRunData(
+        distanceKm: km,
+        averagePace: '5:00',
+        durationSeconds: total,
+        date: DateTime(2026, 11, 2, 6, 10),
+        workoutType: 'free',
+        gpsPoints: const [],
+        useMiles: false,
+        splits: [
+          for (final s in secs) ShareSplit(distanceKm: 1, seconds: s),
+          if (partialKm > 0)
+            ShareSplit(distanceKm: partialKm, seconds: partialSec),
+        ],
+      );
+    }
+
+    Future<void> pump(
+      WidgetTester tester,
+      ShareRunData data,
+      ShareCardTemplate template,
+    ) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RunShareCard(data: data, template: template),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    }
+
+    testWidgets('strips: one row per km plus the partial, km title', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        run([305, 290, 282, 279, 318, 303], partialKm: 0.1, partialSec: 33),
+        ShareCardTemplate.splitStrips,
+      );
+      expect(find.text('KM Splits'), findsOneWidget);
+      for (final k in ['1', '2', '3', '4', '5', '6', '0.1']) {
+        expect(find.text(k), findsOneWidget);
+      }
+      expect(find.text('4:39'), findsOneWidget); // km 4, the fastest
+    });
+
+    testWidgets('strips: only the first of tied fastest kms is highlighted', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        run([300, 280, 290, 280]),
+        ShareCardTemplate.splitStrips,
+      );
+      expect(find.byKey(const Key('split-strips-fastest')), findsOneWidget);
+      final fastPace = tester
+          .widgetList<Text>(find.text('4:40'))
+          .map((t) => t.style?.color)
+          .toList();
+      // km 2 is accent, km 4 (same pace) stays white.
+      expect(fastPace.first, const Color(0xFFFFB300));
+      expect(fastPace.last, Colors.white);
+    });
+
+    testWidgets('strips: a marathon stays in one column', (tester) async {
+      await pump(
+        tester,
+        run(
+          [for (var i = 0; i < 42; i++) 300 + i % 9],
+          partialKm: 0.2,
+          partialSec: 60,
+        ),
+        ShareCardTemplate.splitStrips,
+      );
+      expect(find.text('1'), findsOneWidget);
+      expect(find.text('42'), findsOneWidget);
+      expect(find.text('0.2'), findsOneWidget);
+    });
+
+    testWidgets('strips: past 50 splits rows merge into 5 km blocks', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        run([for (var i = 0; i < 60; i++) 330 + i % 7]),
+        ShareCardTemplate.splitStrips,
+      );
+      expect(find.text('1–5'), findsOneWidget);
+      expect(find.text('56–60'), findsOneWidget);
+      expect(find.text('1'), findsNothing);
+    });
+
+    testWidgets('columns: short run labels each column, no legend', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        run([301, 298, 296, 299, 291]),
+        ShareCardTemplate.splitColumns,
+      );
+      expect(find.text('AVG PACE'), findsOneWidget);
+      expect(find.byKey(const Key('split-columns-avg')), findsOneWidget);
+      expect(find.text('4:51'), findsOneWidget);
+      expect(find.textContaining('FASTEST'), findsNothing);
+    });
+
+    testWidgets('columns: long run swaps column labels for a legend', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        run([for (var i = 0; i < 21; i++) 320 - (i == 6 ? 15 : 0) + i % 3]),
+        ShareCardTemplate.splitColumns,
+      );
+      expect(find.text('FASTEST · KM 7'), findsOneWidget);
+      expect(find.textContaining('SLOWEST · KM'), findsOneWidget);
+    });
+  });
 }

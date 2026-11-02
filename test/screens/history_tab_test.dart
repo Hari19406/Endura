@@ -6,6 +6,7 @@ import 'package:run_app/models/run_source.dart';
 import 'package:run_app/screens/history_tab.dart';
 import 'package:run_app/theme/app_theme.dart';
 import 'package:run_app/utils/database_service.dart';
+import 'package:run_app/widgets/route_map_preview.dart';
 
 RunRecord _run({
   required int id,
@@ -47,6 +48,8 @@ Future<void> _pump(
   WidgetTester tester, {
   List<RunRecord>? records,
   void Function(RunRecord)? onOpenRun,
+  String? athleteName = 'Hari Haran',
+  String? avatarUrl,
 }) async {
   // The tab is a lazy CustomScrollView: on the default 800x600 test surface
   // anything below the fold is never built, so give it a tall viewport and
@@ -63,6 +66,9 @@ Future<void> _pump(
           records: records ?? _records,
           onRefresh: () async {},
           onOpenRun: onOpenRun ?? (_) {},
+          athleteName: athleteName,
+          avatarUrl: avatarUrl,
+          placeLookup: (_, _) async => 'Adyar, Tamil Nadu',
         ),
       ),
     ),
@@ -71,52 +77,79 @@ Future<void> _pump(
 }
 
 void main() {
-  group('HistoryTab summary header', () {
-    testWidgets('shows lifetime totals across every run', (tester) async {
+  // Totals and trends belong to the Stats tab; History is just the runs.
+  group('HistoryTab has no summary card', () {
+    testWidgets('no lifetime totals or monthly chart', (tester) async {
       await _pump(tester);
 
-      expect(find.text('LIFETIME'), findsOneWidget);
-      // 10 + 8 + 20 + 6 = 44.0 km
-      expect(find.text('44.0'), findsOneWidget);
-      expect(find.textContaining('4 runs'), findsWidgets);
-    });
-
-    testWidgets('recomputes against the active filter', (tester) async {
-      await _pump(tester);
-
-      await tester.tap(find.text('Tempo'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('TEMPOS'), findsOneWidget);
       expect(find.text('LIFETIME'), findsNothing);
-      // Only the two tempo runs: 8 + 6 = 14.0 km
-      expect(find.text('14.0'), findsOneWidget);
+      expect(find.text('LAST 12 MONTHS'), findsNothing);
+      expect(find.text('44.0'), findsNothing);
+      expect(find.byKey(const Key('history-monthly-bars')), findsNothing);
     });
   });
 
-  group('HistoryTab grouping and filtering', () {
-    testWidgets('groups runs under month headers', (tester) async {
+  group('HistoryTab list and filtering', () {
+    testWidgets('one card per run, no month headers', (tester) async {
+      final semantics = tester.ensureSemantics();
       await _pump(tester);
 
-      expect(find.text('SEPTEMBER 2026'), findsOneWidget);
-      expect(find.text('AUGUST 2026'), findsOneWidget);
-      expect(find.text('JULY 2026'), findsOneWidget);
+      expect(find.text('SEPTEMBER 2026'), findsNothing);
+      expect(find.text('August 2026'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp(r' run, ')), findsNWidgets(4));
+      semantics.dispose();
     });
 
-    testWidgets('filtering drops non-matching runs and their months', (
-      tester,
-    ) async {
+    testWidgets('filtering drops non-matching runs', (tester) async {
+      final semantics = tester.ensureSemantics();
       await _pump(tester);
 
       await tester.tap(find.text('Tempo'));
       await tester.pumpAndSettle();
 
-      // September held only the easy run, so its header goes away entirely.
-      expect(find.text('SEPTEMBER 2026'), findsNothing);
-      expect(find.text('AUGUST 2026'), findsOneWidget);
-      expect(find.text('JULY 2026'), findsOneWidget);
-      expect(find.text('TEMPO'), findsNWidgets(2));
-      expect(find.text('EASY RUN'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp(r'^Tempo run')), findsNWidgets(2));
+      expect(find.bySemanticsLabel(RegExp(r'^Easy Run')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp(r'^Long Run')), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('card shows labelled stats', (tester) async {
+      await _pump(tester);
+
+      // Run 2: 8 km tempo, 2400 s, 120 m. Elevation stays off the card
+      // for now (lifetime elevation is still in the summary).
+      expect(find.text('8.00 km'), findsOneWidget);
+      expect(find.text('5:00/km'), findsWidgets);
+      expect(find.text('40:00'), findsOneWidget);
+      expect(find.text('120 m'), findsNothing);
+      expect(find.text('Elev gain'), findsNothing);
+      expect(find.text('RPE 7/10'), findsOneWidget);
+    });
+
+    testWidgets('athlete header replaces the run-type line', (tester) async {
+      await _pump(tester);
+
+      expect(find.text('Hari Haran'), findsNWidgets(4));
+      expect(find.text('HH'), findsNWidgets(4)); // no avatar → initials
+      // Run type is no longer printed on the card (chips still filter by it).
+      expect(find.text('Tempo Run'), findsNWidgets(2)); // default titles
+      expect(find.text('Tempo'), findsOneWidget); // the filter chip only
+    });
+
+    testWidgets('place line shows only for runs with a route', (tester) async {
+      await _pump(tester);
+
+      // Only run 2 has a polyline.
+      expect(find.byKey(const Key('history-run-place')), findsOneWidget);
+      expect(find.text('Adyar, Tamil Nadu'), findsOneWidget);
+    });
+
+    testWidgets('only runs with a route get the map', (tester) async {
+      await _pump(tester);
+
+      // Only run 2 has a polyline; no MapTiler key in tests, so the map
+      // shows its trace fallback rather than requesting tiles.
+      expect(find.byType(RouteMapPreview), findsOneWidget);
     });
 
     testWidgets('offers a way out of an empty filtered state', (tester) async {
@@ -136,8 +169,8 @@ void main() {
       await tester.tap(find.text('Clear filter'));
       await tester.pumpAndSettle();
 
-      expect(find.text('LIFETIME'), findsOneWidget);
-      expect(find.text('EASY RUN'), findsOneWidget);
+      expect(find.text('No intervals yet'), findsNothing);
+      expect(find.text('Easy Run'), findsOneWidget);
     });
   });
 
@@ -155,7 +188,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Second tempo card in the filtered list — id 4, not id 2.
-      await tester.tap(find.text('6.0 km'));
+      await tester.tap(find.text('6.00 km'));
       await tester.pumpAndSettle();
 
       expect(opened, isNotNull);
@@ -170,7 +203,7 @@ void main() {
       RunRecord? opened;
       await _pump(tester, onOpenRun: (r) => opened = r);
 
-      await tester.tap(find.text('20.0 km'));
+      await tester.tap(find.text('20.00 km'));
       await tester.pumpAndSettle();
 
       expect(opened?.id, 3);
@@ -216,25 +249,14 @@ void main() {
 
       expect(find.text('No runs yet'), findsOneWidget);
       expect(find.text('Your first run will show here'), findsOneWidget);
-      expect(find.text('LIFETIME'), findsNothing);
       expect(find.text('Tempo'), findsNothing);
     });
   });
 
-  // The pinned filter row used to paint an opaque c.background strip across
-  // the ambient glow. It is now transparent at rest and only turns solid
-  // once runs scroll underneath it (so they never show through the chips).
-  group('filter row background', () {
-    Color headerColor(WidgetTester tester) =>
-        ((tester
-                    .widget<AnimatedContainer>(
-                      find.byKey(const Key('history-filter-header')),
-                    )
-                    .decoration
-                as BoxDecoration?)
-            ?.color) ??
-        Colors.transparent;
-
+  // The chip row used to be pinned, and slid under the You header's
+  // translucent segmented tabs where it showed through. It now scrolls away
+  // with the summary card.
+  group('filter row', () {
     Future<void> pumpPhone(WidgetTester tester) async {
       tester.view.physicalSize = const Size(375, 812);
       tester.view.devicePixelRatio = 1.0;
@@ -263,46 +285,27 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('transparent at rest, so the glow shows behind the chips', (
+    testWidgets('scrolls away with the list instead of pinning', (
       tester,
     ) async {
       await pumpPhone(tester);
-      expect(headerColor(tester).a, 0);
-      // Height and chips unchanged.
-      expect(
-        tester.getSize(find.byKey(const Key('history-filter-header'))).height,
-        60,
-      );
-      expect(find.text('All'), findsOneWidget);
-      expect(find.text('Tempo'), findsOneWidget);
-    });
-
-    testWidgets('solid once runs scroll underneath, transparent again at '
-        'rest', (tester) async {
-      await pumpPhone(tester);
-      final background = AppTheme.dark.scaffoldBackgroundColor;
+      final row = find.byKey(const Key('history-filter-row'));
+      expect(row, findsOneWidget);
+      final restingTop = tester.getTopLeft(row).dy;
+      expect(restingTop, greaterThan(0));
 
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
       await tester.pumpAndSettle();
-      // Still pinned at the top of the list, now opaque.
-      expect(
-        tester.getTopLeft(find.byKey(const Key('history-filter-header'))).dy,
-        0,
-      );
-      expect(headerColor(tester).a, 1);
-      expect(headerColor(tester).toARGB32(), background.toARGB32());
-
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, 2000));
-      await tester.pumpAndSettle();
-      expect(headerColor(tester).a, 0);
+      // Gone (scrolled off and recycled) or above the viewport — never
+      // stuck at the top.
+      if (row.evaluate().isNotEmpty) {
+        expect(tester.getBottomLeft(row).dy, lessThanOrEqualTo(0));
+      }
     });
 
-    testWidgets('chips still filter while pinned and solid', (tester) async {
+    testWidgets('chips filter the list', (tester) async {
       final semantics = tester.ensureSemantics();
       await pumpPhone(tester);
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
-      await tester.pumpAndSettle();
-      expect(headerColor(tester).a, 1);
       expect(find.bySemanticsLabel(RegExp(r'^Easy Run')), findsWidgets);
 
       await tester.tap(find.text('Tempo'));
@@ -310,6 +313,36 @@ void main() {
       expect(find.bySemanticsLabel(RegExp(r'^Easy Run')), findsNothing);
       expect(find.bySemanticsLabel(RegExp(r'^Tempo run')), findsWidgets);
       semantics.dispose();
+    });
+  });
+
+  group('formatHistoryWhen', () {
+    final now = DateTime(2026, 11, 2, 9, 0);
+
+    test('uses calendar days, not 24-hour spans', () {
+      // 10 hours ago, but on the previous calendar day.
+      expect(
+        formatHistoryWhen(DateTime(2026, 11, 1, 23, 0), now),
+        'Yesterday at 11:00 PM',
+      );
+      expect(
+        formatHistoryWhen(DateTime(2026, 11, 2, 6, 12), now),
+        'Today at 6:12 AM',
+      );
+    });
+
+    test('older runs this year show weekday and date', () {
+      expect(
+        formatHistoryWhen(DateTime(2026, 10, 27, 6, 20), now),
+        'Tue 27 Oct at 6:20 AM',
+      );
+    });
+
+    test('runs from an earlier year show the year', () {
+      expect(
+        formatHistoryWhen(DateTime(2025, 12, 30, 7, 0), now),
+        '30 Dec 2025 at 7:00 AM',
+      );
     });
   });
 

@@ -213,7 +213,11 @@ class StatsChip extends StatelessWidget {
   }
 }
 
-/// Horizontally scrolling chip row that bleeds to the card edges.
+/// Horizontally scrolling chip row, clipped to the card's content area.
+///
+/// Clipped, not [Clip.none]: [StatsCard] doesn't clip its children, so
+/// unclipped chips scrolled out of view painted past the card and across the
+/// screen (Best Effort's 400m … Half Marathon row).
 class StatsChipRow extends StatelessWidget {
   final List<Widget> chips;
   const StatsChipRow({super.key, required this.chips});
@@ -221,7 +225,7 @@ class StatsChipRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     scrollDirection: Axis.horizontal,
-    clipBehavior: Clip.none,
+    clipBehavior: Clip.hardEdge,
     child: Row(
       children: [
         for (var i = 0; i < chips.length; i++) ...[

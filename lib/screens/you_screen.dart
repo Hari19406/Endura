@@ -527,6 +527,8 @@ class _YouScreenState extends State<YouScreen>
                       onRefresh: loadData,
                       onOpenRun: _openRunDetail,
                       onRunRenamed: _reloadRunRecords,
+                      athleteName: _profile?.displayName,
+                      avatarUrl: _profile?.avatarUrl,
                     ),
                     ShoeLockerView(
                       shoes: _shoes,

@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Endura History Redesign</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ─────────────────────────────────────────────────────────────────────────
+   Night Ultra tokens — copied from lib/theme/app_colors.dart.
+   Workout colours via WorkoutTypeStyle.color (free/race = chartAccent).
+   ───────────────────────────────────────────────────────────────────────── */
+:root, [data-theme="dark"] {
+  --page: #050608;
+  --background: #0A0B0F; --surface: #12131A; --surface-alt: #181A24;
+  --text-primary: #F4F4F5; --text-secondary: #B4B4B8; --text-tertiary: #8A8A8F; --text-faint: #5A5A5F;
+  --border: #202230; --divider: #2C2C2E;
+  --chart: #00E5CC; --chart-rgb: 0 229 204;
+  --easy: #00E676; --tempo: #FFB300; --interval: #FF007F; --long: #00B0FF;
+  --glass: rgba(255,255,255,0.045); --glass-border: rgba(255,255,255,0.08);
+  --hero-a: 224 36 124; --hero-b: 123 44 191;
+  --map-bg: #161922; --map-road: #262B38; --map-road-major: #323848; --map-water: #10233A; --map-park: #13261E;
+  --pin-bg: rgba(10,11,15,0.94);
+}
+[data-theme="light"] {
+  --page: #E9EAEE;
+  --background: #FAFAFA; --surface: #FFFFFF; --surface-alt: #FFFFFF;
+  --text-primary: #0A0A0A; --text-secondary: #666666; --text-tertiary: #767676; --text-faint: #BDBDBD;
+  --border: #E8E8E8; --divider: #EEEEEE;
+  --chart: #007F73; --chart-rgb: 0 127 115;
+  --easy: #00873E; --tempo: #A86400; --interval: #D6006A; --long: #0072C6;
+  --glass: #FFFFFF; --glass-border: #E8E8E8;
+  --hero-a: 224 36 124; --hero-b: 123 44 191;
+  --map-bg: #ECEEF2; --map-road: #FFFFFF; --map-road-major: #FFFFFF; --map-water: #CFE3F5; --map-park: #DCEEDD;
+  --pin-bg: rgba(250,250,250,0.95);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--page); color: var(--text-primary);
+  font-family: Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+}
+.num { font-variant-numeric: tabular-nums; }
+
+/* ── Page chrome (outside the phones) ─────────────────────────────────── */
+.page { max-width: 1320px; margin: 0 auto; padding: 32px 24px 64px; }
+.page h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
+.page .sub { color: var(--text-secondary); font-size: 14px; margin-top: 6px; max-width: 760px; line-height: 1.5; }
+.controls { display: flex; flex-wrap: wrap; gap: 20px; margin: 22px 0 28px; }
+.seg { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 3px; }
+.seg button {
+  font: 500 13px Roboto, sans-serif; color: var(--text-secondary); background: none; border: 0;
+  padding: 8px 14px; border-radius: 18px; cursor: pointer; min-height: 36px;
+}
+.seg button.on { background: var(--surface-alt); color: var(--text-primary); font-weight: 700; box-shadow: inset 0 0 0 1px var(--border); }
+.ctl-label { font-size: 11px; font-weight: 700; letter-spacing: .8px; color: var(--text-tertiary); text-transform: uppercase; margin-bottom: 6px; }
+
+.stage { display: flex; gap: 40px; align-items: flex-start; flex-wrap: wrap; }
+.notes { flex: 1 1 340px; max-width: 460px; }
+.notes h2 { font-size: 13px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: var(--text-tertiary); margin: 0 0 10px; }
+.notes section + section { margin-top: 26px; }
+.notes ol, .notes ul { padding-left: 18px; color: var(--text-secondary); font-size: 14px; line-height: 1.55; }
+.notes li + li { margin-top: 6px; }
+.notes b { color: var(--text-primary); font-weight: 600; }
+.notes .q { border-left: 2px solid var(--chart); padding: 2px 0 2px 12px; }
+
+/* ── Phone ────────────────────────────────────────────────────────────── */
+.phone-wrap { flex: 0 0 auto; }
+.phone-cap { font-size: 12px; color: var(--text-tertiary); text-align: center; margin-bottom: 10px; font-weight: 500; }
+.phone {
+  width: 390px; height: 844px; border-radius: 44px; overflow: hidden; position: relative;
+  background: var(--background); border: 8px solid #000; box-shadow: 0 0 0 1px #2a2a2a;
+}
+[data-theme="light"] .phone { box-shadow: 0 0 0 1px #c9c9c9; }
+.glow {
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(420px 280px at -10% -4%, rgb(var(--hero-b) / .38), transparent 70%),
+    radial-gradient(360px 260px at 110% 30%, rgb(var(--hero-a) / .14), transparent 70%),
+    radial-gradient(380px 280px at -10% 70%, rgb(var(--hero-b) / .14), transparent 70%);
+}
+[data-theme="light"] .glow { opacity: .35; }
+.screen { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+.screen::-webkit-scrollbar { display: none; }
+
+.status { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; font-size: 14px; font-weight: 600; }
+.yhead { display: flex; align-items: center; justify-content: space-between; padding: 6px 20px 14px; }
+.yhead h3 { font-size: 30px; font-weight: 700; letter-spacing: -0.5px; }
+.yhead .pill { display: flex; gap: 2px; padding: 4px; border-radius: 26px; background: var(--glass); border: 1px solid var(--glass-border); }
+.yhead .pill span { width: 40px; height: 40px; display: grid; place-items: center; }
+.tabs {
+  margin: 0 16px; display: grid; grid-template-columns: repeat(4, 1fr); padding: 4px; border-radius: 26px;
+  background: var(--glass); border: 1px solid var(--glass-border);
+}
+.tabs span { text-align: center; font-size: 14px; color: var(--text-tertiary); padding: 10px 0; border-radius: 22px; font-weight: 500; }
+.tabs span.on { color: var(--text-primary); font-weight: 700; background: var(--surface-alt); box-shadow: inset 0 0 0 1px var(--border); }
+
+/* ── Year summary ─────────────────────────────────────────────────────── */
+.year { padding: 22px 20px 6px; }
+.year-top { display: flex; align-items: baseline; justify-content: space-between; }
+.eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .8px; color: var(--text-tertiary); text-transform: uppercase; }
+.year-big { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; }
+.year-big b { font-size: 34px; font-weight: 700; letter-spacing: -1px; }
+.year-big i { font-style: normal; font-size: 15px; color: var(--text-tertiary); font-weight: 600; }
+.year-meta { font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
+.bars { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; align-items: end; height: 92px; margin-top: 18px; }
+.bar { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; cursor: default; background: none; border: 0; color: inherit; font: inherit; }
+.bar .fill { width: 100%; border-radius: 3px 3px 1px 1px; background: rgb(var(--chart-rgb) / .28); min-height: 2px; transition: background .15s; }
+.bar.cur .fill { background: var(--chart); }
+.bar.empty .fill { background: var(--divider); }
+.bar small { font-size: 10px; color: var(--text-tertiary); }
+.bar.cur small { color: var(--text-primary); font-weight: 700; }
+.hint { font-size: 11px; color: var(--text-faint); margin-top: 10px; }
+
+.chips { display: flex; gap: 8px; padding: 16px 20px 8px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip {
+  flex: 0 0 auto; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--border);
+  background: var(--surface-alt); color: var(--text-secondary); font: 500 13px Roboto, sans-serif; cursor: pointer;
+}
+.chip.on { color: var(--c); border-color: color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 16%, transparent); font-weight: 700; }
+
+/* ── Sticky month header ──────────────────────────────────────────────── */
+.month {
+  position: sticky; top: 0; z-index: 3; padding: 14px 20px 12px;
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+  background: var(--pin-bg); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--divider);
+}
+.month h4 { font-size: 17px; font-weight: 700; letter-spacing: -0.2px; }
+.month .mm { font-size: 12px; color: var(--text-tertiary); margin-top: 3px; }
+.month .mk { text-align: right; }
+.month .mk b { font-size: 20px; font-weight: 700; letter-spacing: -0.4px; }
+.month .mk i { font-style: normal; font-size: 12px; color: var(--text-tertiary); margin-left: 3px; font-weight: 600; }
+
+/* ── Activity: full card (Strava / Endorphins shape) ──────────────────── */
+.feed { padding: 0 0 4px; }
+.act { padding: 18px 20px 20px; cursor: pointer; }
+.act + .act { border-top: 1px solid var(--divider); }
+.style-glass .act { margin: 12px 16px 0; padding: 16px; border-radius: 10px; background: var(--glass); border: 1px solid var(--glass-border); }
+.style-glass .act + .act { border-top: 1px solid var(--glass-border); }
+.style-glass .feed { padding-bottom: 16px; }
+
+.a-meta { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: 0 0 auto; }
+.a-type { color: var(--c); font-weight: 700; }
+.sep { color: var(--text-faint); }
+.a-src { display: inline-flex; align-items: center; gap: 4px; }
+.a-more { margin-left: auto; color: var(--text-tertiary); font-size: 18px; line-height: 1; padding-left: 8px; }
+.a-title { font-size: 21px; font-weight: 700; letter-spacing: -0.3px; margin-top: 8px; line-height: 1.2; }
+.stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; margin-top: 14px; }
+.stats.s3 { grid-template-columns: repeat(3, auto); justify-content: start; column-gap: 34px; }
+.stats dt { font-size: 12px; color: var(--text-tertiary); }
+.stats dd { font-size: 19px; font-weight: 600; letter-spacing: -0.3px; margin-top: 3px; }
+.stats dd i { font-style: normal; font-size: 13px; color: var(--text-secondary); font-weight: 500; margin-left: 1px; }
+
+.plan {
+  display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--surface-alt);
+}
+.plan .ico { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
+.plan .pt { flex: 1; min-width: 0; }
+.plan .pt b { display: block; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan .pt span { font-size: 12px; color: var(--text-tertiary); }
+.plan .ok { font-size: 11px; font-weight: 700; letter-spacing: .5px; color: var(--easy); }
+
+.map { margin-top: 14px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); position: relative; aspect-ratio: 16 / 9; background: var(--map-bg); }
+.map svg { display: block; width: 100%; height: 100%; }
+.map .attr { position: absolute; left: 8px; bottom: 6px; font-size: 9px; color: var(--text-tertiary); opacity: .8; }
+.notrace { aspect-ratio: auto; height: 76px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-tertiary); font-size: 13px; }
+
+.foot { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: 12.5px; color: var(--text-secondary); }
+.foot span { display: inline-flex; align-items: center; gap: 5px; }
+.foot svg { color: var(--text-tertiary); }
+
+/* ── Activity: compact row ────────────────────────────────────────────── */
+.row { display: flex; align-items: center; gap: 14px; padding: 12px 20px; cursor: pointer; }
+.row + .row { border-top: 1px solid var(--divider); }
+.style-glass .row { margin: 8px 16px 0; padding: 12px; border-radius: 10px; background: var(--glass); border: 1px solid var(--glass-border); }
+.style-glass .row + .row { border-top: 1px solid var(--glass-border); }
+.thumb { width: 56px; height: 56px; border-radius: 8px; overflow: hidden; flex: 0 0 auto; border: 1px solid var(--border); background: var(--map-bg); display: grid; place-items: center; }
+.thumb svg { width: 100%; height: 100%; display: block; }
+.r-mid { flex: 1; min-width: 0; }
+.r-mid b { display: block; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-mid span { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
+.r-end { text-align: right; flex: 0 0 auto; }
+.r-end b { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
+.r-end b i { font-style: normal; font-size: 12px; color: var(--text-tertiary); font-weight: 600; margin-left: 2px; }
+.r-end span { display: block; font-size: 12px; color: var(--text-secondary); margin-top: 3px; }
+
+.nav {
+  position: absolute; left: 16px; right: 16px; bottom: 18px; height: 70px; border-radius: 36px; z-index: 5;
+  display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
+  background: color-mix(in srgb, var(--surface) 82%, transparent); border: 1px solid var(--glass-border);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+}
+.nav span { text-align: center; font-size: 12px; color: var(--text-tertiary); }
+.nav span.on { color: var(--text-primary); font-weight: 700; }
+.spacer { height: 110px; }
+.empty-f { padding: 40px 20px; text-align: center; color: var(--text-tertiary); font-size: 14px; }
+.empty-f button { margin-top: 10px; background: none; border: 0; color: var(--chart); font: 500 13px Roboto, sans-serif; cursor: pointer; min-height: 40px; }
+
+.toast {
+  position: absolute; left: 50%; bottom: 104px; transform: translateX(-50%) translateY(10px); z-index: 6;
+  background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-primary); font-size: 13px;
+  padding: 10px 14px; border-radius: 10px; opacity: 0; transition: .2s; pointer-events: none; white-space: nowrap;
+}
+.toast.show { opacity: 1; transform: translateX(-50%); }
+
+@media (max-width: 480px) {
+  .page { padding: 20px 0 40px; }
+  .page > header, .controls, .notes { padding: 0 16px; }
+  .phone { width: 100vw; height: 100svh; border: 0; border-radius: 0; box-shadow: none; }
+  .phone-cap { display: none; }
+  .stage { gap: 28px; }
+}
+</style>
+</head>
+<body class="style-glass">
+<div class="page">
+  <header>
+    <h1>History tab — redesign mockup</h1>
+    <p class="sub">Revision 2 (approved direction): glass cards, full card only, no month headers. The map in each card is the same real-tile RouteMapPreview the Activity screen uses. The lifetime card becomes a 12-month bar chart. Fake data, modelled on your real runs.</p>
+  </header>
+
+  <div class="controls">
+    <div><div class="ctl-label">Theme</div>
+      <div class="seg" data-ctl="theme"><button class="on" data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
+  </div>
+
+  <div class="stage">
+    <div class="phone-wrap">
+      <div class="phone-cap">Glass cards · no month headers</div>
+      <div class="phone" id="p-full"></div>
+    </div>
+
+    <aside class="notes">
+      <section>
+        <h2>What's messy today</h2>
+        <ol>
+          <li><b>Every card shouts.</b> Badge, date, title, distance (20px) and pace (17px) all compete. "FREE RUN" is on nearly every run, so it tells you nothing.</li>
+          <li><b>Month headers are weak.</b> 11px grey caps, and the divider runs under the full screen width while cards sit 24px in. They don't stick, so you lose track of the month while scrolling.</li>
+          <li><b>Boxes inside boxes.</b> Glass card → bordered thumbnail → divider → meta row. Strava and Endorphins don't box each activity at all.</li>
+          <li><b>Bug: filter chips show through the tab bar.</b> The chip row is pinned, so it slides under the glass Stats/History/Gear control (the "ong" peeking out on the right of your screenshot).</li>
+          <li><b>Bug: "Today/Yesterday" use 24-hour windows</b> (<code>difference.inDays</code>), not calendar days. A run at 11pm shows "Today" at 9am the next day.</li>
+          <li>The lifetime card's 12-month line chart can't be tapped and only labels every third month.</li>
+        </ol>
+      </section>
+      <section>
+        <h2>What the mockup changes</h2>
+        <ul>
+          <li><b>Activity card</b> (glass): type dot + label · date + time · watch source on one quiet line. Then the title, a labelled stat row (Distance / Pace / Time / Elev), then the map.</li>
+          <li><b>Map</b>: the Activity screen's <code>RouteMapPreview</code> (real MapTiler tiles, start/finish dots, trace fallback while loading). Treadmill runs get a short "No GPS route" strip.</li>
+          <li><b>No month headers.</b> One continuous list of cards.</li>
+          <li><b>Year bars</b> replace the lifetime card: one bar per month, every month labelled.</li>
+          <li><b>Filter chips scroll away</b> with the year card (no longer pinned), which fixes bug 4.</li>
+          <li>Footer line only shows data we already store: weather, avg HR, RPE. Hidden when empty.</li>
+        </ul>
+      </section>
+      <section>
+        <h2>Decided (2026-11-02)</h2>
+        <ul class="q">
+          <li>Glass cards · no month headers · full card only (compact view dropped) · real map tiles like the Activity screen.</li>
+          <li>Plan chip ("Week 4 of 16") left for later: runs only store <code>scheduled_day_id</code>, so it needs a plan lookup.</li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script>
+/* ── Mock data (modelled on the user's real history) ─────────────────── */
+const TYPES = {
+  free: { label: 'Free run', c: 'var(--chart)' }, easy: { label: 'Easy', c: 'var(--easy)' },
+  tempo: { label: 'Tempo', c: 'var(--tempo)' }, interval: { label: 'Intervals', c: 'var(--interval)' },
+  long: { label: 'Long run', c: 'var(--long)' }, race: { label: 'Race', c: 'var(--chart)' },
+};
+// Routes as normalised points (0..1). Shapes echo the thumbnails in the screenshot.
+const R = {
+  loopHook: [[.12,.55],[.3,.5],[.5,.52],[.62,.6],[.7,.68],[.78,.58],[.8,.3],[.86,.25],[.84,.62],[.7,.7],[.5,.66],[.3,.7],[.13,.68],[.12,.55]],
+  tShape:   [[.1,.72],[.1,.58],[.4,.56],[.42,.18],[.38,.15],[.44,.12],[.45,.56],[.6,.55],[.62,.78],[.75,.76],[.76,.6],[.88,.58],[.9,.3],[.8,.28],[.82,.5],[.9,.72],[.76,.74]],
+  line:     [[.06,.62],[.25,.42],[.32,.45],[.62,.44],[.66,.4],[.68,.55],[.78,.56],[.82,.62],[.94,.63]],
+  oval:     [[.3,.3],[.7,.3],[.8,.5],[.7,.7],[.3,.7],[.2,.5],[.3,.3]],
+  outBack:  [[.1,.8],[.3,.6],[.45,.55],[.6,.35],[.78,.25],[.88,.2],[.78,.27],[.6,.38],[.45,.58],[.3,.63],[.12,.82]],
+  zig:      [[.08,.5],[.2,.3],[.32,.55],[.46,.32],[.58,.6],[.7,.35],[.82,.55],[.92,.4]],
+};
+const RUNS = [
+  { id: 1, m: '2026-11', type: 'long', title: 'Sasha birthday run', when: 'Today, 6:12 AM', km: 15.1, pace: '5:00', time: '1:15:32', elev: 122,
+    src: 'Endura', route: 'loopHook', plan: { name: 'Chennai Marathon plan', sub: 'Week 4 of 16 · Long run 15 km' }, foot: { w: '27° · humid', hr: 152, rpe: 6 } },
+  { id: 2, m: '2026-10', type: 'free', title: 'Evening Run', when: 'Yesterday, 7:03 PM', km: 3.0, pace: '6:00', time: '18:02', elev: 42,
+    src: 'Endura', route: 'tShape', foot: { w: '29° · clear' } },
+  { id: 3, m: '2026-10', type: 'tempo', title: 'Tempo Tuesday', when: 'Tue 27 Oct, 6:20 AM', km: 6.0, pace: '4:42', time: '28:12', elev: 18,
+    src: 'Garmin', watch: true, route: 'oval', plan: { name: 'Chennai Marathon plan', sub: 'Week 3 of 16 · Tempo 3 × 1.5 km' }, foot: { hr: 168, rpe: 8 } },
+  { id: 4, m: '2026-10', type: 'easy', title: 'Treadmill easy', when: 'Thu 22 Oct, 9:40 PM', km: 5.2, pace: '6:10', time: '32:04', elev: 0,
+    src: 'Endura', route: null, foot: { rpe: 3 } },
+  { id: 5, m: '2026-10', type: 'free', title: 'Beach to home', when: 'Sun 18 Oct, 6:33 PM', km: 6.2, pace: '4:56', time: '30:28', elev: 14,
+    src: 'Endura', route: 'line', foot: { w: '30° · humid', hr: 158 } },
+  { id: 6, m: '2026-09', type: 'interval', title: '6 × 800 m', when: 'Wed 23 Sep, 6:05 AM', km: 7.4, pace: '5:08', time: '38:02', elev: 9,
+    src: 'Garmin', watch: true, route: 'zig', plan: { name: 'Chennai Marathon plan', sub: 'Week 1 of 16 · Intervals' }, foot: { hr: 171, rpe: 9 } },
+  { id: 7, m: '2026-09', type: 'easy', title: 'Morning Run', when: 'Sun 13 Sep, 6:48 AM', km: 8.1, pace: '5:52', time: '47:30', elev: 31,
+    src: 'Endura', route: 'outBack', foot: { w: '26° · cloudy', hr: 141 } },
+];
+// Monthly km for the year bars (Dec '25 → Nov '26); Sep–Nov match RUNS.
+const YEAR = [
+  ['D', 12], ['J', 18], ['F', 22], ['M', 30], ['A', 9], ['M', 0], ['J', 14], ['J', 28], ['A', 41], ['S', 15.5], ['O', 20.4], ['N', 15.1],
+];
+const YEAR_KEYS = ['2025-12','2026-01','2026-02','2026-03','2026-04','2026-05','2026-06','2026-07','2026-08','2026-09','2026-10','2026-11'];
+const MONTH_NAME = { '2026-11': 'November 2026', '2026-10': 'October 2026', '2026-09': 'September 2026' };
+const FILTERS = [[null, 'All'], ['easy', 'Easy'], ['tempo', 'Tempo'], ['interval', 'Intervals'], ['long', 'Long'], ['free', 'Free run'], ['race', 'Race']];
+
+/* ── Icons (Phosphor-ish, inline) ────────────────────────────────────── */
+const I = {
+  search: '<svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66 218.34l-50.07-50.06a88.11 88.11 0 1 0-11.31 11.31l50.06 50.07a8 8 0 0 0 11.32-11.32ZM40 112a72 72 0 1 1 72 72 72.08 72.08 0 0 1-72-72Z"/></svg>',
+  gear: '<svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor"><path d="M128 80a48 48 0 1 0 48 48 48.05 48.05 0 0 0-48-48Zm0 80a32 32 0 1 1 32-32 32 32 0 0 1-32 32Zm88-29.84q.06-2.16 0-4.32l14.92-18.64a8 8 0 0 0 1.48-7.06 107.6 107.6 0 0 0-10.88-26.25 8 8 0 0 0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186 40.54a8 8 0 0 0-3.94-6 107.29 107.29 0 0 0-26.25-10.86 8 8 0 0 0-7.06 1.48L130.16 40h-4.32L107.2 25.11a8 8 0 0 0-7.06-1.48 107.6 107.6 0 0 0-26.25 10.88 8 8 0 0 0-3.93 6l-2.64 23.76q-1.56 1.49-3 3L40.54 70a8 8 0 0 0-6 3.94 107.71 107.71 0 0 0-10.87 26.25 8 8 0 0 0 1.49 7.06L40 125.84v4.32L25.11 148.8a8 8 0 0 0-1.48 7.06 107.6 107.6 0 0 0 10.88 26.25 8 8 0 0 0 6 3.93l23.72 2.64q1.49 1.56 3 3L70 215.46a8 8 0 0 0 3.94 6 107.71 107.71 0 0 0 26.25 10.87 8 8 0 0 0 7.06-1.49L125.84 216q2.16.06 4.32 0l18.64 14.92a8 8 0 0 0 7.06 1.48 107.21 107.21 0 0 0 26.25-10.88 8 8 0 0 0 3.93-6l2.64-23.72q1.56-1.48 3-3l23.78-2.8a8 8 0 0 0 6-3.94 107.71 107.71 0 0 0 10.87-26.25 8 8 0 0 0-1.49-7.06Z"/></svg>',
+  list: '<svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M224 128a8 8 0 0 1-8 8H40a8 8 0 0 1 0-16h176a8 8 0 0 1 8 8ZM40 72h176a8 8 0 0 0 0-16H40a8 8 0 0 0 0 16Zm176 112H40a8 8 0 0 0 0 16h176a8 8 0 0 0 0-16Z"/></svg>',
+  cards: '<svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M208 32H48a16 16 0 0 0-16 16v64a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16Zm0 80H48V48h160Zm0 32H48a16 16 0 0 0-16 16v48a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16v-48a16 16 0 0 0-16-16Zm0 64H48v-48h160Z"/></svg>',
+  watch: '<svg width="13" height="13" viewBox="0 0 256 256" fill="currentColor"><path d="M208 128a79.94 79.94 0 0 0-32.7-64.47l-6.24-34.38A16 16 0 0 0 153.32 16h-50.64a16 16 0 0 0-15.74 13.15L80.7 63.53a79.9 79.9 0 0 0 0 128.94l6.24 34.38A16 16 0 0 0 102.68 240h50.64a16 16 0 0 0 15.74-13.15l6.24-34.38A79.94 79.94 0 0 0 208 128ZM102.68 32h50.64l3.91 21.55a79.75 79.75 0 0 0-58.46 0ZM64 128a64 64 0 1 1 64 64 64.07 64.07 0 0 1-64-64Zm89.32 96h-50.64l-3.91-21.55a79.75 79.75 0 0 0 58.46 0Z"/></svg>',
+  flag: '<svg width="18" height="18" viewBox="0 0 256 256" fill="currentColor"><path d="M42.76 50A8 8 0 0 0 40 56v168a8 8 0 0 0 16 0v-44.23c26.79-21.16 49.87-9.75 76.45 3.41 16.4 8.11 34.06 16.85 53 16.85 13.93 0 28.54-4.75 43.82-18a8 8 0 0 0 2.76-6V56a8 8 0 0 0-13.27-6c-28 24.23-51.72 12.49-79.21-1.12C111.07 34.76 78.78 18.79 42.76 50Z"/></svg>',
+  sun: '<svg width="14" height="14" viewBox="0 0 256 256" fill="currentColor"><path d="M120 40V16a8 8 0 0 1 16 0v24a8 8 0 0 1-16 0Zm72 88a64 64 0 1 1-64-64 64.07 64.07 0 0 1 64 64Zm-16 0a48 48 0 1 0-48 48 48.05 48.05 0 0 0 48-48ZM58.34 69.66a8 8 0 0 0 11.32-11.32l-16-16a8 8 0 0 0-11.32 11.32Zm0 116.68-16 16a8 8 0 0 0 11.32 11.32l16-16a8 8 0 0 0-11.32-11.32ZM192 72a8 8 0 0 0 5.66-2.34l16-16a8 8 0 0 0-11.32-11.32l-16 16A8 8 0 0 0 192 72Zm5.66 114.34a8 8 0 0 0-11.32 11.32l16 16a8 8 0 0 0 11.32-11.32ZM48 128a8 8 0 0 0-8-8H16a8 8 0 0 0 0 16h24a8 8 0 0 0 8-8Zm80 80a8 8 0 0 0-8 8v24a8 8 0 0 0 16 0v-24a8 8 0 0 0-8-8Zm112-88h-24a8 8 0 0 0 0 16h24a8 8 0 0 0 0-16Z"/></svg>',
+  heart: '<svg width="14" height="14" viewBox="0 0 256 256" fill="currentColor"><path d="M178 32c-20.65 0-38.73 8.88-50 23.89C116.73 40.88 98.65 32 78 32a62.07 62.07 0 0 0-62 62c0 70 103.79 126.66 108.21 129a8 8 0 0 0 7.58 0C136.21 220.66 240 164 240 94a62.07 62.07 0 0 0-62-62Zm-50 174.8C109.74 196.16 32 147.69 32 94a46.06 46.06 0 0 1 46-46c19.45 0 35.78 10.36 42.6 27a8 8 0 0 0 14.8 0c6.82-16.67 23.15-27 42.6-27a46.06 46.06 0 0 1 46 46c0 53.61-77.76 102.15-96 112.8Z"/></svg>',
+  gauge: '<svg width="14" height="14" viewBox="0 0 256 256" fill="currentColor"><path d="M207.06 72.67A111.24 111.24 0 0 0 128 40h-.4C66.07 40.21 16 91 16 153.13V176a16 16 0 0 0 16 16h192a16 16 0 0 0 16-16v-24a111.25 111.25 0 0 0-32.94-79.33ZM224 176H119.71l54.76-75.3a8 8 0 0 0-12.94-9.42L99.92 176H32v-22.87c0-3.08.15-6.12.43-9.13H56a8 8 0 0 0 0-16H35.27c10.32-38.86 44-68.24 84.73-71.66V80a8 8 0 0 0 16 0V56.33A96.14 96.14 0 0 1 221 128h-21a8 8 0 0 0 0 16h23.67c.21 2.65.33 5.31.33 8Z"/></svg>',
+  run: '<svg width="18" height="18" viewBox="0 0 256 256" fill="currentColor"><path d="M152 88a32 32 0 1 0-32-32 32 32 0 0 0 32 32Zm0-48a16 16 0 1 1-16 16 16 16 0 0 1 16-16Zm67.31 100.68c-.61.28-7.49 3.28-19.67 3.28-13.85 0-34.55-3.88-60.69-20a169.31 169.31 0 0 1-15.41 32.34 104.29 104.29 0 0 1 31.31 15.81C173.92 186.65 184 207.35 184 232a8 8 0 0 1-16 0c0-41.7-34.69-56.71-54.14-61.85-.55.7-1.12 1.41-1.69 2.1-19.64 23.8-44.25 36.18-71.63 36.18a92.29 92.29 0 0 1-9.73-.51 8 8 0 0 1 1.66-15.92c24.43 2.54 45.66-6.62 63.1-27.27 21.34-25.25 30.69-64.48 30.76-64.83a8 8 0 0 1 12.25-4.83c45.23 30.27 70.37 22.11 74.86 20.18a8 8 0 0 1 5.85 14.89Z"/></svg>',
+};
+
+/* ── Faux map (stands in for real tiles / painted trace) ─────────────── */
+function rng(seed) { let s = seed * 9301 + 49297; return () => ((s = (s * 9301 + 49297) % 233280) / 233280); }
+function mapSvg(run, w, h, opts = {}) {
+  const r = rng(run.id + 3), c = opts.mini ? TYPES[run.type].c : 'var(--chart)', pts = R[run.route];
+  let s = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">`;
+  s += `<rect width="${w}" height="${h}" fill="var(--map-bg)"/>`;
+  if (!opts.mini) {
+    if (r() > .4) s += `<path d="M${w*.75} 0 C ${w*.7} ${h*.4}, ${w*.95} ${h*.6}, ${w*.88} ${h} L ${w} ${h} L ${w} 0Z" fill="var(--map-water)"/>`;
+    s += `<rect x="${w*(.1+r()*.3)}" y="${h*(.05+r()*.2)}" width="${w*.18}" height="${h*.22}" rx="4" fill="var(--map-park)"/>`;
+    for (let i = 0; i < 16; i++) {
+      const y = r() * h, a = (r() - .5) * h * .35;
+      s += `<line x1="0" y1="${y}" x2="${w}" y2="${y + a}" stroke="var(--map-road)" stroke-width="${i % 5 ? 1.2 : 3}"/>`;
+      const x = r() * w, b = (r() - .5) * w * .2;
+      s += `<line x1="${x}" y1="0" x2="${x + b}" y2="${h}" stroke="var(--map-road)" stroke-width="${i % 6 ? 1.2 : 3}"/>`;
+    }
+  }
+  const pad = opts.mini ? 8 : 14;
+  const P = pts.map(([x, y]) => [pad + x * (w - pad * 2), pad + y * (h - pad * 2)]);
+  const d = P.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  const sw = opts.mini ? 2 : 3.4;
+  s += `<path d="${d}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  if (!opts.mini) {
+    const [sx, sy] = P[0], [ex, ey] = P[P.length - 1];
+    s += `<circle cx="${ex}" cy="${ey}" r="5" fill="#FF5252" stroke="#fff" stroke-width="2"/>`;
+    s += `<circle cx="${sx}" cy="${sy}" r="5" fill="#00E676" stroke="#fff" stroke-width="2"/>`;
+  }
+  return s + '</svg>';
+}
+
+/* ── Rendering ────────────────────────────────────────────────────────── */
+const state = { filter: null, toastT: 0 };
+
+function metaLine(run) {
+  const t = TYPES[run.type];
+  return `<span class="dot"></span><span class="a-type">${t.label}</span><span class="sep">·</span>
+    <span class="num">${run.when}</span>${run.watch ? `<span class="sep">·</span><span class="a-src">${I.watch}${run.src}</span>` : ''}`;
+}
+
+function cardHtml(run) {
+  const t = TYPES[run.type];
+  const hasElev = run.elev > 0;
+  const stats = `<dl class="stats ${hasElev ? '' : 's3'} num">
+      <div><dt>Distance</dt><dd>${run.km.toFixed(2)}<i>km</i></dd></div>
+      <div><dt>Pace</dt><dd>${run.pace}<i>/km</i></dd></div>
+      <div><dt>Time</dt><dd>${run.time}</dd></div>
+      ${hasElev ? `<div><dt>Elev gain</dt><dd>${run.elev}<i>m</i></dd></div>` : ''}
+    </dl>`;
+  const plan = false && run.plan ? `<div class="plan"><div class="ico">${I.flag}</div>
+      <div class="pt"><b>${run.plan.name}</b><span>${run.plan.sub}</span></div><span class="ok">DONE</span></div>` : '';
+  const map = run.route
+    ? `<div class="map">${mapSvg(run, 343, 193)}<span class="attr">© OpenStreetMap</span></div>`
+    : '';
+  const f = run.foot || {};
+  const foot = [
+    f.w && `<span>${I.sun}${f.w}</span>`,
+    f.hr && `<span>${I.heart}<span class="num">${f.hr} bpm</span></span>`,
+    f.rpe && `<span>${I.gauge}RPE ${f.rpe}/10</span>`,
+  ].filter(Boolean).join('');
+  return `<article class="act" style="--c:${t.c}" data-title="${run.title}">
+      <div class="a-meta">${metaLine(run)}</div>
+      <div class="a-title">${run.title}</div>${stats}${plan}${map}
+      ${foot ? `<div class="foot">${foot}</div>` : ''}
+    </article>`;
+}
+
+function rowHtml(run) {
+  const t = TYPES[run.type];
+  const thumb = run.route ? mapSvg(run, 56, 56, { mini: true }) : `<span style="color:${t.c};opacity:.6">${I.run}</span>`;
+  const short = run.when.replace(/, \d.*$/, '');
+  return `<div class="row" style="--c:${t.c}" data-title="${run.title}">
+      <div class="thumb">${thumb}</div>
+      <div class="r-mid"><b>${run.title}</b><span><span class="dot"></span>${short}${run.watch ? ' · ' + I.watch : ''}</span></div>
+      <div class="r-end num"><b>${run.km.toFixed(1)}<i>km</i></b><span>${run.pace} /km · ${run.time}</span></div>
+    </div>`;
+}
+
+function monthHeader(key, runs) {
+  const km = runs.reduce((s, r) => s + r.km, 0);
+  const elev = runs.reduce((s, r) => s + r.elev, 0);
+  const secs = runs.reduce((s, r) => { const p = r.time.split(':').map(Number); return s + (p.length === 3 ? p[0]*3600 + p[1]*60 + p[2] : p[0]*60 + p[1]); }, 0);
+  const hh = Math.floor(secs / 3600), mm = Math.floor((secs % 3600) / 60);
+  const dur = hh ? `${hh}h ${mm}m` : `${mm}m`;
+  return `<div class="month" id="__ID__-${key}">
+      <div><h4>${MONTH_NAME[key]}</h4><div class="mm num">${runs.length} ${runs.length === 1 ? 'run' : 'runs'} · ${dur}${elev ? ` · ${elev} m elev` : ''}</div></div>
+      <div class="mk num"><b>${km.toFixed(1)}</b><i>km</i></div>
+    </div>`;
+}
+
+function yearHtml(pid) {
+  const max = Math.max(...YEAR.map(y => y[1]));
+  const total = YEAR.reduce((s, y) => s + y[1], 0);
+  const bars = YEAR.map(([l, km], i) => {
+    const key = YEAR_KEYS[i], has = !!MONTH_NAME[key];
+    const cls = i === 11 ? 'cur' : km === 0 ? 'empty' : '';
+    return `<button class="bar ${cls}" data-jump="${has ? key : ''}" data-pid="${pid}" title="${km} km" aria-label="${key}: ${km} km">
+        <span class="fill" style="height:${Math.max(2, km / max * 70)}px"></span><small>${l}</small></button>`;
+  }).join('');
+  return `<div class="year">
+      <div class="year-top"><span class="eyebrow">Lifetime</span></div>
+      <div class="year-big num"><b>412.0</b><i>km</i></div>
+      <div class="year-meta num">94 runs · 41h 12m · 1840 m elev</div>
+      <div class="eyebrow" style="margin-top:18px">Last 12 months</div>
+      <div class="bars" style="margin-top:10px">${bars}</div>
+      
+    </div>`;
+}
+
+function chipsHtml() {
+  return `<div class="chips">${FILTERS.map(([v, l]) => {
+    const c = v ? TYPES[v].c : 'var(--chart)';
+    return `<button class="chip ${state.filter === v ? 'on' : ''}" style="--c:${c}" data-filter="${v ?? ''}">${l}</button>`;
+  }).join('')}</div>`;
+}
+
+function phoneHtml(pid, mode) {
+  const runs = RUNS.filter(r => !state.filter || r.type === state.filter);
+  const groups = {};
+  runs.forEach(r => (groups[r.m] ||= []).push(r));
+  let list = `<div class="feed">${runs.map(cardHtml).join('')}</div>`;
+  if (!runs.length) list = `<div class="empty-f">No ${TYPES[state.filter].label.toLowerCase()}s yet<br><button data-filter="">Clear filter</button></div>`;
+  return `<div class="glow"></div>
+    <div class="screen">
+      <div class="status num"><span>23:56</span><span>25%</span></div>
+      <div class="yhead"><h3>You</h3><div class="pill">
+        <span>${I.search}</span><span>${I.gear}</span></div></div>
+      <div class="tabs"><span>Stats</span><span class="on">History</span><span>Gear</span><span>Goals</span></div>
+      ${yearHtml(pid)}${chipsHtml()}${list}
+      <div class="spacer"></div>
+    </div>
+    <div class="nav"><span>Feed</span><span>Coach</span><span>Record</span><span class="on">You</span></div>
+    <div class="toast"></div>`;
+}
+
+function render() {
+  for (const [pid, mode] of [['p-full', 'full']]) {
+    const el = document.getElementById(pid);
+    const top = el.querySelector('.screen')?.scrollTop || 0;
+    el.innerHTML = phoneHtml(pid, mode);
+    el.querySelector('.screen').scrollTop = top;
+  }
+}
+
+document.addEventListener('click', e => {
+  const seg = e.target.closest('.seg button');
+  if (seg) {
+    const ctl = seg.parentElement.dataset.ctl;
+    seg.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === seg));
+    if (ctl === 'theme') document.documentElement.dataset.theme = seg.dataset.v;
+    if (ctl === 'surface') document.body.classList.toggle('style-glass', seg.dataset.v === 'glass');
+    return;
+  }
+  const f = e.target.closest('[data-filter]');
+  if (f) { state.filter = f.dataset.filter || null; render(); return; }
+  const bar = null;
+  if (bar) {
+    const phone = document.getElementById(bar.dataset.pid);
+    const key = bar.dataset.jump;
+    if (!key) return toast(phone, 'Older months aren\'t in this mock');
+    const target = phone.querySelector(`#${bar.dataset.pid}-${key}`);
+    if (!target) return toast(phone, 'Filtered out');
+    phone.querySelector('.screen').scrollTo({ top: target.offsetTop - 0, behavior: 'smooth' });
+    return;
+  }
+  const item = e.target.closest('.act, .row');
+  if (item) toast(item.closest('.phone'), `Opens “${item.dataset.title}”`);
+});
+
+function toast(phone, msg) {
+  const t = phone.querySelector('.toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(state.toastT); state.toastT = setTimeout(() => t.classList.remove('show'), 1400);
+}
+
+render();
+</script>
+</body>
+</html>

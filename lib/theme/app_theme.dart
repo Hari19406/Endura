@@ -15,6 +15,9 @@ class AppTheme {
     return ThemeData(
       brightness: brightness,
       useMaterial3: true,
+      // Material 3 on Android defaults to InkSparkle, a grainy "glitter"
+      // splash. A plain ripple keeps press feedback without the sparkle.
+      splashFactory: InkRipple.splashFactory,
       scaffoldBackgroundColor: c.background,
       colorScheme: ColorScheme(
         brightness: brightness,

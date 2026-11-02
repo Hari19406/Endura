@@ -6,7 +6,6 @@
 // theme surface so it stays legible on both the dark and light map styles.
 
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 
 import '../config/map_config.dart';
 import '../theme/app_colors.dart';
@@ -20,12 +19,26 @@ class MapAttribution extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final credit = SimpleAttributionWidget(
+    // Drawn here rather than with flutter_map's SimpleAttributionWidget,
+    // which prefixes its own "flutter_map | ©" — the credit read
+    // "flutter_map | © © OpenStreetMap" and covered a third of small maps.
+    final credit = Align(
       key: const Key('map-attribution'),
-      backgroundColor: c.surface.withValues(alpha: 0.8),
-      source: Text(
-        mapAttributionText,
-        style: TextStyle(fontSize: 10, color: c.textSecondary),
+      alignment: Alignment.bottomRight,
+      child: Container(
+        margin: const EdgeInsets.all(6),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        decoration: BoxDecoration(
+          color: c.surface.withValues(alpha: 0.7),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          mapAttributionText,
+          // Fixed size: a large system text scale would otherwise blow the
+          // credit up over the route.
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(fontSize: 10, color: c.textSecondary),
+        ),
       ),
     );
     if (bottomInset <= 0) return credit;
