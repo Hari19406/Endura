@@ -3,6 +3,7 @@ import '../../models/training_phase.dart';
 import '../../models/weekly_plan.dart';
 import '../../models/race_plan.dart';
 import '../config/workout_template_library.dart';
+import '../core/race_times.dart';
 import '../core/vdot_calculator.dart';
 import '../progression_decision.dart';
 
@@ -52,10 +53,20 @@ class EngineMemory {
   static const int maxRecentTemplateIds = 14;
 
   /// Schema version — bumped to 8 for vdotAtPlanStart drift anchor.
-  static const int _schemaVersion = 9;
+  static const int _schemaVersion = 10;
 
   final int vdotScore;
   final bool vdotIsProvisional;
+
+  /// Added to [vdotScore] for the threshold band, and for the interval and
+  /// repetition bands. Zero unless the athlete applied times at more than one
+  /// distance; stored as offsets so a weekly vDOT nudge moves every pace.
+  final int tempoVdotOffset;
+  final int speedVdotOffset;
+
+  /// The athlete's real race times per distance (race_times.dart). May hold a
+  /// newer time than the offsets use, after "Save time only" in Manage Plan.
+  final List<RaceTimeEntry> raceTimes;
 
   /// vDOT snapshotted whenever a new race plan is saved. Anchors the
   /// per-plan drift cap in EngineRuntime so weekly nudges can't compound
@@ -126,6 +137,9 @@ class EngineMemory {
   const EngineMemory({
     this.vdotScore = 40,
     this.vdotIsProvisional = true,
+    this.tempoVdotOffset = 0,
+    this.speedVdotOffset = 0,
+    this.raceTimes = const [],
     this.vdotAtPlanStart,
     this.lastCompletedType = WorkoutType.easy,
     this.recentRpeEntries = const [],
@@ -245,6 +259,10 @@ class EngineMemory {
     '_schemaVersion': _schemaVersion,
     'vdotScore': vdotScore,
     'vdotIsProvisional': vdotIsProvisional,
+    if (tempoVdotOffset != 0) 'tempoVdotOffset': tempoVdotOffset,
+    if (speedVdotOffset != 0) 'speedVdotOffset': speedVdotOffset,
+    if (raceTimes.isNotEmpty)
+      'raceTimes': raceTimes.map((t) => t.toJson()).toList(),
     'vdotAtPlanStart': vdotAtPlanStart,
     'lastCompletedType': lastCompletedType.name,
     'recentRpeValues': recentRpeEntries.map((e) => e.toJson()).toList(),
@@ -369,6 +387,13 @@ class EngineMemory {
       return EngineMemory(
         vdotScore: parsedVdot.clamp(30, 85),
         vdotIsProvisional: parsedProvisional,
+        tempoVdotOffset: (json['tempoVdotOffset'] as num?)?.toInt() ?? 0,
+        speedVdotOffset: (json['speedVdotOffset'] as num?)?.toInt() ?? 0,
+        raceTimes: [
+          if (json['raceTimes'] is List)
+            for (final raw in json['raceTimes'] as List)
+              ?RaceTimeEntry.fromJson(raw),
+        ],
         vdotAtPlanStart: (json['vdotAtPlanStart'] as num?)?.toInt(),
         lastCompletedType: WorkoutTypeX.fromString(
           (json['lastCompletedType'] as String?) ?? 'easy',
@@ -425,6 +450,9 @@ class EngineMemory {
   EngineMemory copyWith({
     int? vdotScore,
     bool? vdotIsProvisional,
+    int? tempoVdotOffset,
+    int? speedVdotOffset,
+    List<RaceTimeEntry>? raceTimes,
     int? vdotAtPlanStart,
     bool clearVdotAtPlanStart = false,
     WorkoutType? lastCompletedType,
@@ -485,6 +513,9 @@ class EngineMemory {
     return EngineMemory(
       vdotScore: vdotScore ?? this.vdotScore,
       vdotIsProvisional: vdotIsProvisional ?? this.vdotIsProvisional,
+      tempoVdotOffset: tempoVdotOffset ?? this.tempoVdotOffset,
+      speedVdotOffset: speedVdotOffset ?? this.speedVdotOffset,
+      raceTimes: raceTimes ?? this.raceTimes,
       vdotAtPlanStart: clearVdotAtPlanStart
           ? null
           : (vdotAtPlanStart ?? this.vdotAtPlanStart),

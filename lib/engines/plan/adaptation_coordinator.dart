@@ -54,6 +54,8 @@ class AdaptationCoordinator {
         final result = PlanAdaptation.recalibratePaces(
           plan: plan,
           newVdot: memory.vdotScore,
+          tempoVdotOffset: memory.tempoVdotOffset,
+          speedVdotOffset: memory.speedVdotOffset,
           asOfDate: asOfDate ?? DateTime.now(),
         );
         if (result.changed) {

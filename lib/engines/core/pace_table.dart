@@ -105,19 +105,26 @@ class ResolvedPace {
 // ============================================================================
 
 class PaceTable {
+  /// Sets the easy and marathon bands.
   final int vdotScore;
 
-  const PaceTable(this.vdotScore);
+  /// Added to [vdotScore] for the threshold band. Non-zero only when the
+  /// athlete gave times at more than one distance (see race_times.dart).
+  final int tempoOffset;
 
-  VdotPaces get _paces => pacesFor(vdotScore);
+  /// Added to [vdotScore] for the interval and repetition bands.
+  final int speedOffset;
+
+  const PaceTable(this.vdotScore, {this.tempoOffset = 0, this.speedOffset = 0});
 
   ResolvedPace resolve(PaceZone zone) {
-    final p = _paces;
+    final p = pacesFor(vdotScore);
+    final hard = pacesFor(vdotScore + speedOffset);
     final e = p.ePaceSecPerKm;
     final m = p.mPaceSecPerKm;
-    final t = p.tPaceSecPerKm;
-    final i = p.iPaceSecPerKm;
-    final r = p.rPaceSecPerKm;
+    final t = pacesFor(vdotScore + tempoOffset).tPaceSecPerKm;
+    final i = hard.iPaceSecPerKm;
+    final r = hard.rPaceSecPerKm;
 
     return switch (zone) {
       // ── Easy zones ──────────────────────────────────────────────────────

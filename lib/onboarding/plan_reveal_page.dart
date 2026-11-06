@@ -15,6 +15,8 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../engines/config/volume_model.dart';
 import '../engines/config/workout_template_library.dart' show WorkoutIntent;
+import '../engines/core/pace_table.dart';
+import '../engines/core/race_times.dart';
 import '../engines/plan/run_faster_targets.dart';
 import '../engines/plan/week_resolver.dart' show DaySlot;
 import '../models/plan_config_state.dart';
@@ -360,6 +362,14 @@ class _OPagePlanRevealState extends State<OPagePlanReveal> {
                           _NextWeekPreviewCard(
                             days: p.previewWeek,
                             weekNumber: p.previewWeekNumber,
+                            useMiles: useMiles,
+                          ),
+                        ],
+                        if (countedRaceTimes(widget.answers.raceTimes).length >
+                            1) ...[
+                          const SizedBox(height: 14),
+                          _PaceSourcesCard(
+                            answers: widget.answers,
                             useMiles: useMiles,
                           ),
                         ],
@@ -1122,7 +1132,11 @@ List<PlanReceiptRow> buildReceiptRows(
   // Run faster: the tempo and interval paces the plan prescribes, scaled
   // from the athlete's baseline time.
   if (a.isRunFaster) {
-    final t = RunFasterTargets.forVdot(a.vdot);
+    final t = RunFasterTargets.forVdot(
+      a.vdot,
+      tempoOffset: a.tempoVdotOffset,
+      speedOffset: a.speedVdotOffset,
+    );
     rows.add(
       PlanReceiptRow(
         icon: PhosphorIconsRegular.gauge,
@@ -1302,6 +1316,15 @@ String fitnessLabel(OnboardingAnswers a) {
     'marathon' => 'marathon',
     _ => '5K',
   };
+  final counted = countedRaceTimes(a.raceTimes);
+  if (counted.length > 1) {
+    return counted
+        .map(
+          (t) =>
+              '${_hms(t.seconds)} ${raceTimeDistanceLabel(t.distance)}',
+        )
+        .join(' · ');
+  }
   if (a.currentTimeSec <= 0) return 'vDOT ${a.vdot}';
   return 'vDOT ${a.vdot} · ${_hms(a.currentTimeSec)} $distance';
 }
@@ -1467,6 +1490,145 @@ class _RevealSkeleton extends StatelessWidget {
             style: TextStyle(fontSize: 13, color: EC.muted),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// "How we set your paces": which time each pace came from, against what a
+/// plan from the shortest time alone would have prescribed.
+class _PaceSourcesCard extends StatelessWidget {
+  final OnboardingAnswers answers;
+  final bool useMiles;
+
+  const _PaceSourcesCard({required this.answers, required this.useMiles});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final counted = countedRaceTimes(answers.raceTimes);
+    final shortest = counted.first;
+    final longest = counted.last;
+    final tempoSource = tempoSourceFrom(counted);
+    final gap = widestRaceTimeGap(counted);
+    final table = PaceTable(
+      answers.vdot,
+      tempoOffset: answers.tempoVdotOffset,
+      speedOffset: answers.speedVdotOffset,
+    );
+    final singleTime = PaceTable(shortest.vdot);
+
+    String from(RaceTimeEntry t) => 'From ${raceTimeDistanceLabel(t.distance)}';
+    Widget row(Color color, String name, String source, PaceZone zone) {
+      String window(PaceTable t) {
+        final p = t.resolve(zone);
+        return _paceWindow(p.minSecondsPerKm, p.maxSecondsPerKm, useMiles);
+      }
+
+      final now = window(table);
+      final before = window(singleTime);
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: EC.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    source,
+                    style: const TextStyle(fontSize: 11, color: EC.muted),
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (before != now)
+                  Text(
+                    before,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: EC.muted,
+                      decoration: TextDecoration.lineThrough,
+                    ),
+                  ),
+                Text(
+                  now,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: EC.textPrimary,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _CardLabel('HOW WE SET YOUR PACES'),
+          if (gap != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              gap.isAligned
+                  ? 'Your times line up, so one fitness level sets every pace.'
+                  : 'Your ${raceTimeDistanceLabel(gap.longer.distance)} is '
+                        '${gap.percent}% ${gap.longerIsSlower ? 'slower' : 'faster'} '
+                        'than your ${raceTimeDistanceLabel(gap.shorter.distance)} '
+                        'predicts (${formatRaceTime(gap.predictedLongerSeconds)}), '
+                        'so we set each pace from the time closest to it.',
+              style: const TextStyle(
+                fontSize: 12.5,
+                height: 1.5,
+                color: EC.textSecondary,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          row(
+            c.workoutInterval,
+            'Intervals and strides',
+            from(shortest),
+            PaceZone.vo2Intervals,
+          ),
+          row(
+            c.workoutTempo,
+            'Tempo',
+            tempoSource == null
+                ? 'Between ${raceTimeDistanceLabel(shortest.distance)} and '
+                      '${raceTimeDistanceLabel(longest.distance)}'
+                : from(tempoSource),
+            PaceZone.tempo,
+          ),
+          row(
+            c.workoutEasy,
+            'Easy and long runs',
+            from(longest),
+            PaceZone.aerobicEasy,
+          ),
+        ],
       ),
     );
   }

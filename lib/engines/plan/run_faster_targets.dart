@@ -54,9 +54,17 @@ class RunFasterTargets {
 
   /// Paces for [vdot], clamped to the engine's global 30–85 range (Run faster
   /// does not lower the floor; only the Intro program does).
-  factory RunFasterTargets.forVdot(int vdot) {
+  factory RunFasterTargets.forVdot(
+    int vdot, {
+    int tempoOffset = 0,
+    int speedOffset = 0,
+  }) {
     final v = vdot.clamp(30, 85);
-    final table = PaceTable(v);
+    final table = PaceTable(
+      v,
+      tempoOffset: tempoOffset,
+      speedOffset: speedOffset,
+    );
     return RunFasterTargets._(
       vdot: v,
       tempo: table.resolve(PaceZone.tempo),

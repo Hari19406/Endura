@@ -12,6 +12,7 @@ library;
 
 import '../engines/config/archetype_table.dart' show ExperienceLevel;
 import '../engines/config/workout_template_library.dart' show RaceDistance;
+import '../engines/core/race_times.dart';
 import '../engines/plan/run_faster_targets.dart' show isRunFasterGoal;
 import '../engines/plan/walk_run_program.dart';
 import '../engines/plan/week_resolver.dart';
@@ -66,6 +67,14 @@ class OnboardingAnswers {
   final int vdot;
   final bool vdotProvisional;
 
+  /// Added to [vdot] for tempo and for intervals when the athlete gave times
+  /// at more than one distance.
+  final int tempoVdotOffset;
+  final int speedVdotOffset;
+
+  /// Every time the athlete gave, including ones they ruled out.
+  final List<RaceTimeEntry> raceTimes;
+
   /// "Train for your first …" goal: finish-only, no race-goal choice.
   final bool isFirstTimer;
 
@@ -94,6 +103,9 @@ class OnboardingAnswers {
     required this.planWeeks,
     required this.vdot,
     required this.vdotProvisional,
+    this.tempoVdotOffset = 0,
+    this.speedVdotOffset = 0,
+    this.raceTimes = const [],
     this.isFirstTimer = false,
     this.runCapability,
   });
@@ -149,6 +161,9 @@ class OnboardingAnswers {
     startDate.toIso8601String(),
     planWeeks,
     vdot,
+    tempoVdotOffset,
+    speedVdotOffset,
+    for (final t in raceTimes) '${t.distance}:${t.seconds}:${t.excluded}',
     isFirstTimer,
     runCapability ?? '',
   ].join('|');

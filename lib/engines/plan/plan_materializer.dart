@@ -43,6 +43,8 @@ class PlanMaterializer {
     required RaceDistance raceDistance,
     required ExperienceLevel experienceLevel,
     required int vdot,
+    int tempoVdotOffset = 0,
+    int speedVdotOffset = 0,
     required String inputsFingerprint,
     MaterializedPlan? previous,
 
@@ -80,7 +82,11 @@ class PlanMaterializer {
       );
     }
 
-    final paceTable = PaceTable(vdot.clamp(30, 85));
+    final paceTable = PaceTable(
+      vdot.clamp(30, 85),
+      tempoOffset: tempoVdotOffset,
+      speedOffset: speedVdotOffset,
+    );
     final resolverContext = ResolverContext(
       paceTable: paceTable,
       goalRaceDistance: _toPrDistance(raceDistance),
@@ -217,6 +223,8 @@ class PlanMaterializer {
       builtAt: builtAt,
       startDate: startDate,
       builtFromVdot: vdot.clamp(30, 85),
+      tempoVdotOffset: tempoVdotOffset,
+      speedVdotOffset: speedVdotOffset,
       inputsFingerprint: inputsFingerprint,
       weeks: weeks,
       ladderState: Map.unmodifiable(ladderState),

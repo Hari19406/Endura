@@ -240,6 +240,11 @@ class MaterializedPlan {
   /// vDOT the paces were baked from.
   final int builtFromVdot;
 
+  /// Offsets from [builtFromVdot] the threshold and interval bands were baked
+  /// from. Zero unless the athlete gave times at more than one distance.
+  final int tempoVdotOffset;
+  final int speedVdotOffset;
+
   /// Hash of the inputs the plan was built from (race, date, days, long-run
   /// day, experience, goal time). A mismatch on load ⇒ the plan is stale ⇒
   /// re-materialise.
@@ -263,6 +268,8 @@ class MaterializedPlan {
     required this.builtAt,
     this.startDate,
     required this.builtFromVdot,
+    this.tempoVdotOffset = 0,
+    this.speedVdotOffset = 0,
     required this.inputsFingerprint,
     required this.weeks,
     this.ladderState = const {},
@@ -323,6 +330,8 @@ class MaterializedPlan {
     DateTime? builtAt,
     DateTime? startDate,
     int? builtFromVdot,
+    int? tempoVdotOffset,
+    int? speedVdotOffset,
     String? inputsFingerprint,
     Map<String, int>? ladderState,
     Map<String, int>? sessionProgress,
@@ -332,6 +341,8 @@ class MaterializedPlan {
     builtAt: builtAt ?? this.builtAt,
     startDate: startDate ?? this.startDate,
     builtFromVdot: builtFromVdot ?? this.builtFromVdot,
+    tempoVdotOffset: tempoVdotOffset ?? this.tempoVdotOffset,
+    speedVdotOffset: speedVdotOffset ?? this.speedVdotOffset,
     inputsFingerprint: inputsFingerprint ?? this.inputsFingerprint,
     weeks: weeks ?? this.weeks,
     ladderState: ladderState ?? this.ladderState,
@@ -345,6 +356,8 @@ class MaterializedPlan {
     'builtAt': builtAt.toIso8601String(),
     if (startDate != null) 'startDate': startDate!.toIso8601String(),
     'builtFromVdot': builtFromVdot,
+    if (tempoVdotOffset != 0) 'tempoVdotOffset': tempoVdotOffset,
+    if (speedVdotOffset != 0) 'speedVdotOffset': speedVdotOffset,
     'inputsFingerprint': inputsFingerprint,
     'ladderState': ladderState,
     'sessionProgress': sessionProgress,
@@ -360,6 +373,8 @@ class MaterializedPlan {
         ? null
         : DateTime.parse(j['startDate'] as String),
     builtFromVdot: (j['builtFromVdot'] as num).toInt(),
+    tempoVdotOffset: (j['tempoVdotOffset'] as num?)?.toInt() ?? 0,
+    speedVdotOffset: (j['speedVdotOffset'] as num?)?.toInt() ?? 0,
     inputsFingerprint: j['inputsFingerprint'] as String,
     ladderState: _intMap(j['ladderState']),
     sessionProgress: _intMap(j['sessionProgress']),

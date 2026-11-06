@@ -28,6 +28,8 @@ class PlanMaterializationCoordinator {
     required String goalRace,
     required String experienceLevel,
     required int vdot,
+    int tempoVdotOffset = 0,
+    int speedVdotOffset = 0,
     int? goalTimeSeconds,
     MaterializedPlan? previous,
   }) async {
@@ -38,6 +40,8 @@ class PlanMaterializationCoordinator {
       goalRace: goalRace,
       experienceLevel: experienceLevel,
       vdot: vdot,
+      tempoVdotOffset: tempoVdotOffset,
+      speedVdotOffset: speedVdotOffset,
       goalTimeSeconds: goalTimeSeconds,
       previous: previous,
     );
@@ -55,6 +59,8 @@ class PlanMaterializationCoordinator {
     required String goalRace,
     required String experienceLevel,
     required int vdot,
+    int tempoVdotOffset = 0,
+    int speedVdotOffset = 0,
     int? goalTimeSeconds,
     MaterializedPlan? previous,
   }) async {
@@ -65,6 +71,8 @@ class PlanMaterializationCoordinator {
       goalRace: goalRace,
       experienceLevel: experienceLevel,
       vdot: vdot,
+      tempoVdotOffset: tempoVdotOffset,
+      speedVdotOffset: speedVdotOffset,
       goalTimeSeconds: goalTimeSeconds,
       previous: previous,
     );
@@ -79,6 +87,8 @@ class PlanMaterializationCoordinator {
     required String goalRace,
     required String experienceLevel,
     required int vdot,
+    int tempoVdotOffset = 0,
+    int speedVdotOffset = 0,
     int? goalTimeSeconds,
     MaterializedPlan? previous,
   }) {
@@ -89,6 +99,8 @@ class PlanMaterializationCoordinator {
       raceDistance: raceDistanceFrom(goalRace),
       experienceLevel: experienceLevelFrom(experienceLevel),
       vdot: vdot,
+      tempoVdotOffset: tempoVdotOffset,
+      speedVdotOffset: speedVdotOffset,
       inputsFingerprint: fingerprint(
         goalRace: goalRace,
         raceDate: skeleton.raceDate,
@@ -112,6 +124,8 @@ class PlanMaterializationCoordinator {
     required String goalRace,
     required String experienceLevel,
     required int vdot,
+    int tempoVdotOffset = 0,
+    int speedVdotOffset = 0,
     int? goalTimeSeconds,
   }) async {
     if (skeleton == null) return null;
@@ -123,6 +137,8 @@ class PlanMaterializationCoordinator {
       goalRace: goalRace,
       experienceLevel: experienceLevel,
       vdot: vdot,
+      tempoVdotOffset: tempoVdotOffset,
+      speedVdotOffset: speedVdotOffset,
       goalTimeSeconds: goalTimeSeconds,
       previous: previous,
     );

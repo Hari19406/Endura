@@ -1,18 +1,39 @@
+import 'dart:ui' show PathMetric;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_colors.dart';
+import '../engines/core/pace_table.dart';
+import '../engines/core/race_times.dart';
+import '../engines/core/vdot_calculator.dart' show secondsForVdot;
+import '../engines/memory/engine_memory.dart';
 import '../engines/memory/engine_memory_service.dart';
 import '../engines/planner/race_plan_builder.dart';
+import '../engines/plan/adaptation_coordinator.dart';
+import '../engines/plan/plan_adaptation.dart';
 import '../engines/plan/plan_materialization_coordinator.dart';
+import '../engines/plan/plan_store.dart';
+import '../engines/plan/walk_run_program.dart' show isIntroGoal;
 import '../models/race_plan.dart';
 import '../models/training_phase.dart';
+import '../onboarding/race_time_defaults.dart';
+import '../onboarding/run_capability.dart' show firstTimerTimeDistances;
+import '../services/best_efforts_service.dart' show DistanceCategory;
 import '../services/profile_service.dart';
 import '../services/training_days_service.dart';
+import '../utils/database_service.dart';
 import '../utils/plan_goal_copy.dart';
+import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/race_time_sheet.dart';
+import '../widgets/top_notice.dart';
+
+/// A run's fastest effort at one race distance.
+typedef RecentBest = ({int seconds, DateTime date});
 
 class ManagePlanScreen extends StatefulWidget {
   final VoidCallback? onPlanChanged;
@@ -22,10 +43,15 @@ class ManagePlanScreen extends StatefulWidget {
   /// [ProfileService.clearPlanFields]. Overridable for tests.
   final Future<bool> Function()? clearCloudPlanFields;
 
+  /// The fastest effort per race-time distance over the last 6 months, for the
+  /// "use it?" tip. Defaults to the local Best Efforts. Overridable for tests.
+  final Future<Map<String, RecentBest>> Function()? loadRecentBests;
+
   const ManagePlanScreen({
     super.key,
     this.onPlanChanged,
     this.clearCloudPlanFields,
+    this.loadRecentBests,
   });
 
   @override
@@ -46,6 +72,24 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
   /// Race, first-timer (synthetic end date) or General fitness (no race) —
   /// only changes labels; the edit/save path is the same for all three.
   PlanGoalKind _goalKind = PlanGoalKind.race;
+
+  /// Race times as they stand on screen, and as last saved.
+  List<RaceTimeEntry> _raceTimes = const [];
+  List<RaceTimeEntry> _savedRaceTimes = const [];
+
+  /// Distances changed on this visit, marked NEW until saved.
+  final Set<String> _editedDistances = {};
+
+  Map<String, RecentBest> _recentBests = const {};
+
+  /// Tips the athlete dismissed: distance → the effort they said no to. A
+  /// faster effort asks again.
+  final Map<String, int> _dismissedTips = {};
+
+  /// Plan fields as loaded, to tell a race-time edit from a plan edit.
+  String? _loadedGoalRace;
+  DateTime? _loadedRaceDate;
+  int? _loadedLongRunDay;
 
   bool get _isFitness => _goalKind == PlanGoalKind.fitness;
 
@@ -82,8 +126,80 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
           : (trainingDays.isEmpty
                 ? null
                 : trainingDays.reduce((a, b) => a > b ? a : b));
+      _loadedGoalRace = _goalRace;
+      _loadedRaceDate = _raceDate;
+      _loadedLongRunDay = _longRunDayIndex;
+      _raceTimes = _savedRaceTimes = _initialRaceTimes(memory, prefs);
+      for (final d in kRaceTimeDistances) {
+        final dismissed = prefs.getInt('race_time_tip_dismissed_$d');
+        if (dismissed != null) _dismissedTips[d] = dismissed;
+      }
       _isLoading = false;
     });
+    _loadBests();
+  }
+
+  /// The stored race times. An athlete from before they were stored has only
+  /// their onboarding time, which counts if it was real rather than the
+  /// wheel's placeholder (the same test onboarding's re-plan prefill uses).
+  List<RaceTimeEntry> _initialRaceTimes(
+    EngineMemory memory,
+    SharedPreferences prefs,
+  ) {
+    if (memory.raceTimes.isNotEmpty) return _sorted(memory.raceTimes);
+    final minutes = prefs.getInt('pace_minutes');
+    if (minutes == null ||
+        memory.vdotIsProvisional ||
+        prefs.getBool('vdot_is_provisional') == true) {
+      return const [];
+    }
+    final seconds =
+        (prefs.getInt('pace_hours') ?? 0) * 3600 +
+        minutes * 60 +
+        (prefs.getInt('pace_seconds') ?? 0);
+    if (seconds <= 0) return const [];
+    return [
+      RaceTimeEntry(
+        distance: prefs.getString('pace_distance') ?? '5k',
+        seconds: seconds,
+      ),
+    ];
+  }
+
+  List<RaceTimeEntry> _sorted(Iterable<RaceTimeEntry> times) =>
+      times.toList()..sort((a, b) => a.km.compareTo(b.km));
+
+  Future<void> _loadBests() async {
+    try {
+      final bests = await (widget.loadRecentBests ?? _bestsFromDatabase)();
+      if (mounted) setState(() => _recentBests = bests);
+    } catch (e) {
+      debugPrint('[ManagePlan] recent bests unavailable: $e');
+    }
+  }
+
+  static Future<Map<String, RecentBest>> _bestsFromDatabase() async {
+    const categories = {
+      '5k': DistanceCategory.k5,
+      '10k': DistanceCategory.k10,
+      'half': DistanceCategory.half,
+      'marathon': DistanceCategory.marathon,
+    };
+    final cutoff = DateTime.now().subtract(const Duration(days: 183));
+    final bests = <String, RecentBest>{};
+    for (final entry in categories.entries) {
+      final efforts = await DatabaseService.instance.getBestEffortSeries(
+        entry.value,
+      );
+      for (final e in efforts) {
+        if (e.date.isBefore(cutoff)) continue;
+        final best = bests[entry.key];
+        if (best == null || e.seconds < best.seconds) {
+          bests[entry.key] = (seconds: e.seconds, date: e.date);
+        }
+      }
+    }
+    return bests;
   }
 
   Future<void> _pickRaceDate() async {
@@ -112,7 +228,506 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
     if (picked != null) setState(() => _raceDate = picked);
   }
 
+  // ── Race times ────────────────────────────────────────────────────────────
+
+  List<String> get _raceTimeDistances => _goalKind == PlanGoalKind.firstTimer
+      ? firstTimerTimeDistances(_goalRace)
+      : kRaceTimeDistances;
+
+  RaceTimeEntry? _timeFor(String distance) {
+    for (final t in _raceTimes) {
+      if (t.distance == distance) return t;
+    }
+    return null;
+  }
+
+  int _suggestedSecondsFor(String distance) {
+    final nearest = vdotNearestDistance(_raceTimes, distance);
+    if (nearest == null) {
+      final t = defaultRaceTimeFor(distance);
+      return t.hours * 3600 + t.minutes * 60 + t.seconds;
+    }
+    return secondsForVdot(nearest.toDouble(), raceTimeDistanceKm(distance));
+  }
+
+  void _setRaceTime(String distance, int seconds, {DateTime? recordedAt}) {
+    setState(() {
+      _raceTimes = _sorted([
+        for (final t in _raceTimes)
+          if (t.distance != distance) t,
+        RaceTimeEntry(
+          distance: distance,
+          seconds: seconds,
+          recordedAt: recordedAt ?? DateTime.now(),
+        ),
+      ]);
+      _editedDistances.add(distance);
+    });
+  }
+
+  Future<void> _openRaceTimeSheet(String distance) async {
+    final c = context.colors;
+    final existing = _timeFor(distance);
+    final result = await showGlassBottomSheet<RaceTimeSheetResult>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => RaceTimeSheet(
+        style: RaceTimeSheetStyle(
+          accent: c.accent,
+          onAccent: c.onAccent,
+          surface: c.surface,
+          border: c.border,
+          textPrimary: c.textPrimary,
+          textSecondary: c.textSecondary,
+          muted: c.textTertiary,
+        ),
+        distances: _raceTimeDistances,
+        takenDistances: {
+          for (final t in _raceTimes)
+            if (t.distance != distance) t.distance,
+        },
+        initialDistance: distance,
+        initialSecondsFor: (d) => existing?.seconds ?? _suggestedSecondsFor(d),
+        editing: existing != null,
+        addTitle: 'Add a race time',
+      ),
+    );
+    if (result == null || !mounted) return;
+    if (result.removed) {
+      setState(() {
+        _raceTimes = [
+          for (final t in _raceTimes)
+            if (t.distance != result.distance) t,
+        ];
+        _editedDistances.remove(result.distance);
+      });
+    } else {
+      _setRaceTime(result.distance, result.seconds);
+    }
+  }
+
+  /// A recent effort faster than the saved time, or at a distance without one.
+  ({String distance, RecentBest best})? get _raceTimeTip {
+    for (final d in _raceTimeDistances) {
+      final best = _recentBests[d];
+      if (best == null || _dismissedTips[d] == best.seconds) continue;
+      final saved = _timeFor(d);
+      if (saved != null && best.seconds >= saved.seconds) continue;
+      return (distance: d, best: best);
+    }
+    return null;
+  }
+
+  Future<void> _dismissTip(String distance, int seconds) async {
+    setState(() => _dismissedTips[distance] = seconds);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('race_time_tip_dismissed_$distance', seconds);
+  }
+
+  /// The big-gap question: [real] keeps the weaker time and stops asking;
+  /// otherwise it sets no paces.
+  void _answerGap(RaceTimeEntry weaker, bool real) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _raceTimes = [
+        for (final t in _raceTimes)
+          t.distance == weaker.distance
+              ? t.copyWith(confirmed: real, excluded: !real)
+              : t,
+      ];
+    });
+  }
+
+  String _paceWindow(PaceTable table, PaceZone zone) {
+    final useMiles = UnitUtils.useMilesNotifier.value;
+    String f(int s) => UnitUtils.formatSeconds(
+      UnitUtils.displayPaceSeconds(s.toDouble(), useMiles).round(),
+    );
+    final p = table.resolve(zone);
+    return '${f(p.minSecondsPerKm)}–${f(p.maxSecondsPerKm)}';
+  }
+
+  /// Which time a pace comes from, for the sheet's rows.
+  String _raceTimeSource(RaceTimeEntry? source) {
+    final counted = countedRaceTimes(_raceTimes);
+    if (source != null) return 'From ${raceTimeDistanceLabel(source.distance)}';
+    return 'Between ${raceTimeDistanceLabel(counted.first.distance)} and '
+        '${raceTimeDistanceLabel(counted.last.distance)}';
+  }
+
+  /// What applying [to] would first change in the stored plan. Null date with a
+  /// plan: nothing left in it runs at the paces that move.
+  Future<({bool hasPlan, DateTime? first})> _previewPaceChange(
+    PaceSplit to,
+  ) async {
+    final plan = await PlanStore.instance.load();
+    if (plan == null) return (hasPlan: false, first: null);
+    final result = PlanAdaptation.recalibratePaces(
+      plan: plan,
+      newVdot: to.endurance,
+      tempoVdotOffset: to.tempoOffset,
+      speedVdotOffset: to.speedOffset,
+      asOfDate: DateTime.now(),
+    );
+    return (
+      hasPlan: true,
+      first: PlanAdaptation.firstPaceChange(plan, result.plan),
+    );
+  }
+
+  String _workoutDate(DateTime date) => DateFormat('EEE, MMM d').format(date);
+
+  /// True to apply the new paces, false to save the time alone, null to go back
+  /// to the screen without saving.
+  Future<bool?> _askToUpdatePaces(
+    PaceSplit from,
+    PaceSplit to,
+    ({bool hasPlan, DateTime? first}) preview,
+  ) {
+    final counted = countedRaceTimes(_raceTimes);
+    final tempoSource = tempoSourceFrom(counted);
+    final firstChange = preview.first;
+    final before = PaceTable(
+      from.endurance,
+      tempoOffset: from.tempoOffset,
+      speedOffset: from.speedOffset,
+    );
+    final after = PaceTable(
+      to.endurance,
+      tempoOffset: to.tempoOffset,
+      speedOffset: to.speedOffset,
+    );
+    final edited = _editedDistances.length == 1
+        ? _timeFor(_editedDistances.first)
+        : null;
+    return showGlassBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final c = ctx.colors;
+        final tt = Theme.of(ctx).textTheme;
+
+        Widget row(Color color, String name, String source, PaceZone zone) {
+          final old = _paceWindow(before, zone);
+          final now = _paceWindow(after, zone);
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: tt.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        source,
+                        style: tt.labelSmall?.copyWith(color: c.textTertiary),
+                      ),
+                    ],
+                  ),
+                ),
+                if (old == now)
+                  Text(
+                    '$now · same',
+                    style: tt.bodySmall?.copyWith(color: c.textTertiary),
+                  )
+                else
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        old,
+                        style: tt.labelSmall?.copyWith(
+                          color: c.textTertiary,
+                          decoration: TextDecoration.lineThrough,
+                        ),
+                      ),
+                      Text(
+                        now,
+                        style: tt.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          );
+        }
+
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 12, 22, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: c.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Update your paces?',
+                  style: tt.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  edited == null
+                      ? 'Your new times change the paces below.'
+                      : 'Your new ${raceTimeDistanceLabel(edited.distance)} '
+                            'time of ${formatRaceTime(edited.seconds)} changes '
+                            'the paces below.',
+                  style: tt.bodyMedium?.copyWith(
+                    color: c.textSecondary,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'PER ${UnitUtils.useMilesNotifier.value ? 'MILE' : 'KM'}',
+                  style: tt.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: c.textTertiary,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+                row(
+                  c.workoutInterval,
+                  'Intervals and strides',
+                  _raceTimeSource(counted.first),
+                  PaceZone.vo2Intervals,
+                ),
+                row(
+                  c.workoutTempo,
+                  'Tempo',
+                  _raceTimeSource(tempoSource),
+                  PaceZone.tempo,
+                ),
+                row(
+                  c.workoutEasy,
+                  'Easy and long runs',
+                  _raceTimeSource(counted.last),
+                  PaceZone.aerobicEasy,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${firstChange != null
+                      ? 'The first workout that changes is on '
+                            '${_workoutDate(firstChange)}. '
+                      : preview.hasPlan
+                      ? 'None of the workouts left in your plan run at these '
+                            'paces. '
+                      : ''}'
+                  "Runs you've already done stay as they are, and your weekly "
+                  "distance doesn't change.",
+                  style: tt.bodySmall?.copyWith(
+                    color: c.textTertiary,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  height: 50,
+                  child: ElevatedButton(
+                    key: const ValueKey('update-paces'),
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: c.accent,
+                      foregroundColor: c.onAccent,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      'Update paces',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('save-time-only'),
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: Text(
+                    'Save time only',
+                    style: tt.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Saves the race times, and with [applied] makes them the athlete's fitness:
+  /// a time they entered is the new starting point, so the weekly adaptation's
+  /// limits measure from it rather than pulling the new paces back.
+  Future<void> _persistRaceTimes(PaceSplit? applied) async {
+    final prefs = await SharedPreferences.getInstance();
+    final service = EngineMemoryService();
+    final memory = await service.load();
+    final times = [
+      for (final t in _raceTimes)
+        t.copyWith(recordedAt: t.recordedAt ?? DateTime.now()),
+    ];
+    await service.save(
+      applied == null
+          ? memory.copyWith(raceTimes: times)
+          : memory.copyWith(
+              raceTimes: times,
+              vdotScore: applied.endurance,
+              tempoVdotOffset: applied.tempoOffset,
+              speedVdotOffset: applied.speedOffset,
+              vdotIsProvisional: false,
+              vdotAtPlanStart: applied.endurance,
+              pendingVdotNudge: 0,
+              clearLastVdotUpwardShiftDate: true,
+            ),
+    );
+    if (applied != null) {
+      await prefs.setInt('vdot_score', applied.endurance);
+      await prefs.setBool('vdot_is_provisional', false);
+      final profile = ProfileService.instance;
+      profile.updateField('vdot_score', applied.endurance).ignore();
+      profile.updateField('vdot_is_provisional', false).ignore();
+    }
+    await _syncOnboardingTime(prefs, times, applied: applied != null);
+    _savedRaceTimes = _raceTimes;
+    _editedDistances.clear();
+  }
+
+  /// A re-plan prefills its wheel from the fields onboarding saved, so they
+  /// follow an edit here. Untouched while they hold a placeholder, unless the
+  /// athlete just made a real time their fitness.
+  Future<void> _syncOnboardingTime(
+    SharedPreferences prefs,
+    List<RaceTimeEntry> times, {
+    required bool applied,
+  }) async {
+    if (!applied && prefs.getBool('vdot_is_provisional') == true) return;
+    if (times.isEmpty) {
+      await prefs.remove('pace_minutes');
+      return;
+    }
+    final stored = prefs.getString('pace_distance');
+    final main = times.firstWhere(
+      (t) => t.distance == stored,
+      orElse: () => times.first,
+    );
+    final hours = main.seconds ~/ 3600;
+    final minutes = (main.seconds % 3600) ~/ 60;
+    final seconds = main.seconds % 60;
+    await prefs.setString('pace_distance', main.distance);
+    await prefs.setInt('pace_hours', hours);
+    await prefs.setInt('pace_minutes', minutes);
+    await prefs.setInt('pace_seconds', seconds);
+    final profile = ProfileService.instance;
+    profile.updateField('pace_distance', main.distance).ignore();
+    profile.updateField('pace_hours', hours).ignore();
+    profile.updateField('pace_minutes', minutes).ignore();
+    profile.updateField('pace_seconds', seconds).ignore();
+  }
+
   Future<void> _saveChanges() async {
+    final raceTimesChanged = !listEquals(_raceTimes, _savedRaceTimes);
+    final editedTime = _editedDistances.length == 1
+        ? raceTimeDistanceLabel(_editedDistances.first)
+        : null;
+    final savedTitle = editedTime == null
+        ? 'Race times saved'
+        : '$editedTime time saved';
+    var pacesApplied = false;
+    final planChanged =
+        _goalRace != _loadedGoalRace ||
+        _raceDate != _loadedRaceDate ||
+        _longRunDayIndex != _loadedLongRunDay;
+
+    if (raceTimesChanged) {
+      final stored = await EngineMemoryService().load();
+      final current = PaceSplit.fromOffsets(
+        stored.vdotScore,
+        tempoOffset: stored.tempoVdotOffset,
+        speedOffset: stored.speedVdotOffset,
+      );
+      final next = paceSplitFrom(_raceTimes);
+      var apply = false;
+      final pacesWouldMove = next != null && next != current;
+      if (pacesWouldMove) {
+        setState(() => _isSaving = true);
+        final preview = await _previewPaceChange(next);
+        if (!mounted) return;
+        setState(() => _isSaving = false);
+        final answer = await _askToUpdatePaces(current, next, preview);
+        if (answer == null || !mounted) return;
+        apply = answer;
+      }
+      setState(() => _isSaving = true);
+      await _persistRaceTimes(apply ? next : null);
+      pacesApplied = apply;
+
+      // Only times changed: re-price what's left of the plan, and leave its
+      // days, distances and workouts exactly as they are.
+      if (!planChanged) {
+        var title = savedTitle;
+        String? detail = pacesWouldMove ? 'Your paces stay the same.' : null;
+        if (apply) {
+          final before = await PlanStore.instance.load();
+          final applied = await AdaptationCoordinator.instance.reconcileNow(
+            paceOnly: true,
+          );
+          final after = await PlanStore.instance.load();
+          final first = before == null || after == null
+              ? null
+              : PlanAdaptation.firstPaceChange(before, after);
+          title = 'Paces updated';
+          detail = first != null
+              ? 'The first workout that changes is on ${_workoutDate(first)}.'
+              : applied.isNotEmpty
+              ? 'None of the workouts left in your plan run at these paces.'
+              : 'Your plan keeps its current paces for now.';
+        }
+        if (mounted) {
+          setState(() => _isSaving = false);
+          if (apply) widget.onPlanChanged?.call();
+          showTopNotice(context, title: title, detail: detail);
+          Navigator.of(context).pop();
+        }
+        return;
+      }
+    }
+
     setState(() => _isSaving = true);
     final memory = await EngineMemoryService().load();
     final currentPlan = memory.racePlan;
@@ -150,6 +765,8 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
             goalRace: _goalRace,
             experienceLevel: currentPlan?.experienceLevel ?? 'intermediate',
             vdot: memory.vdotScore,
+            tempoVdotOffset: memory.tempoVdotOffset,
+            speedVdotOffset: memory.speedVdotOffset,
             goalTimeSeconds:
                 prefs.getInt('target_finish_seconds') ??
                 prefs.getInt('time_to_beat_seconds'),
@@ -173,6 +790,10 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
     if (mounted) {
       setState(() => _isSaving = false);
       widget.onPlanChanged?.call();
+      showTopNotice(
+        context,
+        title: pacesApplied ? 'Plan and paces updated' : 'Plan updated',
+      );
       Navigator.of(context).pop();
     }
   }
@@ -590,6 +1211,308 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
     );
   }
 
+  Widget _raceTimesSection(BuildContext context) {
+    final c = context.colors;
+    final tt = Theme.of(context).textTheme;
+    final tip = _raceTimeTip;
+    final gap = widestRaceTimeGap(_raceTimes);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: _sectionLabel(context, 'YOUR RACE TIMES')),
+            Text(
+              'Sets your paces',
+              style: tt.labelSmall?.copyWith(color: c.textTertiary),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        for (final d in _raceTimeDistances) ...[
+          _raceTimeRow(context, d),
+          const SizedBox(height: 8),
+        ],
+        if (tip != null) ...[
+          const SizedBox(height: 2),
+          _raceTimeTipCard(context, tip.distance, tip.best),
+        ],
+        if (gap != null && gap.needsCheck) ...[
+          const SizedBox(height: 2),
+          _raceTimeGapCard(context, gap),
+        ],
+      ],
+    );
+  }
+
+  Widget _raceTimeRow(BuildContext context, String distance) {
+    final c = context.colors;
+    final tt = Theme.of(context).textTheme;
+    final label = raceTimeDistanceLabel(distance);
+    final entry = _timeFor(distance);
+
+    if (entry == null) {
+      return GestureDetector(
+        key: ValueKey('race-time-row-$distance'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _openRaceTimeSheet(distance),
+        child: CustomPaint(
+          painter: _DashedBorderPainter(color: c.border, radius: 14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: tt.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: c.textTertiary,
+                    ),
+                  ),
+                ),
+                Text(
+                  '+ Add time',
+                  style: tt.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: c.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final recordedAt = entry.recordedAt;
+    final String? tag = entry.excluded
+        ? 'NOT USED'
+        : (_editedDistances.contains(distance) ? 'NEW' : null);
+    return GestureDetector(
+      key: ValueKey('race-time-row-$distance'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openRaceTimeSheet(distance),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: c.border),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 74,
+              child: Text(
+                label,
+                style: tt.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: c.textPrimary,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    formatRaceTime(entry.seconds),
+                    style: tt.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: c.textPrimary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  if (recordedAt != null)
+                    Text(
+                      DateFormat('MMM y').format(recordedAt),
+                      style: tt.labelSmall?.copyWith(color: c.textTertiary),
+                    ),
+                ],
+              ),
+            ),
+            if (tag != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (tag == 'NEW' ? c.chartAccent : c.textTertiary)
+                      .withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  tag,
+                  style: tt.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
+                    color: tag == 'NEW' ? c.chartAccent : c.textTertiary,
+                  ),
+                ),
+              ),
+            const SizedBox(width: 8),
+            Icon(
+              PhosphorIconsRegular.caretRight,
+              size: 14,
+              color: c.textFaint,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _raceTimeTipCard(
+    BuildContext context,
+    String distance,
+    RecentBest best,
+  ) {
+    final c = context.colors;
+    final tt = Theme.of(context).textTheme;
+    final label = raceTimeDistanceLabel(distance);
+    final saved = _timeFor(distance);
+    final date = DateFormat('MMM d').format(best.date);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: c.chartAccent.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.chartAccent.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            saved == null
+                ? 'Your run on $date included a $label in '
+                      '${formatRaceTime(best.seconds)}. Use it as your $label '
+                      'time?'
+                : 'Your run on $date included a $label in '
+                      '${formatRaceTime(best.seconds)}. That\'s faster than '
+                      'your saved ${formatRaceTime(saved.seconds)}. Use it?',
+            style: tt.bodySmall?.copyWith(
+              color: c.textSecondary,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _smallButton(
+                context,
+                key: const ValueKey('race-time-tip-use'),
+                label: 'Use ${formatRaceTime(best.seconds)}',
+                primary: true,
+                onTap: () => _setRaceTime(
+                  distance,
+                  best.seconds,
+                  recordedAt: best.date,
+                ),
+              ),
+              const SizedBox(width: 8),
+              _smallButton(
+                context,
+                key: const ValueKey('race-time-tip-dismiss'),
+                label: 'Dismiss',
+                onTap: () => _dismissTip(distance, best.seconds),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _raceTimeGapCard(BuildContext context, RaceTimeGap gap) {
+    final c = context.colors;
+    final tt = Theme.of(context).textTheme;
+    final weaker = gap.weaker;
+    final weakerLabel = raceTimeDistanceLabel(weaker.distance);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: c.workoutTempo.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.workoutTempo.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            "That's a big gap. Was your $weakerLabel a normal day?",
+            style: tt.bodySmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: c.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'A ${formatRaceTime(gap.shorter.seconds)} '
+            '${raceTimeDistanceLabel(gap.shorter.distance)} usually means about '
+            'a ${formatRaceTime(gap.predictedLongerSeconds)} '
+            '${raceTimeDistanceLabel(gap.longer.distance)}. You ran '
+            '${formatRaceTime(gap.longer.seconds)}, which is ${gap.percent}% '
+            '${gap.longerIsSlower ? 'slower' : 'faster'}.',
+            style: tt.bodySmall?.copyWith(
+              color: c.textSecondary,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _smallButton(
+                context,
+                key: const ValueKey('gap-real'),
+                label: 'Yes, it was real',
+                primary: true,
+                onTap: () => _answerGap(weaker, true),
+              ),
+              const SizedBox(width: 8),
+              _smallButton(
+                context,
+                key: const ValueKey('gap-tough'),
+                label: 'It was a tough day',
+                onTap: () => _answerGap(weaker, false),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _smallButton(
+    BuildContext context, {
+    required Key key,
+    required String label,
+    required VoidCallback onTap,
+    bool primary = false,
+  }) {
+    final c = context.colors;
+    final tt = Theme.of(context).textTheme;
+    return GestureDetector(
+      key: key,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: primary ? c.accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: primary ? c.accent : c.border),
+        ),
+        child: Text(
+          label,
+          style: tt.labelMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: primary ? c.onAccent : c.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _saveButton(BuildContext context) {
     final c = context.colors;
     final tt = Theme.of(context).textTheme;
@@ -736,6 +1659,13 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
                   const SizedBox(height: 12),
                   _raceDateCard(context),
 
+                  // An Intro walk/run plan paces from its own program, not
+                  // from race times.
+                  if (!isIntroGoal(_goalRace)) ...[
+                    const SizedBox(height: 28),
+                    _raceTimesSection(context),
+                  ],
+
                   if (_trainingDays.isNotEmpty) ...[
                     const SizedBox(height: 28),
                     _sectionLabel(context, 'PREFERRED LONG RUN DAY'),
@@ -754,6 +1684,38 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
             ),
     );
   }
+}
+
+/// Outline of an empty race-time row: there's a slot here, but nothing in it.
+class _DashedBorderPainter extends CustomPainter {
+  final Color color;
+  final double radius;
+
+  const _DashedBorderPainter({required this.color, required this.radius});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final outline = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Offset.zero & size,
+          Radius.circular(radius),
+        ),
+      );
+    for (final PathMetric metric in outline.computeMetrics()) {
+      for (double d = 0; d < metric.length; d += 9) {
+        canvas.drawPath(metric.extractPath(d, d + 5), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedBorderPainter old) =>
+      old.color != color || old.radius != radius;
 }
 
 extension _FirstOrNull<T> on List<T> {

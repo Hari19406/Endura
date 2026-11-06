@@ -917,6 +917,8 @@ class _HomeScreenState extends State<HomeScreen>
                   goalRace: memory.racePlan!.goalRace,
                   experienceLevel: memory.racePlan!.experienceLevel,
                   vdot: memory.vdotScore,
+                  tempoVdotOffset: memory.tempoVdotOffset,
+                  speedVdotOffset: memory.speedVdotOffset,
                 );
             if (rebuilt != null) {
               dayContext = rebuilt.contextForWeekday(

@@ -1432,7 +1432,11 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
           ? trainingDayIndices.length
           : (prefs.getInt('runs_per_week') ?? 4);
 
-      final paceTable = PaceTable(memory.vdotScore.clamp(30, 85));
+      final paceTable = PaceTable(
+        memory.vdotScore.clamp(30, 85),
+        tempoOffset: memory.tempoVdotOffset,
+        speedOffset: memory.speedVdotOffset,
+      );
       final raceDistance = _goalRaceToDistance(goalRace);
 
       final resolverContext = ResolverContext(

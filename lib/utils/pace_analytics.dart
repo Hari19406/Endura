@@ -97,17 +97,23 @@ class PaceZoneConfig {
   /// (clamped to the table's 30–85 range). Each cutoff is the midpoint of the
   /// gap between a zone's faster bound and the next-harder zone's slower
   /// bound.
-  factory PaceZoneConfig.fromVdot(int vdot) {
+  factory PaceZoneConfig.fromVdot(
+    int vdot, {
+    int tempoOffset = 0,
+    int speedOffset = 0,
+  }) {
     final p = pacesFor(vdot);
+    final t = pacesFor(vdot + tempoOffset);
+    final s = pacesFor(vdot + speedOffset);
     double mid(int fasterOfEasier, int slowerOfHarder) =>
         (fasterOfEasier + slowerOfHarder) / 2;
     return PaceZoneConfig(
       vdot: vdot,
       cutoffsSecPerKm: [
         mid(p.ePaceSecPerKm.$1, p.mPaceSecPerKm.$2),
-        mid(p.mPaceSecPerKm.$1, p.tPaceSecPerKm.$2),
-        mid(p.tPaceSecPerKm.$1, p.iPaceSecPerKm.$2),
-        mid(p.iPaceSecPerKm.$1, p.rPaceSecPerKm.$2),
+        mid(p.mPaceSecPerKm.$1, t.tPaceSecPerKm.$2),
+        mid(t.tPaceSecPerKm.$1, s.iPaceSecPerKm.$2),
+        mid(s.iPaceSecPerKm.$1, s.rPaceSecPerKm.$2),
       ],
     );
   }

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Top Notice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Tokens from lib/theme/app_colors.dart. Notice styling and timing match
+   lib/widgets/top_notice.dart. */
+[data-theme="dark"] {
+  --bg: #0A0B0F; --surface: #12131A; --border: #202230;
+  --text: #F4F4F5; --text2: #B4B4B8; --text3: #8A8A8F;
+  --chart: #00E5CC; --glow-a: rgb(224 36 124 / .24); --glow-b: rgb(123 44 191 / .26);
+}
+[data-theme="light"] {
+  --bg: #FAFAFA; --surface: #FFFFFF; --border: #E8E8E8;
+  --text: #0A0A0A; --text2: #666666; --text3: #767676;
+  --chart: #007F73; --glow-a: rgb(139 30 159 / .14); --glow-b: rgb(89 26 156 / .14);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #050506; color: #F4F4F5; font-family: Roboto, system-ui, sans-serif; padding: 28px 16px 56px; }
+.wrap { max-width: 860px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 32px; justify-content: center; align-items: flex-start; }
+.controls { flex: 1 1 320px; max-width: 420px; display: flex; flex-direction: column; gap: 10px; }
+h1 { font-size: 22px; font-weight: 800; letter-spacing: -.3px; }
+.intro { font-size: 14px; line-height: 1.55; color: #A8A8AE; margin-bottom: 8px; }
+.pick { font: inherit; text-align: left; cursor: pointer; padding: 12px 14px; border-radius: 10px; background: #12131A; border: 1px solid #262833; color: #F4F4F5; }
+.pick b { display: block; font-size: 14px; font-weight: 600; }
+.pick span { display: block; font-size: 12.5px; color: #8A8A8F; margin-top: 2px; }
+.pick[aria-pressed="true"] { border-color: #00E5CC; background: rgb(0 229 204 / .08); }
+.row { display: flex; gap: 8px; margin-top: 6px; }
+.btn { font: inherit; flex: 1; cursor: pointer; padding: 11px; border-radius: 10px; font-size: 13.5px; font-weight: 700; border: 1px solid #262833; background: transparent; color: #F4F4F5; }
+.btn.pri { background: #F4F4F5; color: #0B0B0C; border-color: #F4F4F5; }
+.note { font-size: 12.5px; line-height: 1.55; color: #8A8A8F; margin-top: 6px; }
+
+.phone { width: 340px; max-width: 100%; height: 640px; flex: none; position: relative; overflow: hidden; border-radius: 36px; border: 1px solid #222; background: var(--bg); color: var(--text); }
+.glow { position: absolute; inset: 0 0 auto 0; height: 300px; background: radial-gradient(120% 90% at 15% 0%, var(--glow-a), transparent 70%), radial-gradient(90% 80% at 95% 12%, var(--glow-b), transparent 70%); }
+.content { position: absolute; inset: 0; padding: 72px 20px 0; }
+.hello { font-size: 24px; font-weight: 800; letter-spacing: -.4px; }
+.sub { font-size: 13px; color: var(--text2); margin-top: 4px; }
+.card { margin-top: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.k { font-size: 10.5px; font-weight: 700; letter-spacing: 1.2px; color: var(--text3); }
+.card h2 { font-size: 19px; font-weight: 800; margin-top: 8px; }
+.meta { font-size: 13px; color: var(--text2); margin-top: 6px; }
+.days { display: flex; gap: 6px; margin-top: 14px; }
+.days i { flex: 1; height: 44px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+.tag { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 11px; color: var(--text3); }
+
+/* The notice: 4s in total. 8% slide in, 84% hold, 8% slide out. */
+.notice { position: absolute; top: 44px; left: 16px; right: 16px; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); opacity: 0; transform: translateY(-140%); }
+.notice.play { animation: notice 4s linear forwards; }
+.notice svg { width: 20px; height: 20px; flex: none; fill: var(--chart); }
+.notice b { display: block; font-size: 14px; font-weight: 700; color: var(--text); }
+.notice span { display: block; font-size: 12.5px; line-height: 1.35; color: var(--text2); }
+@keyframes notice {
+  0% { opacity: 0; transform: translateY(-140%); animation-timing-function: cubic-bezier(.22,.61,.36,1); }
+  8% { opacity: 1; transform: translateY(0); }
+  92% { opacity: 1; transform: translateY(0); animation-timing-function: cubic-bezier(.55,.06,.68,.19); }
+  100% { opacity: 0; transform: translateY(-140%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice.play { animation: none; opacity: 1; transform: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="controls">
+    <h1>Top notice</h1>
+    <p class="intro">After you tap Save in Manage Plan, the screen closes and you land back on Home. The notice slides down from the top, stays about 3.4 seconds, and slides away. Tap a message to replay it.</p>
+    <div id="picks"></div>
+    <div class="row">
+      <button class="btn pri" id="replay">Replay</button>
+      <button class="btn" id="theme">Light theme</button>
+    </div>
+    <p class="note">It doesn't block anything, so you can keep using the screen underneath. The Home screen here is simplified, just to show where the notice sits.</p>
+  </div>
+
+  <div class="phone" id="phone" data-theme="dark">
+    <div class="glow"></div>
+    <div class="content">
+      <div class="hello">Today</div>
+      <div class="sub">Friday, Nov 6</div>
+      <div class="card">
+        <div class="k">TODAY'S WORKOUT</div>
+        <h2>Easy run</h2>
+        <div class="meta">8 km · 6:21–7:09 /km</div>
+      </div>
+      <div class="days"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="card">
+        <div class="k">THIS WEEK</div>
+        <div class="meta">2 of 4 runs done</div>
+      </div>
+    </div>
+    <div class="notice" id="notice" role="status">
+      <svg viewBox="0 0 256 256" aria-hidden="true"><path d="M128 24a104 104 0 1 0 104 104A104.11 104.11 0 0 0 128 24Zm45.66 85.66-56 56a8 8 0 0 1-11.32 0l-24-24a8 8 0 0 1 11.32-11.32L112 148.69l50.34-50.35a8 8 0 0 1 11.32 11.32Z"/></svg>
+      <div><b id="title"></b><span id="detail"></span></div>
+    </div>
+    <div class="tag">Home, right after saving</div>
+  </div>
+</div>
+
+<script>
+const MESSAGES = [
+  ['Update paces', 'Paces updated', 'The first workout that changes is on Sat, Nov 7.'],
+  ['Save time only', '10K time saved', 'Your paces stay the same.'],
+  ['Added a time, paces don’t move', '10K time saved', ''],
+  ['Changed date, goal or long run day', 'Plan updated', ''],
+  ['Changed plan details and updated paces', 'Plan and paces updated', ''],
+];
+const notice = document.getElementById('notice');
+const picks = document.getElementById('picks');
+let current = 0;
+
+function play() {
+  const [, title, detail] = MESSAGES[current];
+  document.getElementById('title').textContent = title;
+  const d = document.getElementById('detail');
+  d.textContent = detail;
+  d.style.display = detail ? 'block' : 'none';
+  notice.classList.remove('play');
+  void notice.offsetWidth; // restart the animation
+  notice.classList.add('play');
+}
+
+MESSAGES.forEach(([label, title, detail], i) => {
+  const b = document.createElement('button');
+  b.className = 'pick';
+  b.style.width = '100%';
+  b.style.marginBottom = '8px';
+  b.setAttribute('aria-pressed', i === 0);
+  const strong = document.createElement('b');
+  strong.textContent = label;
+  const span = document.createElement('span');
+  span.textContent = detail ? title + '. ' + detail : title;
+  b.append(strong, span);
+  b.addEventListener('click', () => {
+    current = i;
+    picks.querySelectorAll('.pick').forEach((p, j) => p.setAttribute('aria-pressed', j === i));
+    play();
+  });
+  picks.append(b);
+});
+
+document.getElementById('replay').addEventListener('click', play);
+document.getElementById('theme').addEventListener('click', e => {
+  const phone = document.getElementById('phone');
+  const dark = phone.dataset.theme === 'dark';
+  phone.dataset.theme = dark ? 'light' : 'dark';
+  e.target.textContent = dark ? 'Dark theme' : 'Light theme';
+  play();
+});
+play();
+</script>
+</body>
+</html>

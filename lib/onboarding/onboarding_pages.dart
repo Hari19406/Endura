@@ -822,6 +822,16 @@ class OPageBestTime extends StatefulWidget {
   /// earned VDOT).
   final String? note;
 
+  /// Distances that already hold a time below the wheel: greyed out here so
+  /// one distance can't be entered twice.
+  final Set<String> takenDistances;
+
+  /// Times at other distances, the add link and the gap note.
+  final Widget? otherTimes;
+
+  /// Space to leave under the content for the floating Continue button.
+  final double bottomInset;
+
   const OPageBestTime({
     super.key,
     required this.distance,
@@ -838,6 +848,9 @@ class OPageBestTime extends StatefulWidget {
     this.requireTime = false,
     this.timeEntered = false,
     this.note,
+    this.takenDistances = const {},
+    this.otherTimes,
+    this.bottomInset = 0,
   });
 
   @override
@@ -904,8 +917,10 @@ class _OPageBestTimeState extends State<OPageBestTime> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: ET.pagePad,
+    // Scrolls under the floating Continue button: the other times and the gap
+    // note can run longer than the screen.
+    return SingleChildScrollView(
+      padding: ET.pagePad.copyWith(bottom: widget.bottomInset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -964,30 +979,34 @@ class _OPageBestTimeState extends State<OPageBestTime> {
                   _ => '5K',
                 };
                 final sel = widget.distance == d;
+                final taken = widget.takenDistances.contains(d);
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: GestureDetector(
-                    onTap: () => widget.onDistChanged(d),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: sel ? EC.teal : EC.surface,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: sel ? EC.teal : EC.border,
-                          width: ET.borderWidth,
+                  child: Opacity(
+                    opacity: taken ? 0.35 : 1,
+                    child: GestureDetector(
+                      onTap: taken ? null : () => widget.onDistChanged(d),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 9,
                         ),
-                      ),
-                      child: Text(
-                        lbl,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: sel ? EC.black : EC.textSecondary,
+                        decoration: BoxDecoration(
+                          color: sel ? EC.teal : EC.surface,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: sel ? EC.teal : EC.border,
+                            width: ET.borderWidth,
+                          ),
+                        ),
+                        child: Text(
+                          lbl,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: sel ? EC.black : EC.textSecondary,
+                          ),
                         ),
                       ),
                     ),
@@ -1069,6 +1088,7 @@ class _OPageBestTimeState extends State<OPageBestTime> {
               ),
             ),
           ],
+          ?widget.otherTimes,
         ],
       ),
     );

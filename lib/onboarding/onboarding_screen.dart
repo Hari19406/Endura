@@ -14,6 +14,7 @@ import '../../engines/plan/run_faster_targets.dart';
 import '../../engines/plan/walk_run_program.dart';
 import '../../models/race_plan.dart';
 import '../../models/plan_config_state.dart';
+import '../../engines/core/race_times.dart';
 import '../../engines/core/vdot_calculator.dart';
 import '../../services/profile_service.dart';
 import '../../services/user_name_service.dart';
@@ -26,6 +27,7 @@ import 'plan_reveal_page.dart';
 import 'general_fitness.dart';
 import 'next_goal.dart';
 import 'open_goals.dart';
+import 'other_race_times.dart';
 import 'plan_length_warning.dart';
 import 'plan_runway.dart';
 import 'race_details.dart';
@@ -264,12 +266,131 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   /// distance it was run, so it is never carried across a distance change.
   final Map<String, ({int h, int m, int s})> _enteredTimes = {};
 
+  /// Times at distances other than the wheel's (never the wheel's own).
+  final Map<String, RaceTimeEntry> _otherTimes = {};
+
+  /// The athlete's answers about the wheel's time, from the big-gap question.
+  bool _mainExcluded = false;
+  bool _mainConfirmed = false;
+  DateTime? _mainRecordedAt;
+
+  /// Offsets from the VDOT in engine memory, kept when an earned VDOT is.
+  int _storedTempoOffset = 0;
+  int _storedSpeedOffset = 0;
+
+  /// What the last save decided, for the plan build that follows it.
+  int _tempoOffset = 0;
+  int _speedOffset = 0;
+
+  /// Distances the current-time page offers this athlete.
+  List<String> get _timeDistances => _isFirstTimeRunner
+      ? firstTimerTimeDistances(_goal ?? '5k')
+      : kRaceTimeDistances;
+
+  RaceTimeEntry? get _mainTime {
+    final seconds = _effectiveCurrentTimeSec;
+    if (seconds <= 0) return null;
+    return RaceTimeEntry(
+      distance: _paceDistance,
+      seconds: seconds,
+      recordedAt: _mainRecordedAt,
+      excluded: _mainExcluded,
+      confirmed: _mainConfirmed,
+    );
+  }
+
+  /// Times at other distances still on offer, shortest first.
+  List<RaceTimeEntry> get _otherRaceTimes => [
+    for (final d in _timeDistances)
+      if (d != _paceDistance && _otherTimes[d] != null) _otherTimes[d]!,
+  ];
+
+  /// Every real time the athlete gave on the current-time page. Someone who
+  /// isn't answering with a time (Intro, the first-timer run-time question)
+  /// has none, whatever the page held before they switched.
+  List<RaceTimeEntry> get _raceTimes {
+    if (_isIntro || _firstTimerCapabilityMode) return const [];
+    final times = [?_mainTime, ..._otherRaceTimes];
+    // Paces need at least one time: removing the time they were kept against
+    // brings a ruled-out one back.
+    if (times.every((t) => t.excluded)) {
+      return [for (final t in times) t.copyWith(excluded: false)];
+    }
+    return times;
+  }
+
+  /// The numbers the plan's paces come from.
+  PaceSplit get _paceSplit {
+    final (vdot, _) = _computeVdot();
+    if (_keepEarnedVdot) {
+      return PaceSplit.fromOffsets(
+        vdot,
+        tempoOffset: _storedTempoOffset,
+        speedOffset: _storedSpeedOffset,
+      );
+    }
+    return paceSplitFrom(_raceTimes) ?? PaceSplit.uniform(vdot);
+  }
+
+  /// Where the add-a-time sheet's wheel starts: what the athlete's fittest
+  /// time predicts at that distance, or the distance's placeholder.
+  int _suggestedSecondsFor(String distance) {
+    final counted = countedRaceTimes(_raceTimes);
+    if (counted.isEmpty) {
+      final t = defaultRaceTimeFor(distance);
+      return t.hours * 3600 + t.minutes * 60 + t.seconds;
+    }
+    final nearest = vdotNearestDistance(counted, distance)!;
+    return secondsForVdot(nearest.toDouble(), raceTimeDistanceKm(distance));
+  }
+
+  void _saveOtherTime(String distance, int seconds) {
+    setState(() {
+      _otherTimes[distance] = RaceTimeEntry(
+        distance: distance,
+        seconds: seconds,
+        recordedAt: DateTime.now(),
+      );
+      _newTimeEntered = true;
+    });
+  }
+
+  void _removeOtherTime(String distance) {
+    setState(() {
+      _otherTimes.remove(distance);
+      _newTimeEntered = true;
+    });
+  }
+
+  /// The big-gap question: [real] keeps the weaker time and stops asking;
+  /// otherwise it sets no paces.
+  void _answerGap(bool real) {
+    final gap = widestRaceTimeGap(_raceTimes);
+    if (gap == null) return;
+    final weaker = gap.weaker;
+    setState(() {
+      _newTimeEntered = true;
+      if (weaker.distance == _paceDistance) {
+        _mainConfirmed = real;
+        _mainExcluded = !real;
+      } else {
+        _otherTimes[weaker.distance] = weaker.copyWith(
+          confirmed: real,
+          excluded: !real,
+        );
+      }
+    });
+  }
+
   /// Points the current-time page at [distanceKey]: the athlete's own time for
   /// that distance if they gave one, otherwise the distance's placeholder
   /// (provisional). Without this, a time typed or restored for one distance
   /// (say a 43:00 10K) stayed on screen after switching to Marathon.
   void _setPaceDistance(String distanceKey) {
     _paceDistance = distanceKey;
+    _mainExcluded = false;
+    _mainConfirmed = false;
+    _mainRecordedAt = null;
     final entered = _enteredTimes[distanceKey];
     if (entered != null) {
       _paceHours = entered.h;
@@ -289,6 +410,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   void _paceEdited() {
     _paceTouched = true;
     _newTimeEntered = true;
+    _mainExcluded = false;
+    _mainConfirmed = false;
+    _mainRecordedAt = DateTime.now();
     _enteredTimes[_paceDistance] = (
       h: _paceHours,
       m: _paceMinutes,
@@ -432,6 +556,26 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         _setPaceDistance(dist);
       }
 
+      // Times at other distances, and any answers about them. A time for the
+      // wheel's distance is the wheel's, and is the newest record of it.
+      _storedTempoOffset = memory.tempoVdotOffset;
+      _storedSpeedOffset = memory.speedVdotOffset;
+      for (final t in memory.raceTimes) {
+        if (t.distance != _paceDistance) {
+          _otherTimes[t.distance] = t;
+          continue;
+        }
+        _enteredTimes[t.distance] = (
+          h: t.seconds ~/ 3600,
+          m: (t.seconds % 3600) ~/ 60,
+          s: t.seconds % 60,
+        );
+        _setPaceDistance(t.distance);
+        _mainExcluded = t.excluded;
+        _mainConfirmed = t.confirmed;
+        _mainRecordedAt = t.recordedAt;
+      }
+
       final storedDays = await TrainingDaysService.load();
       if (storedDays != null && storedDays.isNotEmpty) {
         _selectedDays = storedDays;
@@ -528,11 +672,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   bool get _showTopBar =>
       _currentPage != OPage.buildPlan && _currentPage != OPage.welcome;
 
-  bool get _showBottom =>
-      _currentPage != OPage.goal &&
-      _currentPage != OPage.review &&
-      _currentPage != OPage.buildPlan &&
-      _currentPage != OPage.welcome;
+  bool get _showBottom => _pageHasBottomBar(_currentPage);
 
   // Hold the bar full while editing — otherwise tapping "Edit" on the reveal
   // visibly rewinds progress, which reads as losing your place.
@@ -934,6 +1074,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   OnboardingAnswers _buildAnswers() {
     final goalRace = _goal ?? '5k';
     final (vdot, provisional) = _computeVdot();
+    final split = _paceSplit;
     return OnboardingAnswers(
       goal: goalRace,
       raceName: _raceName,
@@ -955,6 +1096,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       planWeeks: _planDurationWeeks,
       vdot: vdot,
       vdotProvisional: provisional,
+      tempoVdotOffset: split.tempoOffset,
+      speedVdotOffset: split.speedOffset,
+      raceTimes: _raceTimes,
       isFirstTimer: _isFirstTimeRunner,
       runCapability: _capabilityDrivesVdot ? _runCapability?.key : null,
     );
@@ -1233,17 +1377,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     if (_firstTimerCapabilityMode) {
       return (_runCapability?.vdot ?? RunCapability.under10.vdot, true);
     }
-    final totalSec = _effectiveCurrentTimeSec;
-    if (totalSec == 0 && !_paceTouched) {
+    // One time gives the same number as always; with more, this is the one
+    // easy and long runs come from (see race_times.dart).
+    final split = paceSplitFrom(_raceTimes);
+    if (split != null) return (split.endurance, false);
+    if (_effectiveCurrentTimeSec == 0 && !_paceTouched) {
       return (fallbackVdotFor(_paceDistance), true);
-    }
-    if (totalSec > 0) {
-      final vdot = vdotFromPr(
-        prTimeSeconds: totalSec,
-        prDistanceKm: _paceDistanceKm,
-        confidence: PrConfidence.high,
-      );
-      return (vdot, false);
     }
     return (_vdot, _vdotProvisional);
   }
@@ -1278,7 +1417,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     return targetGapWarning(
       goal: _goal ?? '5k',
       targetSec: targetSec,
-      currentVdot: vdot,
+      // A goal is judged against the time nearest its own distance: a 5K
+      // target isn't less realistic because the athlete's marathon is slow.
+      currentVdot: vdotNearestDistance(_raceTimes, _goal ?? '5k') ?? vdot,
       currentVdotProvisional: provisional,
       experienceBridged: _bridgeExperience(_experience),
       weeks: _planDurationWeeks,
@@ -1289,8 +1430,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   Future<void> _saveAll() async {
     final (vdot, provisional) = _computeVdot();
+    final split = _paceSplit;
     _vdot = vdot;
     _vdotProvisional = provisional;
+    _tempoOffset = split.tempoOffset;
+    _speedOffset = split.speedOffset;
 
     // Apply the plan-reveal fine-tune sliders, if the athlete touched them.
     // runsPerWeek can move off the day set they picked — regenerate an evenly
@@ -1400,6 +1544,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         mem.copyWith(
           vdotScore: _vdot,
           vdotIsProvisional: _vdotProvisional,
+          tempoVdotOffset: _tempoOffset,
+          speedVdotOffset: _speedOffset,
+          raceTimes: _keepEarnedVdot
+              ? mem.raceTimes
+              : [
+                  for (final t in _raceTimes)
+                    t.copyWith(recordedAt: t.recordedAt ?? DateTime.now()),
+                ],
           longRunDayIndex: _longRunDayIndex,
           baselineWeeklyKm: effectiveBaselineKm,
           previousWeekTargetKm: effectiveBaselineKm,
@@ -1501,6 +1653,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             goalRace: goalRace,
             experienceLevel: exp,
             vdot: _vdot,
+            tempoVdotOffset: _tempoOffset,
+            speedVdotOffset: _speedOffset,
             goalTimeSeconds: _targetFinishSec ?? _timeToBeatSec,
           )
           .timeout(const Duration(seconds: 20));
@@ -1568,19 +1722,33 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               },
             ),
 
+            // The bottom bar floats over the pages. Each page reserves its
+            // height so nothing sits behind it, except the ones that scroll
+            // under it (see [_scrollsUnderBottomBar]).
             Expanded(
-              child: PageView(
-                controller: _ctrl,
-                physics: const NeverScrollableScrollPhysics(),
-                children: _buildPages(),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: PageView(
+                      controller: _ctrl,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: _buildPages(),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: _BottomBarSlot(
+                      visible: _showBottom,
+                      enabled: _canContinue,
+                      label: _editReturn ? 'Back to plan' : 'Continue',
+                      onPressed: _next,
+                      fadeBehind: _scrollsUnderBottomBar(_currentPage),
+                    ),
+                  ),
+                ],
               ),
-            ),
-
-            _BottomBarSlot(
-              visible: _showBottom,
-              enabled: _canContinue,
-              label: _editReturn ? 'Back to plan' : 'Continue',
-              onPressed: _next,
             ),
           ],
         ),
@@ -1592,8 +1760,27 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   List<Widget> _buildPages() {
     final previewVdot = _computeVdot();
-    return _sequence.map((page) => _buildPage(page, previewVdot)).toList();
+    return _sequence.map((page) {
+      final inset = _pageHasBottomBar(page) && !_scrollsUnderBottomBar(page)
+          ? kOnboardingBottomBarHeight
+          : 0.0;
+      return Padding(
+        padding: EdgeInsets.only(bottom: inset),
+        child: _buildPage(page, previewVdot),
+      );
+    }).toList();
   }
+
+  bool _pageHasBottomBar(OPage page) =>
+      page != OPage.goal &&
+      page != OPage.review &&
+      page != OPage.buildPlan &&
+      page != OPage.welcome;
+
+  /// The time-entry page grows with the times added to it, so it scrolls with
+  /// Continue floating over it instead of squeezing into the space above.
+  bool _scrollsUnderBottomBar(OPage page) =>
+      page == OPage.currentTime && !_firstTimerCapabilityMode;
 
   Widget _buildPage(OPage page, (int, bool) previewVdot) {
     return switch (page) {
@@ -1721,9 +1908,19 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       ),
 
       OPage.currentTime => OPageBestTime(
-        distances: _isFirstTimeRunner
-            ? firstTimerTimeDistances(_goal ?? '5k')
-            : const ['5k', '10k', 'half', 'marathon'],
+        distances: _timeDistances,
+        takenDistances: {for (final t in _otherRaceTimes) t.distance},
+        bottomInset: kOnboardingBottomBarHeight + 16,
+        otherTimes: OtherRaceTimes(
+          mainTime: _mainTime,
+          distances: _timeDistances,
+          others: _otherRaceTimes,
+          gap: widestRaceTimeGap(_raceTimes),
+          suggestSeconds: _suggestedSecondsFor,
+          onSaved: _saveOtherTime,
+          onRemoved: _removeOtherTime,
+          onGapAnswered: _answerGap,
+        ),
         onNoTime: _isFirstTimeRunner
             ? () => setState(() => _firstTimerHasTime = false)
             : null,
@@ -1801,7 +1998,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       OPage.welcome => OPageWelcome(
         firstName: UserNameService.displayOrFallback,
         goal: _goal ?? '5k',
-        vdot: previewVdot.$1,
+        // The summary projects from the time on the wheel, so with several
+        // times it names that time's fitness, not the easy-run number.
+        vdot: countedRaceTimes(_raceTimes).length > 1
+            ? _mainTime?.vdot ?? previewVdot.$1
+            : previewVdot.$1,
         planWeeks: _planDurationWeeks,
         experienceLevel: _bridgeExperience(_experience),
         // The time on the page — the athlete's own, or the distance's
@@ -1882,23 +2083,30 @@ class _TopBarSlot extends StatelessWidget {
   }
 }
 
+/// Height of [_BottomBarSlot]: pages reserve it, or scroll under it.
+const double kOnboardingBottomBarHeight = 96;
+
 class _BottomBarSlot extends StatelessWidget {
   final bool visible;
   final bool enabled;
   final String label;
   final VoidCallback onPressed;
 
+  /// Content scrolls under this page's button, so fade it out behind it.
+  final bool fadeBehind;
+
   const _BottomBarSlot({
     required this.visible,
     required this.enabled,
     required this.label,
     required this.onPressed,
+    this.fadeBehind = false,
   });
 
   @override
   Widget build(BuildContext context) {
     if (!visible) return const SizedBox.shrink();
-    return Padding(
+    final button = Padding(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
       child: SizedBox(
         width: double.infinity,
@@ -1921,6 +2129,27 @@ class _BottomBarSlot extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (!fadeBehind) return button;
+    // The fade ignores touches: a drag starting on it still scrolls the page.
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [EC.bg.withValues(alpha: 0), EC.bg],
+                  stops: const [0, 0.35],
+                ),
+              ),
+            ),
+          ),
+        ),
+        button,
+      ],
     );
   }
 }

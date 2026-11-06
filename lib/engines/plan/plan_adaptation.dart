@@ -143,12 +143,17 @@ class PlanAdaptation {
     final newVdot = config.vDOT.round();
     var builtFromVdot = plan.builtFromVdot;
     if ((newVdot - plan.builtFromVdot).abs() >= 1) {
-      final factor = _paceScale(plan.builtFromVdot, newVdot);
+      final scale = _PaceBands.between(
+        plan,
+        newVdot: newVdot,
+        newTempoOffset: plan.tempoVdotOffset,
+        newSpeedOffset: plan.speedVdotOffset,
+      );
       mutatedCurrent = mutatedCurrent == null
           ? null
-          : _recalibrateWeekPaces(mutatedCurrent!, factor, fromIdx: todayIdx + 1);
+          : _recalibrateWeekPaces(mutatedCurrent!, scale, fromIdx: todayIdx + 1);
       mutatedFuture = [
-        for (final w in mutatedFuture) _recalibrateWeekPaces(w, factor)
+        for (final w in mutatedFuture) _recalibrateWeekPaces(w, scale)
       ];
       builtFromVdot = newVdot;
       log.add(AdaptationLogEntry(
@@ -189,33 +194,53 @@ class PlanAdaptation {
   /// by reference, days before tomorrow in the current week and any day with a
   /// completion keep their original paces. Identical instance when the VDOT
   /// differs from the plan's [MaterializedPlan.builtFromVdot] by less than 1.
+  ///
+  /// [tempoVdotOffset] and [speedVdotOffset] default to the plan's own, so a
+  /// weekly vDOT nudge keeps the gap between the bands. Times entered at more
+  /// than one distance move each band by its own amount: an interval session
+  /// stays on the 5K while easy and long runs follow a new 10K.
   static AdaptationResult recalibratePaces({
     required MaterializedPlan plan,
     required int newVdot,
+    int? tempoVdotOffset,
+    int? speedVdotOffset,
     required DateTime asOfDate,
   }) {
-    if (plan.weeks.isEmpty || (newVdot - plan.builtFromVdot).abs() < 1) {
+    final newTempo = tempoVdotOffset ?? plan.tempoVdotOffset;
+    final newSpeed = speedVdotOffset ?? plan.speedVdotOffset;
+    if (plan.weeks.isEmpty ||
+        (newVdot == plan.builtFromVdot &&
+            newTempo == plan.tempoVdotOffset &&
+            newSpeed == plan.speedVdotOffset)) {
       return AdaptationResult(plan: plan, applied: const []);
     }
 
     final parts = _partition(plan, asOfDate);
-    final factor = _paceScale(plan.builtFromVdot, newVdot);
+    final scale = _PaceBands.between(
+      plan,
+      newVdot: newVdot,
+      newTempoOffset: newTempo,
+      newSpeedOffset: newSpeed,
+    );
     final current = parts.current == null
         ? null
         : _recalibrateWeekPaces(
             parts.current!,
-            factor,
+            scale,
             fromIdx: parts.todayIdx + 1,
           );
     final future = [
-      for (final w in parts.future) _recalibrateWeekPaces(w, factor),
+      for (final w in parts.future) _recalibrateWeekPaces(w, scale),
     ];
 
     final entry = AdaptationLogEntry(
       at: asOfDate,
       reason: 'pace_recalibrated',
-      summary: 'Training paces updated for VDOT '
-          '${plan.builtFromVdot} → $newVdot across all upcoming weeks.',
+      summary: newVdot == plan.builtFromVdot
+          ? 'Training paces updated from your race times across all upcoming '
+                'weeks.'
+          : 'Training paces updated for VDOT '
+                '${plan.builtFromVdot} → $newVdot across all upcoming weeks.',
     );
     final weeks = <MaterializedWeek>[
       ...parts.frozen,
@@ -227,10 +252,47 @@ class PlanAdaptation {
       plan: plan.copyWith(
         weeks: weeks,
         builtFromVdot: newVdot,
+        tempoVdotOffset: newTempo,
+        speedVdotOffset: newSpeed,
         adaptationLog: [...plan.adaptationLog, entry],
       ),
       applied: [entry],
     );
+  }
+
+  /// The date of the earliest workout whose paces differ between two versions
+  /// of a plan, or null when none do. An update can land weeks ahead: a new 5K
+  /// moves nothing until the first session that runs at speed.
+  static DateTime? firstPaceChange(
+    MaterializedPlan before,
+    MaterializedPlan after,
+  ) {
+    final weeks = [...after.weeks]
+      ..sort((a, b) => a.weekNumber.compareTo(b.weekNumber));
+    for (final week in weeks) {
+      final old = before.weekByNumber(week.weekNumber);
+      if (old == null) continue;
+      final days = [...week.days]
+        ..sort((a, b) => a.weekday.compareTo(b.weekday));
+      for (final day in days) {
+        final blocks = day.workout?.blocks;
+        if (blocks == null) continue;
+        for (final oldDay in old.days) {
+          if (oldDay.weekday != day.weekday) continue;
+          final oldBlocks = oldDay.workout?.blocks;
+          if (oldBlocks == null || oldBlocks.length != blocks.length) continue;
+          for (var i = 0; i < blocks.length; i++) {
+            if (blocks[i].paceMinSecondsPerKm !=
+                    oldBlocks[i].paceMinSecondsPerKm ||
+                blocks[i].paceMaxSecondsPerKm !=
+                    oldBlocks[i].paceMaxSecondsPerKm) {
+              return after.dateFor(week.weekNumber, day.weekday);
+            }
+          }
+        }
+      }
+    }
+    return null;
   }
 
   /// Split the plan into past/frozen weeks, the current week, and future weeks
@@ -595,43 +657,40 @@ class PlanAdaptation {
 
   // ── Pace recalibration ──────────────────────────────────────────────────
 
-  static double _paceScale(int oldVdot, int newVdot) {
-    double mid(int v) {
-      final e = pacesFor(v).ePaceSecPerKm;
-      return (e.$1 + e.$2) / 2.0;
-    }
-
-    final s = mid(newVdot) / mid(oldVdot);
-    return s.clamp(0.85, 1.18);
-  }
-
   static MaterializedWeek _recalibrateWeekPaces(
     MaterializedWeek w,
-    double factor, {
+    _PaceBands scale, {
     int fromIdx = 0,
   }) {
     final days = [
       for (final d in w.days)
         (d.weekday >= fromIdx && d.completion == null && d.workout != null)
-            ? d.copyWith(workout: _scaleWorkoutPace(d.workout!, factor))
+            ? d.copyWith(workout: _scaleWorkoutPace(d.workout!, scale))
             : d,
     ];
     return w.copyWith(days: days);
   }
 
-  static ResolvedWorkout _scaleWorkoutPace(ResolvedWorkout wk, double f) =>
-      _rebuild(wk, (b) => ResolvedBlock(
-            type: b.type,
-            distanceKm: b.distanceKm,
-            paceMinSecondsPerKm: (b.paceMinSecondsPerKm * f).round(),
-            paceMaxSecondsPerKm: (b.paceMaxSecondsPerKm * f).round(),
-            durationSeconds: b.durationSeconds,
-            isRpeOnly: b.isRpeOnly,
-            reps: b.reps,
-            recoverySeconds: b.recoverySeconds,
-            recoveryMeters: b.recoveryMeters,
-            label: b.label,
-          ));
+  static ResolvedWorkout _scaleWorkoutPace(
+    ResolvedWorkout wk,
+    _PaceBands scale,
+  ) => _rebuild(wk, (b) {
+    final f = scale.factorFor(
+      (b.paceMinSecondsPerKm + b.paceMaxSecondsPerKm) / 2,
+    );
+    return ResolvedBlock(
+      type: b.type,
+      distanceKm: b.distanceKm,
+      paceMinSecondsPerKm: (b.paceMinSecondsPerKm * f).round(),
+      paceMaxSecondsPerKm: (b.paceMaxSecondsPerKm * f).round(),
+      durationSeconds: b.durationSeconds,
+      isRpeOnly: b.isRpeOnly,
+      reps: b.reps,
+      recoverySeconds: b.recoverySeconds,
+      recoveryMeters: b.recoveryMeters,
+      label: b.label,
+    );
+  });
 
   static ResolvedWorkout _rebuild(
     ResolvedWorkout wk,
@@ -674,4 +733,70 @@ class PlanAdaptation {
         MaterializedSlot.easy => 'easy run',
         MaterializedSlot.rest => 'rest day',
       };
+}
+
+/// How much to scale a stored pace when the fitness numbers change. A plan
+/// baked from one number scales every pace alike (the easy-pace ratio); one
+/// with separate numbers scales each block by the band its pace sits in.
+class _PaceBands {
+  final double endurance;
+  final double tempo;
+  final double speed;
+
+  /// Stored paces slower than this are easy/marathon work; faster than
+  /// [_tempoFloorSec] they are interval work; between the two, tempo.
+  final double _tempoCeilingSec;
+  final double _tempoFloorSec;
+
+  const _PaceBands._(
+    this.endurance,
+    this.tempo,
+    this.speed,
+    this._tempoCeilingSec,
+    this._tempoFloorSec,
+  );
+
+  factory _PaceBands.between(
+    MaterializedPlan plan, {
+    required int newVdot,
+    required int newTempoOffset,
+    required int newSpeedOffset,
+  }) {
+    final oldE = plan.builtFromVdot;
+    final oldT = oldE + plan.tempoVdotOffset;
+    final oldS = oldE + plan.speedVdotOffset;
+
+    if (plan.tempoVdotOffset == 0 &&
+        plan.speedVdotOffset == 0 &&
+        newTempoOffset == 0 &&
+        newSpeedOffset == 0) {
+      double mid(int v) {
+        final e = pacesFor(v).ePaceSecPerKm;
+        return (e.$1 + e.$2) / 2.0;
+      }
+
+      final f = (mid(newVdot) / mid(oldE)).clamp(0.85, 1.18);
+      return _PaceBands._(f, f, f, 0, 0);
+    }
+
+    double ratio((int, int) newBand, (int, int) oldBand) =>
+        (newBand.$1 + newBand.$2) / (oldBand.$1 + oldBand.$2);
+
+    final oldEasy = pacesFor(oldE);
+    final oldTempo = pacesFor(oldT);
+    final oldSpeed = pacesFor(oldS);
+    return _PaceBands._(
+      ratio(pacesFor(newVdot).ePaceSecPerKm, oldEasy.ePaceSecPerKm),
+      ratio(pacesFor(newVdot + newTempoOffset).tPaceSecPerKm, oldTempo.tPaceSecPerKm),
+      ratio(pacesFor(newVdot + newSpeedOffset).iPaceSecPerKm, oldSpeed.iPaceSecPerKm),
+      (oldEasy.mPaceSecPerKm.$1 + oldTempo.tPaceSecPerKm.$2) / 2,
+      (oldTempo.tPaceSecPerKm.$1 + oldSpeed.iPaceSecPerKm.$2) / 2,
+    );
+  }
+
+  double factorFor(double paceSecPerKm) {
+    if (paceSecPerKm >= _tempoCeilingSec) return endurance;
+    if (paceSecPerKm >= _tempoFloorSec) return tempo;
+    return speed;
+  }
 }
