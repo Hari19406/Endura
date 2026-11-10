@@ -11,7 +11,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/activity_comment.dart';
 import '../models/athlete_profile.dart';
 import '../models/feed_run.dart';
+import '../models/run_photo.dart';
 import 'analytics_service.dart';
+import 'run_photo_service.dart';
 
 /// Every column of the `public_profiles` view — the only profile fields readable
 /// for other athletes. Keep in sync with the view and [AthleteProfile.fromMap].
@@ -465,6 +467,7 @@ class SocialService {
       _feedStore = SupabaseFeedStore(),
       _peopleStore = SupabasePeopleStore(),
       _discoveryStore = SupabaseDiscoveryStore(),
+      _loadRunPhotos = _loadFeedPhotos,
       _uidOverride = null,
       _isTest = false;
 
@@ -478,10 +481,12 @@ class SocialService {
     FeedStore? feedStore,
     PeopleStore? peopleStore,
     DiscoveryStore? discoveryStore,
+    Future<Map<int, List<RunPhoto>>> Function(List<int> runIds)? loadRunPhotos,
   }) : _store = store,
        _feedStore = feedStore ?? SupabaseFeedStore(),
        _peopleStore = peopleStore ?? SupabasePeopleStore(),
        _discoveryStore = discoveryStore ?? SupabaseDiscoveryStore(),
+       _loadRunPhotos = loadRunPhotos ?? ((_) async => const {}),
        _uidOverride = uid,
        _isTest = true;
 
@@ -489,6 +494,27 @@ class SocialService {
   final FeedStore _feedStore;
   final PeopleStore _peopleStore;
   final DiscoveryStore _discoveryStore;
+
+  /// Photos per cloud run id for a feed page (missing key = none).
+  final Future<Map<int, List<RunPhoto>>> Function(List<int> runIds)
+  _loadRunPhotos;
+
+  /// Default [_loadRunPhotos]: one query for the page's photo rows, then one
+  /// batch signing of every photo (memoised in RunPhotoService) so the cards
+  /// render without a request each. Enrichment only — never throws.
+  static Future<Map<int, List<RunPhoto>>> _loadFeedPhotos(
+    List<int> runIds,
+  ) async {
+    final service = RunPhotoService.instance;
+    final byRun = await service.cloudPhotosForRuns(runIds);
+    final paths = [
+      for (final photos in byRun.values)
+        for (final p in photos) ...[?p.storagePath, ?p.thumbPath],
+    ];
+    if (paths.isNotEmpty) await service.signedUrls(paths);
+    return byRun;
+  }
+
   final String? _uidOverride;
   final bool _isTest;
 
@@ -894,9 +920,21 @@ class SocialService {
         debugPrint('[SocialService] fetchFriendsFeed profiles error: $e');
         profiles = const {};
       }
+      // Photos are enrichment and load alongside the counts (not after).
+      Future<Map<int, List<RunPhoto>>> loadPhotos() async {
+        try {
+          return await _loadRunPhotos(runIds);
+        } catch (e) {
+          debugPrint('[SocialService] fetchFriendsFeed photos error: $e');
+          return const {};
+        }
+      }
+
+      final photosFuture = loadPhotos();
       final commentCounts = await _feedStore.commentCountsFor(runIds);
       final reactionCounts = await _feedStore.reactionCountsFor(runIds);
       final reactedIds = await _feedStore.reactedRunIdsFor(me, runIds);
+      final photos = await photosFuture;
 
       return visibleRows.map((r) {
         final id = (r['id'] as num).toInt();
@@ -906,6 +944,7 @@ class SocialService {
           commentCount: commentCounts[id] ?? 0,
           reactionCount: reactionCounts[id] ?? 0,
           viewerReacted: reactedIds.contains(id),
+          photos: photos[id] ?? const [],
         );
       }).toList();
     } catch (e) {

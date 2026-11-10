@@ -322,6 +322,11 @@ void main() {
       });
       await tester.pumpWidget(_host(detail!));
       await tester.pumpAndSettle();
+      // Let the PHOTOS card's real DB read finish inside the test.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
 
       for (final c in [
         DistanceCategory.m400,
@@ -355,6 +360,11 @@ void main() {
       });
       await tester.pumpWidget(_host(detail!));
       await tester.pumpAndSettle();
+      // Let the PHOTOS card's real DB read finish inside the test.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
 
       expect(_inRow(DistanceCategory.k1, '5:00'), findsOneWidget);
       expect(_inRow(DistanceCategory.k5, '25:00'), findsOneWidget);
@@ -437,6 +447,11 @@ void main() {
       });
       await tester.pumpWidget(_host(detail!));
       await tester.pumpAndSettle();
+      // Let the PHOTOS card's real DB read finish inside the test.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
       expect(detail.bestEfforts, isEmpty);
       expect(find.text('BEST EFFORTS'), findsNothing);
     });

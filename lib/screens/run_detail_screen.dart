@@ -6,7 +6,7 @@ import 'dart:math' as math;
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
 import '../utils/workout_type_style.dart';
-import '../utils/database_service.dart';
+import '../services/cloud_sync_service.dart';
 import '../widgets/run_share_card.dart';
 import '../services/profile_service.dart';
 
@@ -159,7 +159,7 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
     final id = widget.record?.id as int?;
     if (id == null) return;
 
-    await DatabaseService.instance.deleteRun(id);
+    await CloudSyncService.instance.deleteRun(id);
     if (!mounted) return;
     Navigator.pop(context, true);
   }

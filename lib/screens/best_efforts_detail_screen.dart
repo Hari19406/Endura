@@ -15,6 +15,7 @@ import '../services/best_efforts_service.dart';
 import '../services/profile_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/database_service.dart';
+import '../services/cloud_sync_service.dart';
 import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/best_effort_rank_badge.dart';
@@ -126,7 +127,7 @@ class _BestEffortsDetailScreenState extends State<BestEffortsDetailScreen>
             bestEfforts: runEfforts,
           ),
           onDelete: () async {
-            await DatabaseService.instance.deleteRun(id);
+            await CloudSyncService.instance.deleteRun(id);
             ProfileService.instance.refreshRunAggregates();
           },
         ),

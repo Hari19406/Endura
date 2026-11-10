@@ -16,6 +16,7 @@ import '../theme/app_colors.dart';
 import '../utils/date_format_utils.dart';
 import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
+import '../widgets/feed_media_carousel.dart';
 import '../widgets/route_trace_painter.dart';
 import '../widgets/run_comments_sheet.dart';
 import '../widgets/stats/stats_card.dart' show StatsPalette;
@@ -436,7 +437,15 @@ class _RunFeedCardState extends State<RunFeedCard> {
                           const SizedBox(height: 12),
                           _planLine(),
                         ],
-                        if (points.length > 1) ...[
+                        if (run.photos.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          FeedMediaCarousel(
+                            photos: run.photos,
+                            mapSlide: points.length > 1
+                                ? _map(points, height: null)
+                                : null,
+                          ),
+                        ] else if (points.length > 1) ...[
                           const SizedBox(height: 12),
                           _map(points),
                         ],
@@ -674,7 +683,8 @@ class _RunFeedCardState extends State<RunFeedCard> {
 
   // ── Route preview ──────────────────────────────────────────────────────────
 
-  Widget _map(List<Map<String, double>> points) {
+  /// [height] null = fill the parent (the map as a carousel slide).
+  Widget _map(List<Map<String, double>> points, {double? height = 160}) {
     final c = context.colors;
     return Semantics(
       container: true,
@@ -682,7 +692,7 @@ class _RunFeedCardState extends State<RunFeedCard> {
       label: 'Route map',
       child: Container(
         key: const Key('feed-card-route'),
-        height: 160,
+        height: height,
         width: double.infinity,
         decoration: BoxDecoration(
           color: c.background,

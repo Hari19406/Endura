@@ -89,6 +89,13 @@ class RunRecord {
   // telemetry backup existed still get backfilled. ─────────────────────────
   final bool telemetrySynced;
 
+  // ── The Supabase `runs.id` this run was uploaded as (or restored from).
+  // Null until the first successful upload, for runs synced before this field
+  // existed (backfilled lazily — see CloudSyncService.cloudIdFor), and when
+  // signed out. Lets edits and deletes target the exact cloud row instead of
+  // a date-window match. ────────────────────────────────────────────────────
+  final int? cloudId;
+
   const RunRecord({
     this.id,
     required this.distanceKm,
@@ -117,6 +124,7 @@ class RunRecord {
     this.sourceApp,
     this.externalId,
     this.telemetrySynced = false,
+    this.cloudId,
   });
 
   Map<String, dynamic> toMap() => {
@@ -150,6 +158,7 @@ class RunRecord {
     if (source != null) 'source': source,
     if (sourceApp != null) 'source_app': sourceApp,
     if (externalId != null) 'external_id': externalId,
+    if (cloudId != null) 'cloud_id': cloudId,
   };
 
   factory RunRecord.fromMap(Map<String, dynamic> map) => RunRecord(
@@ -183,6 +192,7 @@ class RunRecord {
     sourceApp: map['source_app'] as String?,
     externalId: map['external_id'] as String?,
     telemetrySynced: (map['telemetry_synced'] as int? ?? 0) == 1,
+    cloudId: map['cloud_id'] as int?,
   );
 
   static List<Map<String, dynamic>> _decodeSplits(String? json) {
@@ -362,7 +372,13 @@ class DatabaseService {
       // v15 → added `runs.source`, `runs.source_app`, `runs.external_id`
       //       (runs imported from Health Connect / Apple Health; NULL for
       //       runs recorded live by Endura)
-      version: 16,
+      // v16 → added `runs.telemetry_synced`
+      // v17 → added `runs.cloud_id` (Supabase runs.id) and the
+      //       `pending_cloud_deletes` queue (runs deleted here whose cloud row
+      //       still has to be removed)
+      // v18 → added `run_photos` (photos attached to runs; also the upload
+      //       outbox — see RunPhotoService)
+      version: 18,
       onCreate: (db, _) => _createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         // Each migration block is additive and guarded by the old version so
@@ -568,6 +584,22 @@ class DatabaseService {
             debugPrint('[DB] telemetry_synced already exists, skipping: $e');
           }
         }
+
+        if (oldVersion < 17) {
+          // v16 → v17: cloud_id starts NULL everywhere and is backfilled
+          // lazily (upload, restore, or the first edit that needs it).
+          try {
+            await db.execute('ALTER TABLE runs ADD COLUMN cloud_id INTEGER');
+          } catch (e) {
+            debugPrint('[DB] cloud_id already exists, skipping: $e');
+          }
+          await db.execute(_createPendingCloudDeletesSql);
+        }
+
+        if (oldVersion < 18) {
+          await db.execute(_createRunPhotosTableSql);
+          await db.execute(_createRunPhotosIndexSql);
+        }
       },
     );
   }
@@ -604,7 +636,8 @@ class DatabaseService {
         shoe_id           TEXT,
         source            TEXT,
         source_app        TEXT,
-        external_id       TEXT
+        external_id       TEXT,
+        cloud_id          INTEGER
       )
     ''');
     await db.execute('''
@@ -634,6 +667,9 @@ class DatabaseService {
     ''');
     await db.execute(_createShoesTableSql);
     await db.execute(_createBestEffortsTableSql);
+    await db.execute(_createPendingCloudDeletesSql);
+    await db.execute(_createRunPhotosTableSql);
+    await db.execute(_createRunPhotosIndexSql);
     await db.execute('CREATE INDEX idx_runs_date ON runs(date DESC)');
     await db.execute(_createRunsExternalIdIndexSql);
     await db.execute(
@@ -641,6 +677,46 @@ class DatabaseService {
     );
     await db.execute(_createBestEffortsIndexSql);
   }
+
+  // A run deleted on this phone whose cloud `runs` row (and with it the
+  // friends-feed entry, telemetry, comments and reactions) still has to be
+  // deleted. `cloud_id` is null for runs synced before cloud ids were stored —
+  // the row is then found by date + distance. `user_id` scopes the delete to
+  // the account that owned the run (null = whoever is signed in).
+  static const String _createPendingCloudDeletesSql = '''
+    CREATE TABLE IF NOT EXISTS pending_cloud_deletes (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      cloud_id    INTEGER,
+      user_id     TEXT,
+      run_date    TEXT    NOT NULL,
+      distance_km REAL    NOT NULL,
+      created_at  TEXT    NOT NULL
+    )
+  ''';
+
+  // Photos attached to runs (RunPhoto). Doubles as the upload outbox: `state`
+  // is 'pending' until the cloud object + row exist. File paths are relative
+  // to the app documents dir. `storage_path` / `thumb_path` are the bucket
+  // objects once uploaded (needed to delete them later).
+  static const String _createRunPhotosTableSql = '''
+    CREATE TABLE IF NOT EXISTS run_photos (
+      id            TEXT    PRIMARY KEY,
+      run_id        INTEGER NOT NULL,
+      position      INTEGER NOT NULL DEFAULT 0,
+      display_file  TEXT,
+      thumb_file    TEXT,
+      width         INTEGER,
+      height        INTEGER,
+      state         TEXT    NOT NULL DEFAULT 'pending',
+      attempts      INTEGER NOT NULL DEFAULT 0,
+      order_synced  INTEGER NOT NULL DEFAULT 1,
+      storage_path  TEXT,
+      thumb_path    TEXT,
+      created_at    TEXT    NOT NULL
+    )
+  ''';
+  static const String _createRunPhotosIndexSql =
+      'CREATE INDEX IF NOT EXISTS idx_run_photos_run ON run_photos(run_id, position)';
 
   // One local row per imported source record — a re-scan can never import the
   // same watch run twice. Partial: live Endura runs have no external id.
@@ -754,32 +830,61 @@ class DatabaseService {
     }
   }
 
-  Future<void> deleteRun(int id) async {
+  /// Deletes run [id] from this phone. When the run had reached the cloud, a
+  /// `pending_cloud_deletes` row is queued in the same transaction so the
+  /// cloud copy (and its friends-feed entry) is removed too — callers should
+  /// go through [CloudSyncService.deleteRun], which also pushes the queue
+  /// right away. [userId] is the signed-in account that owns the run.
+  Future<void> deleteRun(int id, {String? userId}) async {
     final db = await database;
     await db.transaction((txn) async {
       // Take the run's distance back off the shoe it was counted on.
       final rows = await txn.query(
         'runs',
-        columns: ['shoe_id', 'distance_km'],
+        columns: [
+          'shoe_id',
+          'distance_km',
+          'date',
+          'synced_to_cloud',
+          'cloud_id',
+        ],
         where: 'id = ?',
         whereArgs: [id],
         limit: 1,
       );
       if (rows.isNotEmpty) {
-        await _addShoeDistance(
-          txn,
-          rows.first['shoe_id'] as String?,
-          -((rows.first['distance_km'] as num?)?.toDouble() ?? 0) * 1000,
-        );
+        final row = rows.first;
+        final km = (row['distance_km'] as num?)?.toDouble() ?? 0;
+        await _addShoeDistance(txn, row['shoe_id'] as String?, -km * 1000);
+        final cloudId = row['cloud_id'] as int?;
+        // Signed in, queue even an "unsynced" run: an upload may have created
+        // the cloud row and failed before marking it synced. If the row was
+        // never created, the push finds nothing and just drops the entry.
+        final synced = (row['synced_to_cloud'] as int? ?? 0) == 1;
+        if (cloudId != null || synced || userId != null) {
+          await txn.insert('pending_cloud_deletes', {
+            'cloud_id': cloudId,
+            'user_id': userId,
+            // UTC, so the cloud date-window match compares like with like.
+            'run_date': DateTime.parse(
+              row['date'] as String,
+            ).toUtc().toIso8601String(),
+            'distance_km': km,
+            'created_at': DateTime.now().toUtc().toIso8601String(),
+          });
+        }
       }
       await txn.delete('runs', where: 'id = ?', whereArgs: [id]);
       // No enforced FK cascade (foreign_keys pragma isn't enabled), so clean
-      // up this run's best-effort rows explicitly.
+      // up this run's best-effort and photo rows explicitly. (Photo FILES are
+      // removed by CloudSyncService.deleteRun; their cloud objects go with
+      // the queued cloud delete.)
       await txn.delete(
         'best_efforts',
         where: 'run_id = ?',
         whereArgs: [id.toString()],
       );
+      await txn.delete('run_photos', where: 'run_id = ?', whereArgs: [id]);
     });
   }
 
@@ -1132,14 +1237,77 @@ class DatabaseService {
     }
   }
 
-  Future<void> markRunSynced(int runId) async {
+  /// Marks run [runId] as uploaded, recording its Supabase `runs.id` when
+  /// known.
+  Future<void> markRunSynced(int runId, {int? cloudId}) async {
     final db = await database;
     await db.update(
       'runs',
-      {'synced_to_cloud': 1},
+      {'synced_to_cloud': 1, 'cloud_id': ?cloudId},
       where: 'id = ?',
       whereArgs: [runId],
     );
+  }
+
+  /// Records the Supabase `runs.id` for local run [runId] (lazy backfill).
+  Future<void> setRunCloudId(int runId, int cloudId) async {
+    final db = await database;
+    await db.update(
+      'runs',
+      {'cloud_id': cloudId},
+      where: 'id = ?',
+      whereArgs: [runId],
+    );
+  }
+
+  /// Synced runs whose cloud id isn't stored yet, as (id, date, distanceKm) —
+  /// the restore path fills these in from the cloud rows it already fetched.
+  Future<List<(int, DateTime, double)>> getRunsMissingCloudId() async {
+    try {
+      final db = await database;
+      final rows = await db.query(
+        'runs',
+        columns: ['id', 'date', 'distance_km'],
+        where: 'cloud_id IS NULL AND synced_to_cloud = 1',
+      );
+      return [
+        for (final r in rows)
+          (
+            r['id'] as int,
+            DateTime.parse(r['date'] as String),
+            (r['distance_km'] as num).toDouble(),
+          ),
+      ];
+    } catch (e) {
+      debugPrint('[DB] getRunsMissingCloudId error: $e');
+      return [];
+    }
+  }
+
+  // ── pending_cloud_deletes ─────────────────────────────────────────────────
+
+  /// Queued cloud deletes, oldest first.
+  Future<List<Map<String, dynamic>>> getPendingCloudDeletes() async {
+    try {
+      final db = await database;
+      return await db.query('pending_cloud_deletes', orderBy: 'id ASC');
+    } catch (e) {
+      debugPrint('[DB] getPendingCloudDeletes error: $e');
+      return [];
+    }
+  }
+
+  Future<void> removePendingCloudDelete(int id) async {
+    final db = await database;
+    await db.delete('pending_cloud_deletes', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Drops every queued cloud delete — account deletion only (the account's
+  /// cloud rows are already gone). A plain sign-out keeps them, so they are
+  /// pushed when that account signs in again.
+  Future<void> clearPendingCloudDeletes() async {
+    final db = await database;
+    await db.delete('pending_cloud_deletes');
   }
 
   Future<void> markRunTelemetrySynced(int runId) async {
@@ -1418,6 +1586,96 @@ class DatabaseService {
     final db = await database;
     await db.delete('runs');
     await db.delete('best_efforts');
+    await db.delete('run_photos');
+  }
+
+  // ── CRUD: run_photos ────────────────────────────────────────────────────────
+
+  Future<void> upsertRunPhoto(Map<String, dynamic> row) async {
+    final db = await database;
+    await db.insert(
+      'run_photos',
+      row,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Photo rows of local run [runId] that are still shown (everything except
+  /// ones waiting for their cloud delete), cover first.
+  Future<List<Map<String, dynamic>>> getRunPhotoRows(int runId) async {
+    final db = await database;
+    return db.query(
+      'run_photos',
+      where: "run_id = ? AND state != 'pending_delete'",
+      whereArgs: [runId],
+      orderBy: 'position ASC, created_at ASC',
+    );
+  }
+
+  /// Every photo row of local run [runId], including ones waiting for their
+  /// cloud delete.
+  Future<List<Map<String, dynamic>>> getRunPhotoRowsIncludingDeleted(
+    int runId,
+  ) async {
+    final db = await database;
+    return db.query('run_photos', where: 'run_id = ?', whereArgs: [runId]);
+  }
+
+  /// Every photo row with cloud work left: not uploaded, waiting to be
+  /// deleted, or reordered since the last push. Grouped by run, in order.
+  Future<List<Map<String, dynamic>>> getRunPhotoRowsNeedingSync() async {
+    final db = await database;
+    return db.query(
+      'run_photos',
+      where:
+          "state IN ('pending', 'pending_delete') OR "
+          "(state = 'uploaded' AND order_synced = 0)",
+      orderBy: 'run_id ASC, position ASC, created_at ASC',
+    );
+  }
+
+  /// Local run ids that have photos still to upload.
+  Future<List<int>> getRunIdsWithPendingPhotos() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      "SELECT DISTINCT run_id FROM run_photos WHERE state = 'pending'",
+    );
+    return [for (final r in rows) r['run_id'] as int];
+  }
+
+  /// Number of photos still to upload or delete in the cloud.
+  Future<int> countRunPhotosNeedingSync() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      "SELECT COUNT(*) AS n FROM run_photos "
+      "WHERE state IN ('pending', 'pending_delete')",
+    );
+    return (rows.first['n'] as int?) ?? 0;
+  }
+
+  Future<void> updateRunPhotoFields(
+    String id,
+    Map<String, Object?> fields,
+  ) async {
+    final db = await database;
+    await db.update('run_photos', fields, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<bool> runPhotoExists(String id) async {
+    final db = await database;
+    final rows = await db.query(
+      'run_photos',
+      columns: ['id'],
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<void> deleteRunPhotoRow(String id) async {
+    final db = await database;
+    await db.delete('run_photos', where: 'id = ?', whereArgs: [id]);
   }
 
   // ── CRUD: best_efforts ──────────────────────────────────────────────────────

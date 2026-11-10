@@ -73,6 +73,46 @@ class Analytics {
   // ── Lifecycle ──────────────────────────────────────────────────────────
   static Future<void> appOpened() => capture('app_opened');
 
+  // ── Run photos ──────────────────────────────────────────────────────────
+
+  /// [source] is where the photos were added: 'summary' or 'detail'.
+  static Future<void> runPhotosAdded({
+    required int count,
+    required String source,
+    int unreadable = 0,
+    int overCap = 0,
+  }) => capture(
+    'run_photos_added',
+    properties: {
+      'count': count,
+      'source': source,
+      'unreadable': unreadable,
+      'over_cap': overCap,
+    },
+  );
+
+  static Future<void> runPhotoDeleted() => capture('run_photo_deleted');
+
+  static Future<void> runPhotosReordered() => capture('run_photos_reordered');
+
+  /// [own] = the viewer's own run (false = a friend's, from the feed).
+  static Future<void> runPhotoOpened({required bool own}) =>
+      capture('run_photo_opened', properties: {'own': own});
+
+  // ── Referrals ──────────────────────────────────────────────────────────
+  // qualification_completed and reward_granted/failed come from the server,
+  // because they happen while the app may be closed. Codes are never sent.
+  static Future<void> referralCodeGenerated() =>
+      capture('referral_code_generated');
+
+  static Future<void> referralCodeShared() => capture('referral_code_shared');
+
+  static Future<void> referralCodeRedeemed() =>
+      capture('referral_code_redeemed');
+
+  static Future<void> referralCodeRejected(String reason) =>
+      capture('referral_code_rejected', properties: {'reason': reason});
+
   // ── Auth ───────────────────────────────────────────────────────────────
   static Future<void> signup(String method) =>
       capture('signup', properties: {'method': method});

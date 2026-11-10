@@ -1,5 +1,7 @@
 // lib/services/cloud_sync_service.dart
 
+import 'dart:async';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
@@ -7,6 +9,7 @@ import '../engines/memory/engine_memory_service.dart';
 import '../models/activity_telemetry.dart' show ActivityDetail;
 import '../models/run_weather.dart';
 import '../utils/database_service.dart';
+import 'run_photo_service.dart';
 
 class CloudSyncService {
   static final CloudSyncService instance = CloudSyncService._();
@@ -82,11 +85,22 @@ class CloudSyncService {
         }
       }
 
-      await DatabaseService.instance.markRunSynced(run.id!);
       cloudId ??= await resolveCloudRunId(
         date: run.date,
         distanceKm: run.distanceKm,
       );
+      // Deleted on the phone while this upload was in flight: its delete
+      // queued nothing (it wasn't synced yet), so take the new row back out
+      // rather than leave it in friends' feeds.
+      if (cloudId != null && await _getLocalRun(run.id!) == null) {
+        await _client
+            .from('runs')
+            .delete()
+            .eq('user_id', _userId!)
+            .eq('id', cloudId);
+        return true;
+      }
+      await DatabaseService.instance.markRunSynced(run.id!, cloudId: cloudId);
       if (cloudId != null) await _uploadTelemetry(run, cloudId);
       return true;
     } catch (e, stack) {
@@ -250,6 +264,7 @@ class CloudSyncService {
     }
 
     try {
+      await pushPendingDeletes();
       final unsynced = await DatabaseService.instance.getUnsyncedRuns();
 
       int uploaded = 0;
@@ -267,14 +282,13 @@ class CloudSyncService {
       // isn't (synced before telemetry backup existed, or its upload failed).
       final backlog = await DatabaseService.instance.getRunsNeedingTelemetry();
       for (final run in backlog) {
-        final cloudId = await resolveCloudRunId(
-          date: run.date,
-          distanceKm: run.distanceKm,
-        );
+        final cloudId = await cloudIdFor(run);
         if (cloudId == null || !await _uploadTelemetry(run, cloudId)) {
           failed++;
         }
       }
+
+      await pushRunPhotos();
 
       debugPrint(
         'CloudSync: $uploaded uploaded, $failed failed, '
@@ -296,39 +310,13 @@ class CloudSyncService {
     if (!isSignedIn) return false;
 
     try {
-      // Supabase rows are matched by user_id + local SQLite id stored in
-      // a `local_id` column. If you don't store local_id in Supabase,
-      // match by date + distance instead — see the alternate query below.
-      //
-      // Option A — if your Supabase `runs` table has a `local_id` column:
-      //   await _client
-      //       .from('runs')
-      //       .update({'rpe': rpe})
-      //       .eq('user_id', _userId!)
-      //       .eq('local_id', runId);
-      //
-      // Option B (current) — match by date + distance (no schema change needed):
       final localRun = await _getLocalRun(runId);
       if (localRun == null) {
         debugPrint('[CloudSync] updateRunRpe: run $runId not found locally');
         return false;
       }
 
-      // Use a 60-second window around the run date to tolerate UTC/local drift
-      final utcDate = localRun.date.toUtc();
-      final windowStart = utcDate
-          .subtract(const Duration(minutes: 1))
-          .toIso8601String();
-      final windowEnd = utcDate
-          .add(const Duration(minutes: 1))
-          .toIso8601String();
-
-      await _client
-          .from('runs')
-          .update({'rpe': rpe})
-          .eq('user_id', _userId!)
-          .gte('date', windowStart)
-          .lte('date', windowEnd);
+      await _matchRun(_client.from('runs').update({'rpe': rpe}), localRun);
 
       return true;
     } catch (e, stack) {
@@ -338,8 +326,8 @@ class CloudSyncService {
     }
   }
 
-  /// Pushes a title edit for a run that was already synced. Same date-window
-  /// match as [updateRunRpe] (there is no persisted local↔cloud id mapping).
+  /// Pushes a title edit for a run that was already synced (row matched by
+  /// [_matchRun]).
   /// A run that hasn't uploaded yet needs nothing here — it uploads with the
   /// title already on the local row.
   Future<bool> updateRunTitle(int runId, String title) async {
@@ -352,20 +340,7 @@ class CloudSyncService {
         return false;
       }
 
-      final utcDate = localRun.date.toUtc();
-      final windowStart = utcDate
-          .subtract(const Duration(minutes: 1))
-          .toIso8601String();
-      final windowEnd = utcDate
-          .add(const Duration(minutes: 1))
-          .toIso8601String();
-
-      await _client
-          .from('runs')
-          .update({'title': title})
-          .eq('user_id', _userId!)
-          .gte('date', windowStart)
-          .lte('date', windowEnd);
+      await _matchRun(_client.from('runs').update({'title': title}), localRun);
 
       return true;
     } on PostgrestException catch (e, stack) {
@@ -394,20 +369,10 @@ class CloudSyncService {
       final localRun = await _getLocalRun(runId);
       if (localRun == null) return false;
 
-      final utcDate = localRun.date.toUtc();
-      final windowStart = utcDate
-          .subtract(const Duration(minutes: 1))
-          .toIso8601String();
-      final windowEnd = utcDate
-          .add(const Duration(minutes: 1))
-          .toIso8601String();
-
-      await _client
-          .from('runs')
-          .update({'shoe_id': shoeId})
-          .eq('user_id', _userId!)
-          .gte('date', windowStart)
-          .lte('date', windowEnd);
+      await _matchRun(
+        _client.from('runs').update({'shoe_id': shoeId}),
+        localRun,
+      );
       return true;
     } on PostgrestException catch (e) {
       // Column missing (migration not applied yet) or similar — the local
@@ -432,20 +397,10 @@ class CloudSyncService {
       final localRun = await _getLocalRun(runId);
       if (localRun == null) return false;
 
-      final utcDate = localRun.date.toUtc();
-      final windowStart = utcDate
-          .subtract(const Duration(minutes: 1))
-          .toIso8601String();
-      final windowEnd = utcDate
-          .add(const Duration(minutes: 1))
-          .toIso8601String();
-
-      await _client
-          .from('runs')
-          .update({'elevation_gain': gain})
-          .eq('user_id', _userId!)
-          .gte('date', windowStart)
-          .lte('date', windowEnd);
+      await _matchRun(
+        _client.from('runs').update({'elevation_gain': gain}),
+        localRun,
+      );
       return true;
     } catch (e, stack) {
       debugPrint('[CloudSync] updateRunElevationGain error: $e');
@@ -464,20 +419,10 @@ class CloudSyncService {
       final localRun = await _getLocalRun(runId);
       if (localRun == null) return false;
 
-      final utcDate = localRun.date.toUtc();
-      final windowStart = utcDate
-          .subtract(const Duration(minutes: 1))
-          .toIso8601String();
-      final windowEnd = utcDate
-          .add(const Duration(minutes: 1))
-          .toIso8601String();
-
-      await _client
-          .from('runs')
-          .update({'workout_type': workoutType})
-          .eq('user_id', _userId!)
-          .gte('date', windowStart)
-          .lte('date', windowEnd);
+      await _matchRun(
+        _client.from('runs').update({'workout_type': workoutType}),
+        localRun,
+      );
       return true;
     } catch (e, stack) {
       debugPrint('[CloudSync] updateRunWorkoutType error: $e');
@@ -486,9 +431,56 @@ class CloudSyncService {
     }
   }
 
+  /// Narrows [query] to [run]'s cloud row: by its stored [RunRecord.cloudId]
+  /// when known, otherwise by the ±1-minute date window runs synced before
+  /// cloud ids were stored still rely on.
+  PostgrestFilterBuilder<T> _matchRun<T>(
+    PostgrestFilterBuilder<T> query,
+    RunRecord run,
+  ) {
+    final scoped = query.eq('user_id', _userId!);
+    final id = run.cloudId;
+    if (id != null) return scoped.eq('id', id);
+    final utc = run.date.toUtc();
+    return scoped
+        .gte('date', utc.subtract(const Duration(minutes: 1)).toIso8601String())
+        .lte('date', utc.add(const Duration(minutes: 1)).toIso8601String());
+  }
+
+  /// The Supabase `runs.id` for [run]: the stored [RunRecord.cloudId], else
+  /// resolved by date + distance and saved locally so the lookup only ever
+  /// happens once per run. Null when signed out, not uploaded yet, or offline.
+  Future<int?> cloudIdFor(RunRecord run) async {
+    if (run.cloudId != null) return run.cloudId;
+    final id = await resolveCloudRunId(
+      date: run.date,
+      distanceKm: run.distanceKm,
+    );
+    if (id != null && run.id != null) {
+      try {
+        await DatabaseService.instance.setRunCloudId(run.id!, id);
+      } catch (e) {
+        debugPrint('[CloudSync] could not store cloud id: $e');
+      }
+    }
+    return id;
+  }
+
+  /// [cloudIdFor] for the local run with SQLite id [localRunId]. Falls back to
+  /// a [date] + [distanceKm] lookup when that run isn't on this phone.
+  Future<int?> cloudIdForLocalRun(
+    int localRunId, {
+    required DateTime date,
+    required double distanceKm,
+  }) async {
+    final run = await _getLocalRun(localRunId);
+    if (run != null) return cloudIdFor(run);
+    return resolveCloudRunId(date: date, distanceKm: distanceKm);
+  }
+
   /// Best-effort resolve of the Supabase `runs.id` for a locally-recorded run,
-  /// matched by a ±1-minute date window + a close distance (mirrors
-  /// [updateRunRpe]'s approach) — there is no persisted local↔cloud id mapping.
+  /// matched by a ±1-minute date window + a close distance. Prefer
+  /// [cloudIdFor], which reads (and stores) the id on the local row.
   /// Used to point comments (`activity_comments.run_id`) at the right cloud
   /// row when an [ActivityDetail] only carries a local SQLite id. Returns null
   /// when signed out, unsynced, or no match is found.
@@ -597,8 +589,10 @@ class CloudSyncService {
     try {
       return await fetch('*, run_telemetry(*)');
     } on PostgrestException catch (e) {
-      debugPrint('CloudSync: telemetry embed unavailable (${e.code}) - '
-          'restoring summaries only');
+      debugPrint(
+        'CloudSync: telemetry embed unavailable (${e.code}) - '
+        'restoring summaries only',
+      );
       return fetch('*');
     }
   }
@@ -638,6 +632,7 @@ class CloudSyncService {
       source: row['source'] as String?,
       sourceApp: row['source_app'] as String?,
       externalId: row['external_id'] as String?,
+      cloudId: (row['id'] as num?)?.toInt(),
     );
   }
 
@@ -647,18 +642,41 @@ class CloudSyncService {
   Future<(int, int, int)> _restoreRows(List<Map<String, dynamic>> rows) async {
     final localDates = await DatabaseService.instance.getAllRunDates();
     final missing = await DatabaseService.instance.getRunsMissingData();
+    final noCloudId = await DatabaseService.instance.getRunsMissingCloudId();
+    // Runs deleted on this phone whose cloud delete hasn't gone through yet:
+    // never bring them back.
+    final deleting = await DatabaseService.instance.getPendingCloudDeletes();
     var restored = 0, skipped = 0, backfilled = 0;
     for (final row in rows) {
       try {
+        if (isPendingDelete(row, deleting)) {
+          skipped++;
+          continue;
+        }
         final cloud = recordFromCloudRow(row);
-        bool near(DateTime d) =>
-            d.difference(cloud.date).inSeconds.abs() < 60;
+        bool near(DateTime d) => d.difference(cloud.date).inSeconds.abs() < 60;
         if (!localDates.any(near)) {
+          // Re-check right before inserting: the athlete may have deleted
+          // this run while the restore was running.
+          final queuedNow = await DatabaseService.instance
+              .getPendingCloudDeletes();
+          if (isPendingDelete(row, queuedNow)) {
+            skipped++;
+            continue;
+          }
           await DatabaseService.instance.insertRun(cloud);
           restored++;
           continue;
         }
         skipped++;
+        final cloudId = cloud.cloudId;
+        if (cloudId != null) {
+          for (final (id, date, km) in noCloudId) {
+            if (near(date) && (km - cloud.distanceKm).abs() < 0.05) {
+              await DatabaseService.instance.setRunCloudId(id, cloudId);
+            }
+          }
+        }
         for (final local in missing.where((m) => near(m.date))) {
           final ok = !local.hasSamples && cloud.trackSamples.isNotEmpty
               ? await DatabaseService.instance.updateRunTelemetry(
@@ -723,12 +741,209 @@ class CloudSyncService {
     }
   }
 
+  // ── Delete one run (phone + cloud) ────────────────────────────────────────
+
+  /// Deletes run [localRunId] from this phone and, when it had been uploaded,
+  /// from the cloud too — so it also leaves friends' feeds (its telemetry,
+  /// comments and reactions cascade with the `runs` row). The cloud delete is
+  /// queued in the same local transaction and pushed straight away; offline
+  /// or signed out, it is retried on the next [syncPendingRuns].
+  Future<void> deleteRun(int localRunId) async {
+    String? uid;
+    try {
+      uid = _userId;
+    } catch (_) {
+      // Supabase never initialised (tests, preview harnesses).
+    }
+    await RunPhotoService.instance.deleteLocalFilesForRun(localRunId);
+    await DatabaseService.instance.deleteRun(localRunId, userId: uid);
+    unawaited(pushPendingDeletes());
+  }
+
+  /// Uploads queued run photos and pushes photo deletes / reorders (see
+  /// [RunPhotoService.pushPending]). First fills in the cloud id of any
+  /// synced run that has photos waiting, so photos added to runs synced before
+  /// cloud ids were stored still go up. Returns photos still pending.
+  Future<int> pushRunPhotos() async {
+    try {
+      if (_userId == null) return 0;
+      final runIds = await DatabaseService.instance
+          .getRunIdsWithPendingPhotos();
+      for (final id in runIds) {
+        final run = await _getLocalRun(id);
+        if (run != null && run.syncedToCloud && run.cloudId == null) {
+          await cloudIdFor(run);
+        }
+      }
+    } catch (e) {
+      // Supabase not initialised / offline: the push below copes.
+      debugPrint('CloudSync: photo cloud-id backfill skipped: $e');
+    }
+    return RunPhotoService.instance.pushPending();
+  }
+
+  /// Removes the cloud rows of runs deleted on this phone. A queued delete is
+  /// dropped once its row is gone (or turns out never to have been uploaded)
+  /// and kept for the next sync on any error. Deletes queued under another
+  /// account wait until that account signs in again. Returns how many queued
+  /// deletes are still pending. Never throws.
+  Future<int> pushPendingDeletes() async {
+    final queued = await DatabaseService.instance.getPendingCloudDeletes();
+    var left = queued.length;
+    if (left == 0) return 0;
+    String? uid;
+    try {
+      uid = _userId;
+    } catch (_) {
+      return left;
+    }
+    if (uid == null) return left;
+    for (final q in queued) {
+      final owner = q['user_id'] as String?;
+      if (owner != null && owner != uid) continue;
+      final queueId = q['id'] as int;
+      // Queued while signed out and with no stored cloud id: there's no way
+      // to tell whose run it was, so never guess by date + distance (it could
+      // hit this account's own run at the same time).
+      if (owner == null && q['cloud_id'] == null) {
+        await DatabaseService.instance.removePendingCloudDelete(queueId);
+        left--;
+        continue;
+      }
+      try {
+        final ids = await _cloudIdsToDelete(q, uid);
+        // Photo objects first: their rows cascade with the run, the objects
+        // in Storage don't. A failure keeps the whole delete queued.
+        for (final id in ids) {
+          await RunPhotoService.instance.removeCloudObjectsForRun(uid, id);
+        }
+        if (ids.isNotEmpty && !await _deleteCloudRows(ids, uid)) continue;
+        await DatabaseService.instance.removePendingCloudDelete(queueId);
+        left--;
+      } on PostgrestException catch (e, stack) {
+        // The server refused (policy, schema): worth knowing about.
+        debugPrint('CloudSync: cloud delete refused: ${e.code} ${e.message}');
+        FirebaseCrashlytics.instance.recordError(
+          e,
+          stack,
+          reason: 'cloud run delete failed (stays queued)',
+        );
+      } catch (e) {
+        // Offline / timeout — retried on the next sync.
+        debugPrint('CloudSync: cloud delete deferred: $e');
+      }
+    }
+    return left;
+  }
+
+  /// Deletes this user's cloud runs [ids]. True once none of them exist any
+  /// more. An RLS-denied delete returns no error — just no rows — so rows
+  /// that weren't deleted are checked: already gone (another device) is fine,
+  /// still there means the delete was refused and stays queued.
+  Future<bool> _deleteCloudRows(List<int> ids, String uid) async {
+    final deleted = await _client
+        .from('runs')
+        .delete()
+        .eq('user_id', uid)
+        .inFilter('id', ids)
+        .select('id');
+    if ((deleted as List).length >= ids.length) return true;
+    final remaining = await _client
+        .from('runs')
+        .select('id')
+        .eq('user_id', uid)
+        .inFilter('id', ids);
+    if ((remaining as List).isEmpty) return true;
+    FirebaseCrashlytics.instance.recordError(
+      StateError('cloud run delete removed no rows'),
+      StackTrace.current,
+      reason: 'cloud run delete refused silently (stays queued)',
+    );
+    return false;
+  }
+
+  /// Cloud `runs.id`s a queued delete [q] refers to: its stored id, or the
+  /// single closest row by time matching its date + distance (runs synced
+  /// before ids were stored). Throws on network / server errors so the delete
+  /// stays queued.
+  Future<List<int>> _cloudIdsToDelete(
+    Map<String, dynamic> q,
+    String uid,
+  ) async {
+    final id = q['cloud_id'] as int?;
+    if (id != null) return [id];
+    final date = DateTime.parse(q['run_date'] as String).toUtc();
+    final rows = await _client
+        .from('runs')
+        .select('id, distance_km, date')
+        .eq('user_id', uid)
+        .gte(
+          'date',
+          date.subtract(const Duration(minutes: 1)).toIso8601String(),
+        )
+        .lte('date', date.add(const Duration(minutes: 1)).toIso8601String());
+    final match = closestRunId(
+      (rows as List).cast<Map<String, dynamic>>(),
+      date: date,
+      distanceKm: (q['distance_km'] as num).toDouble(),
+    );
+    return match == null ? const [] : [match];
+  }
+
+  /// The id of the cloud row in [rows] (`id`, `distance_km`, `date`) within
+  /// 0.05 km of [distanceKm] and closest in time to [date] — one row at most,
+  /// so a date-window match can never delete two runs.
+  @visibleForTesting
+  static int? closestRunId(
+    List<Map<String, dynamic>> rows, {
+    required DateTime date,
+    required double distanceKm,
+  }) {
+    int? best;
+    Duration? bestGap;
+    for (final r in rows) {
+      final km = (r['distance_km'] as num?)?.toDouble();
+      final when = DateTime.tryParse(r['date'] as String? ?? '');
+      if (km == null || when == null || (km - distanceKm).abs() >= 0.05) {
+        continue;
+      }
+      final gap = when.difference(date).abs();
+      if (bestGap == null || gap < bestGap) {
+        best = (r['id'] as num).toInt();
+        bestGap = gap;
+      }
+    }
+    return best;
+  }
+
+  /// True when cloud `runs` [row] belongs to a run deleted on this phone whose
+  /// cloud delete is still queued ([queued] = pending_cloud_deletes rows).
+  @visibleForTesting
+  static bool isPendingDelete(
+    Map<String, dynamic> row,
+    List<Map<String, dynamic>> queued,
+  ) {
+    if (queued.isEmpty) return false;
+    final id = (row['id'] as num?)?.toInt();
+    final date = DateTime.parse(row['date'] as String);
+    final km = (row['distance_km'] as num).toDouble();
+    return queued.any((q) {
+      final qid = q['cloud_id'] as int?;
+      if (qid != null) return qid == id;
+      final qDate = DateTime.parse(q['run_date'] as String);
+      return qDate.difference(date).inSeconds.abs() < 60 &&
+          ((q['distance_km'] as num).toDouble() - km).abs() < 0.05;
+    });
+  }
+
   // ── Delete all cloud runs for this user (GDPR) ────────────────────────────
 
   Future<bool> deleteAllCloudRuns() async {
     if (!isSignedIn) return false;
 
     try {
+      // Storage objects can't cascade with the rows — remove them first.
+      await RunPhotoService.instance.removeAllCloudObjects(_userId!);
       await _client.from('runs').delete().eq('user_id', _userId!);
       return true;
     } catch (e, stack) {

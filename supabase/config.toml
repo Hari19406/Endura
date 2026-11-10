@@ -5,3 +5,7 @@ verify_jwt = false
 
 [functions.send-social-push]
 verify_jwt = false
+
+# Weekly cron (pg_cron + pg_net); authenticated by the x-worker-secret header.
+[functions.sweep-run-photos]
+verify_jwt = false

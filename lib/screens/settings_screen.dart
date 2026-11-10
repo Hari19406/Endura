@@ -6,6 +6,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/database_service.dart';
 import '../services/cloud_sync_service.dart';
+import '../services/run_photo_service.dart';
 import '../services/push_notification_service.dart';
 import '../services/training_days_service.dart';
 import '../services/profile_service.dart';
@@ -340,6 +341,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await PushNotificationService.instance.clearOnSignOut();
       await Supabase.instance.client.auth.signOut();
       await DatabaseService.instance.deleteAllRuns();
+      await RunPhotoService.instance.deleteAllLocalFiles();
       await DatabaseService.instance.deleteAllSnapshots();
       if (mounted) {
         Navigator.of(context).pushAndRemoveUntil(
@@ -473,6 +475,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         debugPrint('[Settings] local signOut after delete failed: $e');
       }
       await DatabaseService.instance.deleteAllRuns();
+      await RunPhotoService.instance.deleteAllLocalFiles();
+      await DatabaseService.instance.clearPendingCloudDeletes();
       await DatabaseService.instance.deleteAllSnapshots();
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();

@@ -17,6 +17,7 @@ import '../services/profile_service.dart';
 import '../services/user_name_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/database_service.dart';
+import '../services/cloud_sync_service.dart';
 import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/glass_header_actions.dart';
@@ -161,7 +162,7 @@ class _WatchImportScreenState extends State<WatchImportScreen>
           onDelete: id == null
               ? null
               : () async {
-                  await DatabaseService.instance.deleteRun(id);
+                  await CloudSyncService.instance.deleteRun(id);
                   ProfileService.instance.refreshRunAggregates();
                 },
         ),

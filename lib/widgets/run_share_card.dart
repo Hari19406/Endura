@@ -15,6 +15,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'glass_surface.dart';
 import 'route_trace_painter.dart';
+import 'run_photos_section.dart';
 import 'share_card_painters.dart';
 import '../services/analytics_service.dart';
 import '../services/location_service.dart';
@@ -201,22 +202,35 @@ String _backdropLabel(ShareBackdrop b) => switch (b) {
 /// Opens a bottom sheet with a story-format preview of the run card, a
 /// template picker, backdrop / unit / accent controls and quick share/save
 /// actions.
+///
+/// [loadRunPhotos] supplies the run's own photos: when it returns any, "Your
+/// photo" offers them first (with the gallery as a fallback).
 Future<void> showRunShareSheet(
   BuildContext context,
   ShareRunData data, {
   required String source,
+  Future<List<RunPhotoImage>> Function()? loadRunPhotos,
 }) {
   return showGlassBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => _RunShareSheet(data: data, source: source),
+    builder: (_) => _RunShareSheet(
+      data: data,
+      source: source,
+      loadRunPhotos: loadRunPhotos,
+    ),
   );
 }
 
 class _RunShareSheet extends StatefulWidget {
   final ShareRunData data;
   final String source;
-  const _RunShareSheet({required this.data, required this.source});
+  final Future<List<RunPhotoImage>> Function()? loadRunPhotos;
+  const _RunShareSheet({
+    required this.data,
+    required this.source,
+    this.loadRunPhotos,
+  });
 
   @override
   State<_RunShareSheet> createState() => _RunShareSheetState();
@@ -226,7 +240,7 @@ class _RunShareSheetState extends State<_RunShareSheet> {
   final GlobalKey _cardKey = GlobalKey();
   ShareCardTemplate _template = ShareCardTemplate.dayStamp;
   ShareBackdrop _backdrop = ShareBackdrop.transparent;
-  File? _photo;
+  ImageProvider? _photo;
   late bool _useMiles = widget.data.useMiles;
   Color? _accent;
   String? _city;
@@ -398,7 +412,23 @@ class _RunShareSheetState extends State<_RunShareSheet> {
       setState(() => _backdrop = b);
       return;
     }
-    // Re-tapping "Your photo" swaps the picture.
+    // Re-tapping "Your photo" swaps the picture. The run's own photos come
+    // first when it has any.
+    final runPhotos = await widget.loadRunPhotos?.call() ?? const [];
+    if (!mounted) return;
+    if (runPhotos.isNotEmpty) {
+      final choice = await showGlassBottomSheet<Object>(
+        context: context,
+        builder: (_) => _RunPhotoChooserSheet(images: runPhotos),
+      );
+      if (!mounted || choice == null) return;
+      if (choice is RunPhotoImage) {
+        final provider = choice.display ?? choice.thumb;
+        if (provider == null) return;
+        await _usePhoto(provider);
+        return;
+      }
+    }
     try {
       final picked = await ImagePicker().pickImage(
         source: ImageSource.gallery,
@@ -406,15 +436,38 @@ class _RunShareSheetState extends State<_RunShareSheet> {
         imageQuality: 92,
       );
       if (picked == null || !mounted) return;
-      setState(() {
-        _photo = File(picked.path);
-        _backdrop = ShareBackdrop.photo;
-      });
+      await _usePhoto(FileImage(File(picked.path)));
     } catch (e) {
       debugPrint('[RunShareSheet] photo pick failed: $e');
       _showError('Couldn\'t open your photos');
     }
   }
+
+  /// Loads [provider] before switching to it, so an export right away
+  /// already includes the photo.
+  Future<void> _usePhoto(ImageProvider provider) async {
+    var failed = false;
+    await precacheImage(
+      _exportImage(provider),
+      context,
+      onError: (e, _) {
+        failed = true;
+        debugPrint('[RunShareSheet] photo preload failed: $e');
+      },
+    );
+    if (!mounted) return;
+    if (failed) {
+      _showError("Couldn't load that photo");
+      return;
+    }
+    setState(() {
+      _photo = provider;
+      _backdrop = ShareBackdrop.photo;
+    });
+  }
+
+  static ImageProvider _exportImage(ImageProvider p) =>
+      ResizeImage.resizeIfNeeded(1080, null, p);
 
   Future<void> _openLayoutPicker() async {
     HapticFeedback.selectionClick();
@@ -596,10 +649,9 @@ class _RunShareSheetState extends State<_RunShareSheet> {
                         ),
                       if (_bakesPhoto)
                         Positioned.fill(
-                          child: Image.file(
-                            _photo!,
+                          child: Image(
+                            image: _exportImage(_photo!),
                             fit: BoxFit.cover,
-                            cacheWidth: 1080,
                           ),
                         ),
                       RunShareCard(
@@ -3559,4 +3611,76 @@ class _CheckerboardPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CheckerboardPainter oldDelegate) => false;
+}
+
+/// "Your photo" chooser when the run has photos: pick one of them, or fall
+/// back to the gallery. Pops a [RunPhotoImage], `'gallery'`, or null.
+class _RunPhotoChooserSheet extends StatelessWidget {
+  final List<RunPhotoImage> images;
+  const _RunPhotoChooserSheet({required this.images});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: c.divider,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Choose a background',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: c.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Photos from this run',
+              style: TextStyle(fontSize: 12, color: c.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final image in images)
+                  RunPhotoTile(
+                    key: ValueKey('share-run-photo-${image.photo.id}'),
+                    image: image,
+                    size: 92,
+                    onTap: () => Navigator.pop(context, image),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              key: const Key('share-photo-from-gallery'),
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(PhosphorIconsRegular.images, color: c.chartAccent),
+              title: Text(
+                'Choose from gallery',
+                style: TextStyle(color: c.textPrimary, fontSize: 14),
+              ),
+              onTap: () => Navigator.pop(context, 'gallery'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

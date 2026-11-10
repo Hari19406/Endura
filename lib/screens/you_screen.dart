@@ -14,6 +14,7 @@ import '../services/shoe_service.dart';
 import '../services/social_service.dart';
 import 'settings_screen.dart';
 import '../utils/database_service.dart';
+import '../services/cloud_sync_service.dart';
 import 'activity_detail_screen.dart';
 import 'feedback_screen.dart';
 import '../utils/refreshable.dart';
@@ -268,7 +269,7 @@ class _YouScreenState extends State<YouScreen>
           onDelete: id == null
               ? null
               : () async {
-                  await DatabaseService.instance.deleteRun(id);
+                  await CloudSyncService.instance.deleteRun(id);
                   // The next-fastest effort may now be a PR — refresh the
                   // public aggregates so they keep matching.
                   ProfileService.instance.refreshRunAggregates();

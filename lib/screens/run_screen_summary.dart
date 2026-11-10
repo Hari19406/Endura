@@ -33,6 +33,7 @@ import '../utils/unit_utils.dart';
 import '../utils/workout_type_style.dart';
 import '../widgets/run_share_card.dart';
 import '../widgets/run_title_field.dart';
+import '../widgets/run_photos_section.dart';
 import '../utils/map_tile_support.dart';
 import '../utils/plan_goal_copy.dart';
 import '../engines/plan/walk_run_program.dart' show isIntroGoal;
@@ -100,6 +101,10 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
   bool _engineProcessed = false;
   late final String _defaultTitle;
   late final TextEditingController _titleController;
+
+  /// SQLite id of this run once its save is confirmed — enables the photos
+  /// card. Null for runs too short to be saved.
+  int? _savedRunId;
   late Future<_SummaryData> _summaryFuture;
   bool _useMiles = UnitUtils.useMilesNotifier.value;
 
@@ -160,6 +165,9 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
               widget.scheduledContext?.weekNumber ?? widget.scheduledWeekNumber,
         );
     _titleController = TextEditingController(text: _defaultTitle);
+    _savedRunRecord().then((r) {
+      if (mounted && r?.id != null) setState(() => _savedRunId = r!.id);
+    });
     _summaryFuture = _buildSummaryData();
     UnitUtils.useMilesNotifier.addListener(_onUnitPrefChanged);
   }
@@ -226,7 +234,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
       try {
         final runs = await DatabaseService.instance.getRecentRuns(limit: 1);
         if (runs.isNotEmpty && runs.first.id != null) {
-          await DatabaseService.instance.deleteRun(runs.first.id!);
+          await CloudSyncService.instance.deleteRun(runs.first.id!);
           // This run was already counted in the public aggregates when it was
           // saved; refresh so a PR it set doesn't linger.
           ProfileService.instance.refreshRunAggregates();
@@ -406,6 +414,9 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
         rpe: _rpe,
       ),
       source: 'run_summary',
+      loadRunPhotos: record?.id == null
+          ? null
+          : () => loadRunPhotoImages(localRunId: record!.id),
     );
   }
 
@@ -539,6 +550,13 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                               ],
                               _buildStatsCard(),
                               const SizedBox(height: 12),
+                              if (_savedRunId != null) ...[
+                                RunPhotosSection(
+                                  localRunId: _savedRunId,
+                                  source: 'summary',
+                                ),
+                                const SizedBox(height: 12),
+                              ],
                               _buildPaceCard(),
                               const SizedBox(height: 12),
                               if (!widget.isFreeRun) ...[

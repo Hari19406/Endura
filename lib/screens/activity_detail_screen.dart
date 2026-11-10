@@ -29,6 +29,7 @@ import '../widgets/best_effort_rank_badge.dart';
 import '../widgets/matched_run_card.dart';
 import '../widgets/rename_run_sheet.dart';
 import '../widgets/run_comments_sheet.dart';
+import '../widgets/run_photos_section.dart';
 import '../widgets/run_share_card.dart';
 import '../widgets/split_strategy_card.dart';
 import '../widgets/route_map_preview.dart';
@@ -97,10 +98,11 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   late int _commentCount = widget.activity.commentCount;
   bool _reactionBusy = false;
 
-  /// Resolved once per screen instance — comments and reactions both need the
-  /// true Supabase `runs.id`; see [ActivityDetail.runIdIsCloud].
-  int? _resolvedCloudRunId;
-  bool _cloudRunIdResolveAttempted = false;
+  /// The lookup of the true Supabase `runs.id` (comments, reactions, photos
+  /// all need it; see [ActivityDetail.runIdIsCloud]). Shared by concurrent
+  /// callers; dropped when it found nothing, so a later tap retries (the run
+  /// may have synced since).
+  Future<int?>? _cloudRunIdLookup;
 
   /// Live unit preference — every distance/pace on this screen renders in
   /// this unit; the underlying [ActivityDetail] data always stays km-based.
@@ -462,18 +464,31 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   /// [ActivityDetail.runId] is only a Supabase id — safe to use as-is — when
   /// [ActivityDetail.runIdIsCloud] is true (the Feed path). Runs opened from
   /// local storage (You/History) carry a local SQLite id instead, so the cloud
-  /// id is resolved by date + distance first; there's no persisted
-  /// local↔cloud mapping to read it from directly. Null when it can't be
+  /// id is read from that local run (`runs.cloud_id`), or resolved by
+  /// date + distance and stored when it isn't known yet. Null when it can't be
   /// resolved (offline, unsynced, no signed-in user).
   Future<int?> _resolveRunId() async {
     if (a.runIdIsCloud) return a.runId;
-    if (_cloudRunIdResolveAttempted) return _resolvedCloudRunId;
-    _cloudRunIdResolveAttempted = true;
-    _resolvedCloudRunId = await CloudSyncService.instance.resolveCloudRunId(
-      date: a.timestamp,
-      distanceKm: a.distanceKm,
-    );
-    return _resolvedCloudRunId;
+    final lookup = _cloudRunIdLookup ??= _lookUpCloudRunId();
+    final id = await lookup;
+    if (id == null && identical(_cloudRunIdLookup, lookup)) {
+      _cloudRunIdLookup = null;
+    }
+    return id;
+  }
+
+  Future<int?> _lookUpCloudRunId() {
+    final localId = a.runId;
+    return localId != null
+        ? CloudSyncService.instance.cloudIdForLocalRun(
+            localId,
+            date: a.timestamp,
+            distanceKm: a.distanceKm,
+          )
+        : CloudSyncService.instance.resolveCloudRunId(
+            date: a.timestamp,
+            distanceKm: a.distanceKm,
+          );
   }
 
   /// Opens the same comments bottom sheet the feed uses
@@ -579,6 +594,10 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         isPersonalBest: a.bestEfforts.any((e) => e.isPr),
       ),
       source: 'activity_detail',
+      // Own runs only: a friend's photos aren't yours to re-share.
+      loadRunPhotos: a.runId == null || a.runIdIsCloud
+          ? null
+          : () => loadRunPhotoImages(localRunId: a.runId),
     );
   }
 
@@ -696,6 +715,18 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   const SizedBox(height: 20),
                   _summaryGrid(c),
                   const SizedBox(height: 16),
+                  if (a.runId != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: RunPhotosSection(
+                        key: ValueKey('photos-${a.runId}-${a.runIdIsCloud}'),
+                        // Own (local) runs can be edited; Feed runs are
+                        // read-only cloud photos.
+                        localRunId: a.runIdIsCloud ? null : a.runId,
+                        cloudRunId: _resolveRunId,
+                        source: 'detail',
+                      ),
+                    ),
                   if (_shoes.isNotEmpty) ...[
                     _shoeCard(c),
                     const SizedBox(height: 16),
