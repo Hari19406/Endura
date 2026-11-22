@@ -14,6 +14,7 @@ import 'dart:math' as math;
 
 import '../services/athlete_physiology.dart';
 import 'run_source.dart';
+import 'run_visibility.dart';
 import '../services/best_efforts_service.dart';
 import '../utils/database_service.dart' show RunRecord, decodePolylineToPoints;
 import '../utils/gap_calculator.dart';
@@ -182,6 +183,18 @@ class ActivityDetail {
   final String title; // freeform run title
   final String? avatarUrl;
 
+  /// The athlete's words about the run, shown under the title. Null = none.
+  final String? description;
+
+  /// The viewer's own notes on their own run (never set for Feed runs).
+  final String? privateNotes;
+
+  /// Who can see the run (own runs only; Feed runs are visible by definition).
+  final RunVisibility visibility;
+
+  /// True when the athlete muted the run from feeds (own runs only).
+  final bool hideFromFeed;
+
   // ── Summary metrics ───────────────────────────────────────────────────────
   final double distanceKm;
   final String avgPace; // "m:ss" per km
@@ -254,6 +267,10 @@ class ActivityDetail {
     required this.location,
     required this.title,
     this.avatarUrl,
+    this.description,
+    this.privateNotes,
+    this.visibility = RunVisibility.everyone,
+    this.hideFromFeed = false,
     required this.distanceKm,
     required this.avgPace,
     required this.movingTime,
@@ -549,6 +566,7 @@ class ActivityDetail {
       location: run.location ?? '',
       title: run.title,
       avatarUrl: run.avatarUrl,
+      description: run.description,
       distanceKm: run.distanceKm,
       avgPace: run.averagePace,
       movingTime: Duration(seconds: run.durationSeconds),
@@ -786,6 +804,10 @@ class ActivityDetail {
       location: location ?? '',
       title: RunTitle.display(record.title, record.workoutType),
       avatarUrl: avatarUrl,
+      description: record.description,
+      privateNotes: record.privateNotes,
+      visibility: record.visibility,
+      hideFromFeed: record.hideFromFeed,
       distanceKm: record.distanceKm,
       avgPace: record.averagePace,
       movingTime: Duration(seconds: record.durationSeconds),

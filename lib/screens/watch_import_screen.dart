@@ -165,6 +165,8 @@ class _WatchImportScreenState extends State<WatchImportScreen>
                   await CloudSyncService.instance.deleteRun(id);
                   ProfileService.instance.refreshRunAggregates();
                 },
+          // The screen refreshes itself; nothing here shows the edited fields.
+          onEdited: id == null ? null : () {},
         ),
       ),
     );

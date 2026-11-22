@@ -431,6 +431,20 @@ class _RunFeedCardState extends State<RunFeedCard> {
                             height: 1.3,
                           ),
                         ),
+                        if (run.description case final text?) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            text,
+                            key: const Key('feed-run-description'),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: c.textSecondary,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         _stats(),
                         if (run.planName != null) ...[

@@ -444,6 +444,8 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
             paceZoneConfig: paceZones,
             bestEfforts: runEfforts,
           ),
+          // The screen refreshes itself; nothing here shows the edited fields.
+          onEdited: record.id == null ? null : () {},
         ),
       ),
     );

@@ -77,6 +77,7 @@ class FeedRun {
     this.planProgress,
     this.splits = const [],
     this.customTitle,
+    this.description,
     this.commentCount = 0,
     this.reactionCount = 0,
     this.viewerReacted = false,
@@ -90,6 +91,10 @@ class FeedRun {
   /// The athlete's own name for the run ([RunRecord.title], `runs.title`).
   /// Null for runs uploaded before titles existed.
   final String? customTitle;
+
+  /// The athlete's own words about the run (`runs.description`), set on the
+  /// Edit Activity screen. Null when there are none.
+  final String? description;
 
   /// The athlete's title when they set one; otherwise a readable label derived
   /// from the workout type the coach engine assigned (or "Free Run" for
@@ -153,6 +158,9 @@ class FeedRun {
           : null,
       splits: _decodeSplits(runRow['splits']),
       customTitle: runRow['title'] as String?,
+      description: (runRow['description'] as String?)?.trim().isNotEmpty == true
+          ? (runRow['description'] as String).trim()
+          : null,
       // Imported watch runs carry their app ("Garmin Connect"); live runs and
       // projects without the provenance columns fall back to Endura Tracker.
       source: RunSource.label(

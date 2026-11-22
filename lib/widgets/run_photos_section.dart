@@ -151,6 +151,14 @@ class RunPhotosSection extends StatefulWidget {
   /// Card padding/spacing to match the host screen's other cards.
   final EdgeInsetsGeometry padding;
 
+  /// Shows the owner's photos without the add / edit controls, and nothing at
+  /// all when there are none — the Activity screen, where photos are changed
+  /// from Edit Activity instead.
+  final bool readOnly;
+
+  /// Space around the card, dropped with it when there's nothing to show.
+  final EdgeInsetsGeometry margin;
+
   const RunPhotosSection({
     super.key,
     this.localRunId,
@@ -159,6 +167,8 @@ class RunPhotosSection extends StatefulWidget {
     this.service,
     this.picker,
     this.padding = const EdgeInsets.all(20),
+    this.readOnly = false,
+    this.margin = EdgeInsets.zero,
   });
 
   @override
@@ -177,6 +187,9 @@ class _RunPhotosSectionState extends State<RunPhotosSection> {
   int _loadSeq = 0;
 
   bool get _own => widget.localRunId != null;
+
+  /// The owner, on a surface that allows changes.
+  bool get _editable => _own && !widget.readOnly;
 
   @override
   void initState() {
@@ -327,7 +340,7 @@ class _RunPhotosSectionState extends State<RunPhotosSection> {
   @override
   Widget build(BuildContext context) {
     if (!_loaded) return const SizedBox.shrink();
-    if (!_own && _images.isEmpty) return const SizedBox.shrink();
+    if (!_editable && _images.isEmpty) return const SizedBox.shrink();
     final c = context.colors;
     final stuck = _images.any(
       (i) =>
@@ -338,6 +351,7 @@ class _RunPhotosSectionState extends State<RunPhotosSection> {
     return Container(
       key: const Key('run-photos-section'),
       width: double.infinity,
+      margin: widget.margin,
       decoration: glassCardDecoration(
         c,
         borderRadius: BorderRadius.circular(16),
@@ -359,7 +373,7 @@ class _RunPhotosSectionState extends State<RunPhotosSection> {
                   ),
                 ),
               ),
-              if (_own && _images.isNotEmpty)
+              if (_editable && _images.isNotEmpty)
                 GestureDetector(
                   key: const Key('run-photos-edit'),
                   behavior: HitTestBehavior.opaque,
@@ -379,14 +393,14 @@ class _RunPhotosSectionState extends State<RunPhotosSection> {
             ],
           ),
           const SizedBox(height: 12),
-          if (_own && _images.isEmpty)
+          if (_editable && _images.isEmpty)
             _UploadBox(busy: _busy, onTap: _add)
           else
             SizedBox(
               height: 96,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                itemCount: _images.length + (_own && _room > 0 ? 1 : 0),
+                itemCount: _images.length + (_editable && _room > 0 ? 1 : 0),
                 separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (context, i) {
                   if (i == _images.length) {

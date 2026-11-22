@@ -8,6 +8,8 @@ import 'stats.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart';
 import '../services/best_efforts_service.dart';
+import '../models/run_details.dart';
+import '../models/run_visibility.dart';
 import '../models/run_weather.dart';
 import 'observed_performance.dart' show ObservedEffort, ObservedPerformance;
 import 'race_history.dart' show RaceRun;
@@ -96,6 +98,16 @@ class RunRecord {
   // a date-window match. ────────────────────────────────────────────────────
   final int? cloudId;
 
+  // ── Edit Activity fields. [description] is public with the run;
+  // [privateNotes] are the athlete's own (cloud copy in the owner-only
+  // `run_telemetry` table). [visibility] decides who can see the run and
+  // [hideFromFeed] keeps it out of followers' feeds while it stays on the
+  // profile. Null / everyone / false for runs saved before these existed. ──
+  final String? description;
+  final String? privateNotes;
+  final RunVisibility visibility;
+  final bool hideFromFeed;
+
   const RunRecord({
     this.id,
     required this.distanceKm,
@@ -125,6 +137,10 @@ class RunRecord {
     this.externalId,
     this.telemetrySynced = false,
     this.cloudId,
+    this.description,
+    this.privateNotes,
+    this.visibility = RunVisibility.everyone,
+    this.hideFromFeed = false,
   });
 
   Map<String, dynamic> toMap() => {
@@ -159,6 +175,10 @@ class RunRecord {
     if (sourceApp != null) 'source_app': sourceApp,
     if (externalId != null) 'external_id': externalId,
     if (cloudId != null) 'cloud_id': cloudId,
+    if (description != null) 'description': description,
+    if (privateNotes != null) 'private_notes': privateNotes,
+    if (visibility != RunVisibility.everyone) 'visibility': visibility.dbValue,
+    if (hideFromFeed) 'hide_from_feed': 1,
   };
 
   factory RunRecord.fromMap(Map<String, dynamic> map) => RunRecord(
@@ -193,6 +213,10 @@ class RunRecord {
     externalId: map['external_id'] as String?,
     telemetrySynced: (map['telemetry_synced'] as int? ?? 0) == 1,
     cloudId: map['cloud_id'] as int?,
+    description: map['description'] as String?,
+    privateNotes: map['private_notes'] as String?,
+    visibility: RunVisibility.parse(map['visibility']),
+    hideFromFeed: (map['hide_from_feed'] as int? ?? 0) == 1,
   );
 
   static List<Map<String, dynamic>> _decodeSplits(String? json) {
@@ -378,7 +402,9 @@ class DatabaseService {
       //       still has to be removed)
       // v18 → added `run_photos` (photos attached to runs; also the upload
       //       outbox — see RunPhotoService)
-      version: 18,
+      // v19 → added `runs.description`, `runs.private_notes`,
+      //       `runs.visibility`, `runs.hide_from_feed` (Edit Activity)
+      version: 19,
       onCreate: (db, _) => _createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         // Each migration block is additive and guarded by the old version so
@@ -600,6 +626,23 @@ class DatabaseService {
           await db.execute(_createRunPhotosTableSql);
           await db.execute(_createRunPhotosIndexSql);
         }
+
+        if (oldVersion < 19) {
+          // v18 → v19: Edit Activity fields. Existing runs keep today's
+          // behaviour: no text, visible as before, shown in feeds.
+          for (final col in [
+            'description TEXT',
+            'private_notes TEXT',
+            "visibility TEXT NOT NULL DEFAULT 'everyone'",
+            'hide_from_feed INTEGER NOT NULL DEFAULT 0',
+          ]) {
+            try {
+              await db.execute('ALTER TABLE runs ADD COLUMN $col');
+            } catch (e) {
+              debugPrint('[DB] $col already exists, skipping: $e');
+            }
+          }
+        }
       },
     );
   }
@@ -637,7 +680,11 @@ class DatabaseService {
         source            TEXT,
         source_app        TEXT,
         external_id       TEXT,
-        cloud_id          INTEGER
+        cloud_id          INTEGER,
+        description       TEXT,
+        private_notes     TEXT,
+        visibility        TEXT    NOT NULL DEFAULT 'everyone',
+        hide_from_feed    INTEGER NOT NULL DEFAULT 0
       )
     ''');
     await db.execute('''
@@ -1579,6 +1626,43 @@ class DatabaseService {
       debugPrint('[DB] updateRunTitle error: $e');
       FirebaseCrashlytics.instance.recordError(e, stack);
       return false;
+    }
+  }
+
+  /// Saves an Edit Activity change (title, description, private notes, RPE,
+  /// race mark, visibility, feed mute) in one write. Returns true if the run
+  /// exists and was updated; false and logs on any error — never throws.
+  Future<bool> updateRunDetails(int runId, RunDetails details) async {
+    try {
+      final db = await database;
+      final affected = await db.update(
+        'runs',
+        details.toLocalRow(),
+        where: 'id = ?',
+        whereArgs: [runId],
+      );
+      return affected > 0;
+    } catch (e, stack) {
+      debugPrint('[DB] updateRunDetails error: $e');
+      FirebaseCrashlytics.instance.recordError(e, stack);
+      return false;
+    }
+  }
+
+  /// Flags run [runId]'s summary row (and, with [telemetry], its owner-only
+  /// telemetry row) for re-upload on the next sync — used when an edit
+  /// couldn't reach the cloud right away.
+  Future<void> markRunNeedsResync(int runId, {bool telemetry = false}) async {
+    try {
+      final db = await database;
+      await db.update(
+        'runs',
+        {'synced_to_cloud': 0, if (telemetry) 'telemetry_synced': 0},
+        where: 'id = ?',
+        whereArgs: [runId],
+      );
+    } catch (e) {
+      debugPrint('[DB] markRunNeedsResync error: $e');
     }
   }
 

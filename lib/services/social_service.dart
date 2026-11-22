@@ -176,12 +176,24 @@ class SupabaseFeedStore implements FeedStore {
     required int limit,
   }) async {
     if (userIds.isEmpty) return [];
-    var query = _c.from('runs').select().inFilter('user_id', userIds);
-    if (before != null) {
-      query = query.lt('date', before.toUtc().toIso8601String());
+    Future<List<Map<String, dynamic>>> fetch({required bool skipMuted}) async {
+      var query = _c.from('runs').select().inFilter('user_id', userIds);
+      // Muted runs stay on the athlete's profile but never reach a feed.
+      if (skipMuted) query = query.eq('hide_from_feed', false);
+      if (before != null) {
+        query = query.lt('date', before.toUtc().toIso8601String());
+      }
+      final rows = await query.order('date', ascending: false).limit(limit);
+      return (rows as List).cast<Map<String, dynamic>>();
     }
-    final rows = await query.order('date', ascending: false).limit(limit);
-    return (rows as List).cast<Map<String, dynamic>>();
+
+    try {
+      return await fetch(skipMuted: true);
+    } on PostgrestException catch (e) {
+      // A project without the column yet has no muted runs either.
+      if (e.code != '42703' || !e.message.contains('hide_from_feed')) rethrow;
+      return fetch(skipMuted: false);
+    }
   }
 
   @override

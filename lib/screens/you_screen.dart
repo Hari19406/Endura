@@ -254,7 +254,7 @@ class _YouScreenState extends State<YouScreen>
         ? const <RunBestEffort>[]
         : await DatabaseService.instance.getRunBestEfforts(id.toString());
     if (!mounted) return;
-    var renamed = false;
+    var edited = false;
     final deleted = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => ActivityDetailScreen(
@@ -274,13 +274,13 @@ class _YouScreenState extends State<YouScreen>
                   // public aggregates so they keep matching.
                   ProfileService.instance.refreshRunAggregates();
                 },
-          onRenamed: id == null ? null : (_) => renamed = true,
+          onEdited: id == null ? null : () => edited = true,
         ),
       ),
     );
     if (deleted == true) {
       loadData();
-    } else if (renamed) {
+    } else if (edited) {
       _reloadRunRecords();
     }
   }

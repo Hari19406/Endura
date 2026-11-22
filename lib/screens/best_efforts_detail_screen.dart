@@ -130,6 +130,8 @@ class _BestEffortsDetailScreenState extends State<BestEffortsDetailScreen>
             await CloudSyncService.instance.deleteRun(id);
             ProfileService.instance.refreshRunAggregates();
           },
+          // The screen refreshes itself; nothing here shows the edited fields.
+          onEdited: () {},
         ),
       ),
     );

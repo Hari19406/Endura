@@ -10,10 +10,12 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/activity_telemetry.dart';
 import '../models/run_source.dart';
+import '../models/run_visibility.dart';
 import '../models/shoe.dart';
 import '../services/analytics_service.dart';
 import '../services/best_efforts_service.dart';
 import '../services/cloud_sync_service.dart';
+import '../services/location_service.dart';
 import '../services/shoe_service.dart';
 import '../services/social_service.dart';
 import '../theme/app_colors.dart';
@@ -21,19 +23,20 @@ import '../utils/database_service.dart';
 import '../utils/matched_run_comparison.dart';
 import '../utils/pace_analytics.dart';
 import '../utils/route_matcher.dart';
+import '../utils/run_title.dart';
 import '../utils/split_strategy.dart';
 import '../utils/run_effort_analytics.dart';
 import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/best_effort_rank_badge.dart';
 import '../widgets/matched_run_card.dart';
-import '../widgets/rename_run_sheet.dart';
 import '../widgets/run_comments_sheet.dart';
 import '../widgets/run_photos_section.dart';
 import '../widgets/run_share_card.dart';
 import '../widgets/split_strategy_card.dart';
 import '../widgets/route_map_preview.dart';
 import '../widgets/route_endpoint_markers.dart';
+import 'edit_activity_screen.dart' show EditActivityScreen, visibilityIcon;
 import 'route_map_fullscreen_screen.dart';
 import '../widgets/glass_card.dart';
 
@@ -55,9 +58,9 @@ class ActivityDetailScreen extends StatefulWidget {
   /// (the History tab refreshes on that result).
   final Future<void> Function()? onDelete;
 
-  /// Supplied only for the viewer's own local runs — makes the title tappable
-  /// to rename. Fired with the new title once it's saved.
-  final ValueChanged<String>? onRenamed;
+  /// Supplied only for the viewer's own local runs — adds the app-bar Edit
+  /// button (Edit Activity). Fired after an edit is saved.
+  final VoidCallback? onEdited;
 
   /// The caller's current "reacted" state for this activity (e.g. a feed
   /// card's own local toggle) — seeds this screen's React pill so the two
@@ -81,7 +84,7 @@ class ActivityDetailScreen extends StatefulWidget {
     super.key,
     required this.activity,
     this.onDelete,
-    this.onRenamed,
+    this.onEdited,
     this.initialReacted = false,
     this.onReactedChanged,
     this.onReactionCountChanged,
@@ -116,11 +119,20 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   /// whose `workout_type` is 'race'.
   late bool _isRace = widget.activity.workoutType == 'race';
 
-  /// Shown title — starts from the activity and follows renames.
+  /// Shown title, description, notes and visibility — start from the
+  /// activity and follow edits.
   late String _title = widget.activity.title;
+  late String? _description = widget.activity.description;
+  late String? _privateNotes = widget.activity.privateNotes;
+  late RunVisibility _visibility = widget.activity.visibility;
+  late bool _hideFromFeed = widget.activity.hideFromFeed;
 
-  bool get _canRename =>
-      widget.onRenamed != null &&
+  /// The place under the title: the activity's own, else looked up from the
+  /// route's start (own runs carry none). Null = no row.
+  late final Future<String?>? _place = _lookUpPlace();
+
+  bool get _canEdit =>
+      widget.onEdited != null &&
       !widget.activity.runIdIsCloud &&
       widget.activity.runId != null;
 
@@ -413,16 +425,43 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     return est > 0 ? est : null;
   }
 
-  Future<void> _rename() async {
-    final renamed = await showRenameRunSheet(
-      context,
-      runId: widget.activity.runId!,
-      currentTitle: _title,
-      surface: 'activity_detail',
+  Future<String?>? _lookUpPlace() {
+    final known = a.location.trim();
+    if (known.isNotEmpty) return Future.value(known);
+    if (a.routePoints.isEmpty) return null;
+    final start = a.routePoints.first;
+    final lat = start['lat'], lng = start['lng'];
+    if (lat == null || lng == null) return null;
+    return LocationService.placeForCoordinates(lat, lng);
+  }
+
+  /// Opens Edit Activity; on save, re-reads the run so every edited field
+  /// (and the shoe card) shows the new values.
+  Future<void> _edit() async {
+    final id = a.runId;
+    if (id == null) return;
+    HapticFeedback.lightImpact();
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => EditActivityScreen(
+          runId: id,
+          cloudRunId: _resolveRunId,
+        ),
+      ),
     );
-    if (renamed == null || !mounted) return;
-    setState(() => _title = renamed);
-    widget.onRenamed?.call(renamed);
+    if (saved != true || !mounted) return;
+    final run = await DatabaseService.instance.getRunById(id);
+    if (run == null || !mounted) return;
+    setState(() {
+      _title = RunTitle.display(run.title, run.workoutType);
+      _description = run.description;
+      _privateNotes = run.privateNotes;
+      _visibility = run.visibility;
+      _hideFromFeed = run.hideFromFeed;
+      _isRace = run.workoutType == 'race';
+    });
+    _loadShoe();
+    widget.onEdited?.call();
   }
 
   Future<void> _confirmDelete() async {
@@ -681,13 +720,22 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   tooltip: 'Delete workout',
                   onPressed: _confirmDelete,
                 ),
-              if (_canMarkRace)
+              if (_canEdit)
+                IconButton(
+                  key: const Key('edit-activity-button'),
+                  icon: Icon(
+                    PhosphorIconsRegular.pencilSimple,
+                    color: c.textPrimary,
+                    size: 20,
+                  ),
+                  tooltip: 'Edit activity',
+                  onPressed: _edit,
+                )
+              else if (_canMarkRace)
                 IconButton(
                   key: const Key('mark-race-button'),
                   icon: Icon(
-                    _isRace
-                        ? PhosphorIconsRegular.flag
-                        : PhosphorIconsRegular.flag,
+                    PhosphorIconsRegular.flag,
                     color: _isRace ? c.chartAccent : c.textPrimary,
                     size: 20,
                   ),
@@ -716,16 +764,15 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   _summaryGrid(c),
                   const SizedBox(height: 16),
                   if (a.runId != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: RunPhotosSection(
-                        key: ValueKey('photos-${a.runId}-${a.runIdIsCloud}'),
-                        // Own (local) runs can be edited; Feed runs are
-                        // read-only cloud photos.
-                        localRunId: a.runIdIsCloud ? null : a.runId,
-                        cloudRunId: _resolveRunId,
-                        source: 'detail',
-                      ),
+                    RunPhotosSection(
+                      key: ValueKey('photos-${a.runId}-${a.runIdIsCloud}'),
+                      // Shown only when there are photos; they're added and
+                      // changed in Edit Activity.
+                      localRunId: a.runIdIsCloud ? null : a.runId,
+                      cloudRunId: _resolveRunId,
+                      source: 'detail',
+                      readOnly: true,
+                      margin: const EdgeInsets.only(bottom: 16),
                     ),
                   if (_shoes.isNotEmpty) ...[
                     _shoeCard(c),
@@ -869,61 +916,118 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           ],
         ),
         const SizedBox(height: 14),
-        _titleRow(c),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            Icon(PhosphorIconsRegular.mapPin, size: 13, color: c.textTertiary),
-            const SizedBox(width: 4),
-            Text(
-              a.location,
-              style: TextStyle(color: c.textTertiary, fontSize: 12.5),
-            ),
-          ],
+        Text(
+          _title,
+          key: const Key('activity-title'),
+          style: TextStyle(
+            color: c.textPrimary,
+            fontWeight: FontWeight.w800,
+            fontSize: 21,
+            letterSpacing: -0.4,
+          ),
         ),
-      ],
-    );
-  }
-
-  Widget _titleRow(AppColors c) {
-    final style = TextStyle(
-      color: c.textPrimary,
-      fontWeight: FontWeight.w800,
-      fontSize: 21,
-      letterSpacing: -0.4,
-    );
-    if (!_canRename) return Text(_title, style: style);
-    // The pencil rides inline after the last word, so it stays beside the
-    // name even when a long title wraps.
-    return Semantics(
-      button: true,
-      hint: 'Rename run',
-      child: GestureDetector(
-        key: const Key('rename-run-title'),
-        behavior: HitTestBehavior.opaque,
-        onTap: _rename,
-        child: Text.rich(
-          TextSpan(
-            text: _title,
-            children: [
-              WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: ExcludeSemantics(
-                    child: Icon(
-                      PhosphorIconsRegular.pencilSimple,
-                      size: 16,
+        if (_place != null)
+          FutureBuilder<String?>(
+            future: _place,
+            builder: (context, snap) {
+              final place = snap.data;
+              if (place == null || place.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                key: const Key('activity-place'),
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      PhosphorIconsRegular.mapPin,
+                      size: 13,
                       color: c.textTertiary,
                     ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        place,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: c.textTertiary, fontSize: 12.5),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        if (_description case final text? when text.trim().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text(
+            text.trim(),
+            key: const Key('activity-description'),
+            style: TextStyle(color: c.textPrimary, fontSize: 14.5, height: 1.4),
+          ),
+        ],
+        if (_canEdit && (_privateNotes?.trim().isNotEmpty ?? false)) ...[
+          const SizedBox(height: 10),
+          Row(
+            key: const Key('activity-private-notes'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  PhosphorIconsRegular.lockSimple,
+                  size: 14,
+                  color: c.textTertiary,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _privateNotes!.trim(),
+                  style: TextStyle(
+                    color: c.textSecondary,
+                    fontSize: 13.5,
+                    height: 1.4,
                   ),
                 ),
               ),
             ],
           ),
-          style: style,
+        ],
+        if (_canEdit &&
+            (_visibility != RunVisibility.everyone || _hideFromFeed)) ...[
+          const SizedBox(height: 10),
+          _visibilityNote(c),
+        ],
+      ],
+    );
+  }
+
+  /// Own runs only: who can see this run, when it isn't the default.
+  Widget _visibilityNote(AppColors c) {
+    final parts = [
+      if (_visibility != RunVisibility.everyone) _visibility.label,
+      if (_hideFromFeed && _visibility != RunVisibility.onlyMe)
+        'Hidden from feeds',
+    ];
+    return Row(
+      key: const Key('activity-visibility-note'),
+      children: [
+        Icon(
+          _visibility == RunVisibility.everyone
+              ? PhosphorIconsRegular.eyeSlash
+              : visibilityIcon(_visibility),
+          size: 14,
+          color: c.textTertiary,
         ),
-      ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            parts.join(' · '),
+            style: TextStyle(color: c.textTertiary, fontSize: 12.5),
+          ),
+        ),
+      ],
     );
   }
 

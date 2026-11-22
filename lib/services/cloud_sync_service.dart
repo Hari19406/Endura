@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import '../engines/memory/engine_memory_service.dart';
 import '../models/activity_telemetry.dart' show ActivityDetail;
+import '../models/run_details.dart';
+import '../models/run_visibility.dart';
 import '../models/run_weather.dart';
 import '../utils/database_service.dart';
 import 'run_photo_service.dart';
@@ -128,7 +130,7 @@ class CloudSyncService {
         run.gapAveragePace != null;
     try {
       if (hasData) {
-        await _client.from('run_telemetry').upsert({
+        await _upsertTelemetry({
           'run_id': cloudId,
           'user_id': _userId,
           'track_samples': run.trackSamples,
@@ -138,8 +140,12 @@ class CloudSyncService {
           'avg_cadence': run.avgCadence,
           'peak_cadence': run.peakCadence,
           'gap_average_pace': run.gapAveragePace,
+          'private_notes': run.privateNotes,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
-        }, onConflict: 'run_id');
+        });
+      } else if (run.privateNotes != null) {
+        // Notes only: never send empty samples over a fuller cloud copy.
+        await _upsertTelemetry(_notesRow(cloudId, run.privateNotes));
       }
       await DatabaseService.instance.markRunTelemetrySynced(id);
       return true;
@@ -164,6 +170,40 @@ class CloudSyncService {
       return false;
     }
   }
+
+  /// Upserts a `run_telemetry` row, retrying without `private_notes` on a
+  /// project that hasn't got that column yet.
+  Future<void> _upsertTelemetry(Map<String, dynamic> row) async {
+    try {
+      await _client.from('run_telemetry').upsert(row, onConflict: 'run_id');
+    } on PostgrestException catch (e) {
+      if (!row.containsKey('private_notes') || !isMissingNotesColumn(e)) {
+        rethrow;
+      }
+      final reduced = Map.of(row)..remove('private_notes');
+      // A notes-only row has nothing else worth sending.
+      if (reduced.keys.every(_notesRowKeys.contains)) return;
+      await _client
+          .from('run_telemetry')
+          .upsert(reduced, onConflict: 'run_id');
+    }
+  }
+
+  static const _notesRowKeys = {'run_id', 'user_id', 'updated_at'};
+
+  Map<String, dynamic> _notesRow(int cloudId, String? notes) => {
+    'run_id': cloudId,
+    'user_id': _userId,
+    'private_notes': notes,
+    'updated_at': DateTime.now().toUtc().toIso8601String(),
+  };
+
+  /// True when [e] is PostgREST saying `run_telemetry.private_notes` doesn't
+  /// exist yet.
+  @visibleForTesting
+  static bool isMissingNotesColumn(PostgrestException e) =>
+      (e.code == 'PGRST204' || e.code == '42703') &&
+      e.message.toLowerCase().contains('private_notes');
 
   /// The `runs` row for [run]. Optional columns are only included when they
   /// have a value, so a later sync never overwrites a server-side value with
@@ -196,6 +236,11 @@ class CloudSyncService {
     'plan_name': ?planName,
     'plan_progress': ?planProgress,
     if (splits.isNotEmpty) 'splits': splits,
+    // Edit Activity fields always go up, so a re-upload after an offline
+    // edit can also clear a description or reset visibility.
+    'description': run.description,
+    'visibility': run.visibility.dbValue,
+    'hide_from_feed': run.hideFromFeed,
   };
 
   /// True when [e] is PostgREST saying the `runs.title` column doesn't exist
@@ -226,6 +271,15 @@ class CloudSyncService {
 
   static const _sourceColumns = ['source', 'source_app', 'external_id'];
 
+  /// True when [e] is PostgREST saying one of the Edit Activity columns
+  /// (`description`, `visibility`, `hide_from_feed`) doesn't exist yet.
+  @visibleForTesting
+  static bool isMissingEditColumn(PostgrestException e) =>
+      (e.code == 'PGRST204' || e.code == '42703') &&
+      _editColumns.any(e.message.toLowerCase().contains);
+
+  static const _editColumns = ['description', 'visibility', 'hide_from_feed'];
+
   /// [payload] minus the optional column [e] says is missing, or null when [e]
   /// isn't a missing-optional-column error for something in [payload].
   @visibleForTesting
@@ -244,6 +298,9 @@ class CloudSyncService {
     }
     if (_sourceColumns.any(payload.containsKey) && isMissingSourceColumn(e)) {
       return Map.of(payload)..removeWhere((k, _) => _sourceColumns.contains(k));
+    }
+    if (_editColumns.any(payload.containsKey) && isMissingEditColumn(e)) {
+      return Map.of(payload)..removeWhere((k, _) => _editColumns.contains(k));
     }
     return null;
   }
@@ -357,6 +414,71 @@ class CloudSyncService {
       FirebaseCrashlytics.instance.recordError(e, stack);
       return false;
     }
+  }
+
+  /// Pushes an Edit Activity save for local run [runId] (already written to
+  /// SQLite). A run that hasn't uploaded yet needs nothing: it uploads with
+  /// the edit on its row. When the push fails (offline, signed out mid-way)
+  /// the run is flagged for re-upload so the next sync carries the edit.
+  /// [notesChanged] also sends the private notes to the owner-only
+  /// `run_telemetry` row. Returns true when the cloud has the edit.
+  Future<bool> pushRunDetails(
+    int runId,
+    RunDetails details, {
+    bool notesChanged = false,
+  }) async {
+    final localRun = await _getLocalRun(runId);
+    if (localRun == null || !localRun.syncedToCloud) return false;
+    if (!isSignedIn) {
+      await DatabaseService.instance.markRunNeedsResync(
+        runId,
+        telemetry: notesChanged,
+      );
+      return false;
+    }
+
+    var rowOk = false;
+    try {
+      var body = details.toCloudRow();
+      for (var attempt = 0; ; attempt++) {
+        try {
+          await _matchRun(_client.from('runs').update(body), localRun);
+          break;
+        } on PostgrestException catch (e) {
+          final reduced = withoutMissingOptionalColumn(body, e);
+          if (reduced == null || attempt >= 2) rethrow;
+          body = reduced;
+        }
+      }
+      rowOk = true;
+    } catch (e, stack) {
+      debugPrint('[CloudSync] pushRunDetails error: $e');
+      if (e is! PostgrestException) {
+        FirebaseCrashlytics.instance.recordError(e, stack);
+      }
+    }
+
+    var notesOk = true;
+    if (notesChanged) {
+      notesOk = false;
+      try {
+        final cloudId = await cloudIdFor(localRun);
+        if (cloudId != null) {
+          await _upsertTelemetry(_notesRow(cloudId, details.privateNotes));
+          notesOk = true;
+        }
+      } catch (e) {
+        debugPrint('[CloudSync] pushRunDetails notes error: $e');
+      }
+    }
+
+    if (!rowOk || !notesOk) {
+      await DatabaseService.instance.markRunNeedsResync(
+        runId,
+        telemetry: !notesOk,
+      );
+    }
+    return rowOk && notesOk;
   }
 
   /// Pushes a shoe change (`shoe_id`, null = none) for a run that was already
@@ -633,6 +755,10 @@ class CloudSyncService {
       sourceApp: row['source_app'] as String?,
       externalId: row['external_id'] as String?,
       cloudId: (row['id'] as num?)?.toInt(),
+      description: row['description'] as String?,
+      privateNotes: t?['private_notes'] as String?,
+      visibility: RunVisibility.parse(row['visibility']),
+      hideFromFeed: row['hide_from_feed'] as bool? ?? false,
     );
   }
 

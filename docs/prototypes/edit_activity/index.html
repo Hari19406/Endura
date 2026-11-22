@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Edit Activity</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0B0C12;--surface:#12131A;--glass:rgba(255,255,255,.045);--border:#202230;--divider:#1A1B24;
+--t1:#F4F4F6;--t2:#A6A8B6;--t3:#6C6F80;--accent:#F4F4F6;--chart:#00E5CC;--danger:#FF4D6A;
+--grad:linear-gradient(135deg,#7B5CFF,#B14CFF);--easy:#00E676;--tempo:#FFB300}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#05060A;font-family:Inter,system-ui,sans-serif;color:var(--t1);display:flex;justify-content:center;padding:20px 0}
+.phone{width:380px;height:800px;background:var(--bg);border-radius:36px;overflow:hidden;position:relative;border:1px solid #1d1f2b;
+background-image:radial-gradient(60% 30% at 15% 5%,rgba(123,92,255,.28),transparent 70%),radial-gradient(50% 25% at 95% 30%,rgba(177,76,255,.18),transparent 70%)}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;transition:transform .28s ease}
+.screen.off{transform:translateX(100%)}
+.bar{display:flex;align-items:center;height:56px;padding:0 8px;margin-top:28px;flex-shrink:0}
+.bar h1{font-size:16px;font-weight:700;flex:1;margin-left:8px}
+.ib{width:44px;height:44px;border:0;background:none;color:var(--t1);display:grid;place-items:center;cursor:pointer;border-radius:50%}
+.ib:hover{background:rgba(255,255,255,.06)}
+.ib svg{width:20px;height:20px}
+.scroll{flex:1;overflow-y:auto;padding:4px 20px 32px}
+.scroll::-webkit-scrollbar{display:none}
+.who{display:flex;align-items:center;gap:12px}
+.av{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#3a3d52,#22242f);display:grid;place-items:center;font-weight:700}
+.name{font-weight:700;font-size:15}.date{color:var(--t3);font-size:12px;margin-top:2px}
+.title{font-size:21px;font-weight:800;letter-spacing:-.4px;margin-top:14px}
+.place{color:var(--t3);font-size:12.5px;margin-top:4px;display:flex;gap:4px;align-items:center}
+.desc{font-size:14.5px;line-height:1.4;margin-top:10px}
+.note{display:flex;gap:6px;color:var(--t2);font-size:13.5px;line-height:1.4;margin-top:10px}
+.vis{display:flex;gap:6px;align-items:center;color:var(--t3);font-size:12.5px;margin-top:10px}
+.card{background:var(--glass);border:1px solid var(--border);border-radius:16px;padding:20px;margin-top:16px}
+.lbl{font-size:9px;font-weight:700;letter-spacing:1.2px;color:var(--t3)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);row-gap:18px}
+.grid .v{font-size:22px;font-weight:800;margin-top:6px}.grid .u{font-size:12px;color:var(--t2);font-weight:500}
+.photos{display:flex;gap:8px;margin-top:12px}.ph{width:96px;height:96px;border-radius:10px;background:linear-gradient(160deg,#2b3a55,#14324a)}
+.ph:nth-child(2){background:linear-gradient(160deg,#4a2b55,#24142f)}
+.map{height:170px;border-radius:16px;margin-top:16px;border:1px solid var(--border);background:
+linear-gradient(0deg,rgba(11,12,18,.2),rgba(11,12,18,.2)),repeating-linear-gradient(35deg,#141a2a 0 18px,#182036 18px 20px),repeating-linear-gradient(-55deg,transparent 0 26px,#1b2440 26px 28px);position:relative;overflow:hidden}
+.map svg{position:absolute;inset:0}
+.shoe .s1{font-weight:700;font-size:15px;margin-top:12px}.shoe .s2{font-size:12px;color:var(--t2);margin-top:4px}
+.field{width:100%;background:rgba(18,19,26,.55);border:1px solid var(--border);border-radius:10px;color:var(--t1);font:inherit;font-size:15px;padding:14px;resize:none;outline:none}
+.field:focus{border-color:var(--accent)}.field::placeholder{color:var(--t3)}
+.field.t{font-size:17px;font-weight:700}
+.wrapf{position:relative}.wrapf svg{position:absolute;left:13px;top:15px;width:20px;height:20px;color:var(--t3)}.wrapf .field{padding-left:42px}
+.mt{margin-top:12px}
+.sec{font-size:18px;font-weight:800;margin:28px 0 12px}
+.row{display:flex;align-items:center;gap:12px;background:var(--glass);border:1px solid var(--border);border-radius:10px;padding:14px;cursor:pointer}
+.row:hover{background:rgba(255,255,255,.07)}.row svg{width:20px;height:20px;color:var(--t3);flex-shrink:0}
+.row .tx{flex:1;font-size:15px;font-weight:600}.row .tx.m{font-weight:400;color:var(--t3)}.row .cap{font-size:11.5px;color:var(--t3);font-weight:400}
+.sw{display:flex;align-items:center;gap:10px;background:var(--glass);border:1px solid var(--border);border-radius:10px;padding:10px 8px 10px 14px}
+.sw .tx{flex:1}.sw b{font-size:15px;font-weight:600;display:block}.sw span{font-size:12.5px;color:var(--t2)}
+.sw.dis b{color:var(--t3)}
+.tg{width:48px;height:28px;border-radius:14px;background:#2a2c3a;position:relative;cursor:pointer;flex-shrink:0;transition:.2s}
+.tg::after{content:"";position:absolute;width:22px;height:22px;border-radius:50%;background:#8d90a0;top:3px;left:3px;transition:.2s}
+.tg.on{background:rgba(244,244,246,.35)}.tg.on::after{left:23px;background:var(--accent)}
+.sw.dis .tg{opacity:.45;cursor:default}
+.upload{border:1.5px dashed var(--chart);border-radius:12px;padding:22px;text-align:center;background:rgba(0,229,204,.05);margin-top:12px;cursor:pointer}
+.upload svg{width:30px;height:30px;color:var(--chart)}.upload b{display:block;font-size:16px;margin-top:8px}.upload span{font-size:13px;color:var(--t2)}
+.discard{width:100%;margin-top:24px;padding:14px;border-radius:28px;border:1px solid var(--border);background:none;color:var(--t1);font:inherit;font-weight:700;cursor:pointer;display:none}
+.savebar{padding:12px 20px 22px;border-top:1px solid var(--divider);background:rgba(11,12,18,.92);flex-shrink:0}
+.save{width:100%;height:52px;border:0;border-radius:28px;background:var(--grad);color:#fff;font:inherit;font-size:16px;font-weight:700;opacity:.4;cursor:default;transition:.15s}
+.save.on{opacity:1;cursor:pointer}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.2s;z-index:5}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:rgba(22,23,32,.97);border-top:1px solid var(--border);border-radius:22px 22px 0 0;padding:20px 0 26px;transform:translateY(105%);transition:.25s;z-index:6;max-height:80%;overflow-y:auto}
+.sheet.on{transform:none}.sheet h3{font-size:16px;font-weight:800;padding:0 24px 12px}
+.opt{display:flex;align-items:center;gap:14px;padding:11px 24px;cursor:pointer}.opt:hover{background:rgba(255,255,255,.05)}
+.opt .o{flex:1}.opt b{font-weight:500;font-size:15px;display:block}.opt span{font-size:12px;color:var(--t3)}
+.opt .ck{color:var(--chart);font-weight:700;visibility:hidden}.opt.sel .ck{visibility:visible}
+.badge{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:14px}
+.dlg{position:absolute;left:28px;right:28px;top:50%;transform:translate(0,-50%) scale(.95);background:var(--surface);border-radius:24px;padding:22px;z-index:7;opacity:0;pointer-events:none;transition:.18s}
+.dlg.on{opacity:1;pointer-events:auto;transform:translate(0,-50%)}
+.dlg h4{font-size:20px;font-weight:600}.dlg p{color:var(--t2);font-size:14px;margin:12px 0 18px}
+.dlg .a{display:flex;justify-content:flex-end;gap:6px}.dlg button{background:none;border:0;font:inherit;font-weight:600;color:var(--accent);padding:10px 12px;cursor:pointer}
+.toast{position:absolute;left:16px;right:16px;bottom:24px;background:#2a2c3a;border-radius:8px;padding:14px;font-size:14px;z-index:8;opacity:0;transition:.2s;pointer-events:none}
+.toast.on{opacity:1}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div class="phone">
+
+<!-- ACTIVITY -->
+<section class="screen" id="detail">
+  <div class="bar">
+    <button class="ib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
+    <h1>Activity</h1>
+    <button class="ib" title="Delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button>
+    <button class="ib" title="Edit activity" onclick="openEdit()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg></button>
+    <button class="ib" title="Share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 15V3M7 8l5-5 5 5M5 13v7h14v-7"/></svg></button>
+  </div>
+  <div class="scroll">
+    <div class="who"><div class="av">H</div><div><div class="name">Hari</div><div class="date">Nov 6, 2026 · 17:57</div></div></div>
+    <div class="title" id="dTitle">Warm up</div>
+    <div class="place"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.5-7-12a7 7 0 0114 0c0 5.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>Adyar, Tamil Nadu</div>
+    <div class="desc hide" id="dDesc"></div>
+    <div class="note hide" id="dNote"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-top:2px;flex-shrink:0"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg><span></span></div>
+    <div class="vis hide" id="dVis"><span id="dVisIcon"></span><span id="dVisText"></span></div>
+    <div class="card"><div class="grid">
+      <div><div class="lbl">DISTANCE</div><div class="v">0.90 <span class="u">km</span></div></div>
+      <div><div class="lbl">PACE</div><div class="v">5:32 <span class="u">/km</span></div></div>
+      <div><div class="lbl">TIME</div><div class="v">4:57</div></div>
+      <div><div class="lbl">ELEV GAIN</div><div class="v">0 <span class="u">m</span></div></div>
+      <div><div class="lbl">CALORIES</div><div class="v">64 <span class="u">kcal</span></div></div>
+      <div><div class="lbl">AVG HR</div><div class="v">—</div></div>
+    </div></div>
+    <div class="card hide" id="dPhotos"><div class="lbl">PHOTOS</div><div class="photos" id="dPhotoRow"></div></div>
+    <div class="card shoe"><div class="lbl">SHOES</div><div class="s1" id="dShoe">adidas pro 4</div><div class="s2">59 / 800 km on this pair</div></div>
+    <div class="map"><svg viewBox="0 0 340 170"><path d="M40 140 C80 120 90 80 130 75 S200 90 230 60 S290 40 300 30" stroke="#00E5CC" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="40" cy="140" r="6" fill="#00E676"/><circle cx="300" cy="30" r="6" fill="#FF4D6A"/></svg></div>
+  </div>
+</section>
+
+<!-- EDIT -->
+<section class="screen off" id="edit">
+  <div class="bar">
+    <button class="ib" onclick="back()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
+    <h1>Edit Activity</h1>
+  </div>
+  <div class="scroll" id="eScroll">
+    <input class="field t" id="fTitle" placeholder="Easy Run" maxlength="60" oninput="dirty()">
+    <textarea class="field mt" id="fDesc" rows="3" maxlength="2000" placeholder="How'd it go? Share more about your run." oninput="dirty()"></textarea>
+    <div class="card" style="padding:20px">
+      <div class="lbl">PHOTOS</div>
+      <div class="upload" id="uBox" onclick="addPhoto()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg><b>Add your photos</b><span>Up to 5 from your gallery</span></div>
+      <div class="photos hide" id="ePhotoRow"></div>
+    </div>
+
+    <div class="sec">Details</div>
+    <div class="row" onclick="sheet('rpe')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16a8 8 0 1116 0M12 16l4-5"/></svg><div class="tx m" id="rpeTx">How did that run feel?</div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9l6 6 6-6"/></svg></div>
+    <div class="wrapf mt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg><textarea class="field" id="fNote" rows="2" maxlength="2000" placeholder="Jot down private notes here. Only you can see these." oninput="dirty()"></textarea></div>
+    <div class="row mt" onclick="sheet('shoe')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 16h18v2H3zM3 16l1-6 5 1 3-3 9 6v2"/></svg><div class="tx" id="shoeTx">adidas pro 4</div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9l6 6 6-6"/></svg></div>
+    <div class="sw mt"><div class="tx"><b>Race</b><span>Adds this run to your race history.</span></div><div class="tg" id="tRace" onclick="tog('race')"></div></div>
+
+    <div class="sec">Visibility</div>
+    <div class="row" onclick="sheet('vis')"><span id="visIcon"></span><div class="tx"><div class="cap">Who can see</div><span id="visTx">Everyone</span></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9l6 6 6-6"/></svg></div>
+
+    <div class="sec">Mute activity</div>
+    <div class="sw" id="muteRow"><div class="tx"><b>Don't show in feeds</b><span id="muteSub">Followers won't see it in their feed. It stays on your profile.</span></div><div class="tg" id="tMute" onclick="tog('mute')"></div></div>
+
+    <button class="discard" id="discardBtn" onclick="discard()">Discard unsaved changes</button>
+  </div>
+  <div class="savebar"><button class="save" id="saveBtn" onclick="save()">Save Activity</button></div>
+</section>
+
+<div class="scrim" id="scrim" onclick="closeAll()"></div>
+<div class="sheet" id="sheet"></div>
+<div class="dlg" id="dlg"><h4>Discard changes?</h4><p>Your edits to this run haven't been saved.</p><div class="a"><button onclick="closeAll()">Keep editing</button><button style="color:var(--danger)" onclick="closeAll();discard();show('detail')">Discard</button></div></div>
+<div class="toast" id="toast"></div>
+</div>
+
+<script>
+const IC={
+ everyone:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#6C6F80" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>',
+ followers:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#6C6F80" stroke-width="1.8"><circle cx="9" cy="9" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5M15 15c3 0 6 1 6 4"/></svg>',
+ only_me:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#6C6F80" stroke-width="1.8"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>',
+ hidden:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#6C6F80" stroke-width="2"><path d="M3 3l18 18M10.6 6.1A9 9 0 0121 12a12 12 0 01-2.5 3.3M6.5 6.6A12 12 0 003 12s3 6 9 6a8 8 0 004-1"/></svg>'};
+const VIS={everyone:['Everyone','Anyone who can see your profile. Private profiles: your followers.'],followers:['Followers','Only people who follow you.'],only_me:['Only You','Just you. Hidden from your profile and feeds.']};
+const RPE=[['Very easy','Almost no effort'],['Easy','Light and comfortable'],['Light','Easy conversation'],['Somewhat easy','Breathing a little harder'],['Moderate','Steady, short sentences'],['Somewhat hard','Noticeably harder'],['Hard','Pushing it, a few words'],['Very hard','Focused on form and breathing'],['Extremely hard','Near your limit'],['Max effort','All out']];
+const SHOES=['adidas pro 4','Nike Pegasus 41','No shoes'];
+let saved={title:'Warm up',desc:'',note:'',rpe:null,shoe:'adidas pro 4',race:false,vis:'everyone',mute:false,photos:0};
+let cur={...saved};
+const $=id=>document.getElementById(id);
+function show(id){$('detail').classList.toggle('off',id!=='detail');$('edit').classList.toggle('off',id!=='edit');}
+function openEdit(){cur={...saved};fill();show('edit');$('eScroll').scrollTop=0}
+function fill(){$('fTitle').value=cur.title;$('fDesc').value=cur.desc;$('fNote').value=cur.note;render()}
+function rpeColor(i){return i<=3?'#00E676':i<=6?'#FFB300':'#FF4D6A'}
+function render(){
+ const r=$('rpeTx');r.textContent=cur.rpe?`${cur.rpe} · ${RPE[cur.rpe-1][0]}`:'How did that run feel?';r.classList.toggle('m',!cur.rpe);
+ $('shoeTx').textContent=cur.shoe==='No shoes'?'Add the shoes you ran in':cur.shoe;$('shoeTx').classList.toggle('m',cur.shoe==='No shoes');
+ $('tRace').classList.toggle('on',cur.race);
+ $('visIcon').innerHTML=IC[cur.vis];$('visTx').textContent=VIS[cur.vis][0];
+ const only=cur.vis==='only_me';$('muteRow').classList.toggle('dis',only);
+ $('tMute').classList.toggle('on',cur.mute||only);
+ $('muteSub').textContent=only?'Only you can see this run, so it never reaches a feed.':"Followers won't see it in their feed. It stays on your profile.";
+ $('uBox').classList.toggle('hide',cur.photos>0);const pr=$('ePhotoRow');pr.classList.toggle('hide',cur.photos===0);
+ pr.innerHTML='<div class="ph"></div>'.repeat(cur.photos)+(cur.photos<5?'<div class="ph" onclick="addPhoto()" style="background:none;border:1.5px dashed #00E5CC;display:grid;place-items:center;color:#00E5CC;font-size:28px;cursor:pointer">+</div>':'');
+ dirty();
+}
+function read(){cur.title=$('fTitle').value;cur.desc=$('fDesc').value;cur.note=$('fNote').value}
+function isDirty(){read();return ['title','desc','note','rpe','shoe','race','vis','mute'].some(k=>cur[k]!==saved[k])}
+function dirty(){const d=isDirty();$('saveBtn').classList.toggle('on',d);$('discardBtn').style.display=d?'block':'none'}
+function tog(k){if(k==='mute'&&cur.vis==='only_me')return;cur[k]=!cur[k];render()}
+function addPhoto(){if(cur.photos<5){cur.photos++;saved.photos=cur.photos;render();paintDetail()}}
+function discard(){cur={...saved};fill()}
+function back(){isDirty()?openDlg():show('detail')}
+function openDlg(){$('scrim').classList.add('on');$('dlg').classList.add('on')}
+function closeAll(){['scrim','sheet','dlg'].forEach(i=>$(i).classList.remove('on'))}
+function sheet(kind){
+ let h='';
+ if(kind==='rpe'){h='<h3>How did that run feel?</h3>';for(let i=10;i>=1;i--)h+=`<div class="opt ${cur.rpe===i?'sel':''}" onclick="pick('rpe',${i})"><div class="badge" style="background:${rpeColor(i)}29;color:${rpeColor(i)}">${i}</div><div class="o"><b>${RPE[i-1][0]}</b><span>${RPE[i-1][1]}</span></div><span class="ck">✓</span></div>`;
+  h+=`<div class="opt ${cur.rpe===null?'sel':''}" onclick="pick('rpe',null)"><div class="o"><b>Not rated</b></div><span class="ck">✓</span></div>`}
+ if(kind==='shoe'){h='<h3>Shoes for this run</h3>';SHOES.forEach(s=>h+=`<div class="opt ${cur.shoe===s?'sel':''}" onclick="pick('shoe','${s}')"><div class="o"><b>${s}</b>${s!=='No shoes'?'<span>'+(s.startsWith('adidas')?59:212)+' km</span>':''}</div><span class="ck">✓</span></div>`)}
+ if(kind==='vis'){h='<h3>Who can see this run</h3>';Object.keys(VIS).forEach(v=>h+=`<div class="opt ${cur.vis===v?'sel':''}" onclick="pick('vis','${v}')">${IC[v]}<div class="o"><b>${VIS[v][0]}</b><span>${VIS[v][1]}</span></div><span class="ck">✓</span></div>`)}
+ $('sheet').innerHTML=h;$('scrim').classList.add('on');$('sheet').classList.add('on');
+}
+function pick(k,v){cur[k]=v;closeAll();render()}
+function save(){if(!isDirty())return;saved={...cur,title:cur.title.trim()||'Easy Run',desc:cur.desc.trim(),note:cur.note.trim()};paintDetail();show('detail');toastMsg('Saved')}
+function toastMsg(m){$('toast').textContent=m;$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),1400)}
+function paintDetail(){
+ $('dTitle').textContent=saved.title;
+ $('dDesc').textContent=saved.desc;$('dDesc').classList.toggle('hide',!saved.desc);
+ $('dNote').querySelector('span').textContent=saved.note;$('dNote').classList.toggle('hide',!saved.note);
+ const parts=[];if(saved.vis!=='everyone')parts.push(VIS[saved.vis][0]);if(saved.mute&&saved.vis!=='only_me')parts.push('Hidden from feeds');
+ $('dVis').classList.toggle('hide',!parts.length);$('dVisText').textContent=parts.join(' · ');
+ $('dVisIcon').innerHTML=(saved.vis==='everyone'?IC.hidden:IC[saved.vis]).replace(/width="20" height="20"/,'width="14" height="14"');
+ $('dPhotos').classList.toggle('hide',saved.photos===0);$('dPhotoRow').innerHTML='<div class="ph"></div>'.repeat(saved.photos);
+ $('dShoe').textContent=saved.shoe;$('dShoe').parentElement.classList.toggle('hide',saved.shoe==='No shoes');
+}
+paintDetail();
+</script>
+</body>
+</html>
