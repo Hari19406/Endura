@@ -7,6 +7,19 @@ allprojects {
         google()
         mavenCentral()
     }
+    // posthog_flutter 5.24.1 declares its native SDK as [3.38.0,4.0.0] — the
+    // upper bound is inclusive, so Gradle now resolves posthog-android 4.0.0,
+    // which removed APIs the plugin compiles against (PostHogOnFeatureFlags,
+    // RRStyle) and breaks the release build. Pin the last 3.x until the plugin
+    // is upgraded to a version built for 4.x.
+    configurations.configureEach {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "com.posthog" && requested.name == "posthog-android") {
+                useVersion("3.76.0")
+                because("posthog_flutter 5.24.1 does not compile against posthog-android 4.x")
+            }
+        }
+    }
 }
 
 val newBuildDir: Directory =
