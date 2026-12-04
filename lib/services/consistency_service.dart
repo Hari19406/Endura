@@ -24,13 +24,32 @@ class ConsistencyData {
 }
 
 class ConsistencyService {
-  static Future<ConsistencyData> compute() async {
+  /// The user's runs-per-week target from onboarding / Settings (1–7).
+  static Future<int> weeklyTarget() async {
     final prefs = await SharedPreferences.getInstance();
     final storedValue = prefs.getInt('runs_per_week');
-    final weeklyTarget = (storedValue ?? 4).clamp(1, 7);
+    return (storedValue ?? 4).clamp(1, 7);
+  }
 
+  static Future<ConsistencyData> compute() async {
+    final target = await weeklyTarget();
     final allRuns = await DatabaseService.instance.getAllRuns();
-    if (allRuns.isEmpty) {
+    return fromRunDates(
+      allRuns.map((r) => r.date),
+      now: DateTime.now(),
+      weeklyTarget: target,
+    );
+  }
+
+  /// Pure core of [compute]: streaks from run dates alone, so the You →
+  /// Stats Consistency card and Home share one definition of a streak.
+  static ConsistencyData fromRunDates(
+    Iterable<DateTime> runDates, {
+    required DateTime now,
+    required int weeklyTarget,
+  }) {
+    final allDates = runDates.toList();
+    if (allDates.isEmpty) {
       return ConsistencyData(
         currentStreak: 0,
         longestStreak: 0,
@@ -40,16 +59,14 @@ class ConsistencyService {
       );
     }
 
-    final now = DateTime.now();
-
     // Runs this week (Mon–Sun) — count unique days run, not raw run rows,
     // so multiple runs logged on the same day (e.g. a workout + a free run)
     // only count once toward the weekly target.
     final thisWeekStart = _getWeekStart(now);
     final daysRunThisWeek = <String>{};
-    for (final r in allRuns) {
-      if (r.date.isAfter(thisWeekStart) || _isSameDay(r.date, thisWeekStart)) {
-        daysRunThisWeek.add('${r.date.year}-${r.date.month}-${r.date.day}');
+    for (final d in allDates) {
+      if (d.isAfter(thisWeekStart) || _isSameDay(d, thisWeekStart)) {
+        daysRunThisWeek.add('${d.year}-${d.month}-${d.day}');
       }
     }
     final runsThisWeek = daysRunThisWeek.length;
@@ -60,10 +77,10 @@ class ConsistencyService {
     // per week, not raw run rows, for the same reason as above.
     // key = week start date string, value = set of unique day keys run that week
     final Map<String, Set<String>> weekDaySets = {};
-    for (final run in allRuns) {
-      final weekStart = _getWeekStart(run.date);
+    for (final d in allDates) {
+      final weekStart = _getWeekStart(d);
       final weekKey = '${weekStart.year}-${weekStart.month}-${weekStart.day}';
-      final dayKey = '${run.date.year}-${run.date.month}-${run.date.day}';
+      final dayKey = '${d.year}-${d.month}-${d.day}';
       weekDaySets.putIfAbsent(weekKey, () => <String>{}).add(dayKey);
     }
     final Map<String, int> weekCounts = weekDaySets.map(
@@ -81,7 +98,9 @@ class ConsistencyService {
 
     // Walk backwards week by week starting from last week
     for (int w = 1; w <= 52; w++) {
-      final weekStart = _getWeekStart(now.subtract(Duration(days: w * 7)));
+      final weekStart = _getWeekStart(
+        DateTime(now.year, now.month, now.day - w * 7),
+      );
       final key = '${weekStart.year}-${weekStart.month}-${weekStart.day}';
       final count = weekCounts[key] ?? 0;
 
@@ -93,23 +112,39 @@ class ConsistencyService {
     }
 
     // Calculate longest streak — walk all weeks chronologically
-    final sortedWeekKeys = weekCounts.keys.toList()..sort();
-    DateTime? prevWeekStart;
-
-    for (final key in sortedWeekKeys) {
+    // Sorted by date, not by key: the keys aren't zero-padded, so a string
+    // sort put '2026-10-5' before '2026-9-28' and broke long streaks apart.
+    DateTime parseWeekKey(String key) {
       final parts = key.split('-');
-      final weekStart = DateTime(
+      return DateTime(
         int.parse(parts[0]),
         int.parse(parts[1]),
         int.parse(parts[2]),
       );
+    }
 
-      final count = weekCounts[key]!;
+    final sortedWeeks =
+        weekCounts.entries
+            .map((e) => MapEntry(parseWeekKey(e.key), e.value))
+            .toList()
+          ..sort((a, b) => a.key.compareTo(b.key));
+    DateTime? prevWeekStart;
 
-      // Check if this week is consecutive with previous week
+    for (final week in sortedWeeks) {
+      final weekStart = week.key;
+      final count = week.value;
+
+      // Check if this week is consecutive with previous week. Calendar
+      // arithmetic, not difference().inDays: a DST change makes the gap
+      // 6 days 23 h, which inDays rounds down to 6.
       final isConsecutive =
           prevWeekStart != null &&
-          weekStart.difference(prevWeekStart).inDays == 7;
+          weekStart ==
+              DateTime(
+                prevWeekStart.year,
+                prevWeekStart.month,
+                prevWeekStart.day + 7,
+              );
 
       if (count >= weeklyTarget) {
         if (isConsecutive || prevWeekStart == null) {
@@ -139,12 +174,9 @@ class ConsistencyService {
 
   static DateTime _getWeekStart(DateTime date) {
     // Week starts Monday
+    // Calendar arithmetic so a DST change can't land on 23:00 the day before.
     final daysFromMonday = date.weekday - 1;
-    return DateTime(
-      date.year,
-      date.month,
-      date.day,
-    ).subtract(Duration(days: daysFromMonday));
+    return DateTime(date.year, date.month, date.day - daysFromMonday);
   }
 
   static bool _isSameDay(DateTime a, DateTime b) {

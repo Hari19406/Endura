@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:run_app/models/feed_run.dart';
 import 'package:run_app/screens/feed_screen.dart';
+import 'package:run_app/services/run_photo_service.dart'
+    show ReportReason, ReportResult;
 import 'package:run_app/theme/app_colors.dart';
 import 'package:run_app/utils/unit_utils.dart';
 import 'package:run_app/widgets/route_trace_painter.dart';
@@ -281,7 +283,7 @@ void main() {
         expect(s.height, greaterThanOrEqualTo(48), reason: k);
         expect(s.width, greaterThanOrEqualTo(48), reason: k);
       }
-      expect(find.byTooltip('React'), findsOneWidget);
+      expect(find.byTooltip('Cheer'), findsOneWidget);
       expect(find.byTooltip('Share'), findsOneWidget);
       expect(find.byTooltip('More options'), findsOneWidget);
       expect(find.bySemanticsLabel('Comments, 2'), findsOneWidget);
@@ -416,9 +418,9 @@ void main() {
       expect(find.text('You’re all caught up'), findsOneWidget);
     });
 
-    // Regression: fetchFriendsFeed returns [] on failure, and a refresh
-    // used to clear the cards first — so an offline pull wiped the feed
-    // into the "See what friends are up to" empty state.
+    // A failed load throws (fetchFriendsFeed never returns [] on failure),
+    // so an offline pull must keep the cards and say so — never wipe the
+    // feed into the "See what friends are up to" empty state.
     Future<void> pullToRefresh(WidgetTester t) async {
       await t.fling(find.byType(RunFeedCard).first, const Offset(0, 500), 1000);
       await t.pump();
@@ -426,34 +428,68 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    for (final (label, failure) in [
-      ('returns no runs', false),
-      ('throws', true),
-    ]) {
-      testWidgets('a refresh that $label keeps the cards on screen', (t) async {
-        await _size(t, 375, 812);
-        var call = 0;
-        await t.pumpWidget(
-          screen(({before, limit = 15}) async {
-            call++;
-            if (call == 1) {
-              return [_run(id: 1), _run(id: 2, name: 'Priya Nair')];
-            }
-            if (failure) throw StateError('offline');
-            return const [];
-          }),
-        );
-        await t.pumpAndSettle();
-        expect(find.byType(RunFeedCard), findsNWidgets(2));
+    testWidgets('a refresh that throws keeps the cards and says so', (t) async {
+      await _size(t, 375, 812);
+      var call = 0;
+      await t.pumpWidget(
+        screen(({before, limit = 15}) async {
+          call++;
+          if (call == 1) {
+            return [_run(id: 1), _run(id: 2, name: 'Priya Nair')];
+          }
+          throw StateError('offline');
+        }),
+      );
+      await t.pumpAndSettle();
+      expect(find.byType(RunFeedCard), findsNWidgets(2));
 
-        await pullToRefresh(t);
-        expect(call, 2);
-        expect(find.byType(RunFeedCard), findsNWidgets(2));
-        expect(find.text('Priya Nair'), findsOneWidget);
-        expect(find.text('See what friends are up to'), findsNothing);
-        expect(find.byKey(const Key('feed-loading')), findsNothing);
-      });
-    }
+      await pullToRefresh(t);
+      expect(call, 2);
+      expect(find.byType(RunFeedCard), findsNWidgets(2));
+      expect(find.text('Priya Nair'), findsOneWidget);
+      expect(find.text('See what friends are up to'), findsNothing);
+      expect(
+        find.text("Couldn't refresh the feed. Check your connection."),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a refresh that really returns no runs shows the empty state',
+        (t) async {
+      await _size(t, 375, 812);
+      var call = 0;
+      await t.pumpWidget(
+        screen(({before, limit = 15}) async {
+          call++;
+          return call == 1 ? [_run(id: 1)] : const [];
+        }),
+      );
+      await t.pumpAndSettle();
+      await pullToRefresh(t);
+      expect(find.byType(RunFeedCard), findsNothing);
+      expect(find.text('See what friends are up to'), findsOneWidget);
+    });
+
+    testWidgets('a failed first load shows the error with a working Retry',
+        (t) async {
+      await _size(t, 375, 812);
+      var call = 0;
+      await t.pumpWidget(
+        screen(({before, limit = 15}) async {
+          call++;
+          if (call == 1) throw StateError('offline');
+          return [_run(id: 1)];
+        }),
+      );
+      await t.pumpAndSettle();
+      expect(find.text("Couldn't load the feed"), findsOneWidget);
+      expect(find.text('See what friends are up to'), findsNothing);
+
+      await t.tap(find.byKey(const Key('feed-retry')));
+      await t.pumpAndSettle();
+      expect(call, 2);
+      expect(find.byType(RunFeedCard), findsOneWidget);
+    });
 
     testWidgets('a refresh with new runs still replaces the list', (t) async {
       await _size(t, 375, 812);
@@ -529,4 +565,85 @@ void main() {
       expect(find.text('Last Runner'), findsOneWidget);
     });
   });
+
+  group('bell, report, own runs', () {
+    Widget screen({int pending = 0, String? me}) => MaterialApp(
+      theme: ThemeData(extensions: const [AppColors.dark]),
+      home: FeedScreen(
+        feedLoader: ({before, limit = 15}) async => [_run(id: 1)],
+        pendingRequestsLoader: () async => pending,
+        currentUserId: () => me,
+      ),
+    );
+
+    testWidgets('bell shows a dot only when follow requests are waiting',
+        (t) async {
+      await _size(t, 375, 812);
+      await t.pumpWidget(screen(pending: 2));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('header-action-badge')), findsOneWidget);
+      expect(find.bySemanticsLabel('Notifications, 2 new'), findsOneWidget);
+
+      await t.pumpWidget(Container());
+      await t.pumpWidget(screen());
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('header-action-badge')), findsNothing);
+    });
+
+    Widget card({required bool isOwn}) {
+      return MaterialApp(
+        theme: ThemeData(extensions: const [AppColors.dark]),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RunFeedCard(
+              run: _run(id: 7),
+              isOwn: isOwn,
+              onTapAthlete: () {},
+              reporter: (runId, reason) async {
+                expect(runId, 7);
+                reported.add(reason);
+                return ReportResult.reported;
+              },
+            ),
+          ),
+        ),
+      );
+    }
+
+    setUp(reported.clear);
+
+    testWidgets("Report activity files a real report with the chosen reason",
+        (t) async {
+      await _size(t, 375, 812);
+      await t.pumpWidget(card(isOwn: false));
+      await t.tap(find.byTooltip('More options'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Report activity'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('feed-report-reason-spam')));
+      await t.pumpAndSettle();
+      expect(reported, [ReportReason.spam]);
+      expect(find.text("Thanks. We'll review this activity."), findsOneWidget);
+    });
+
+    testWidgets('own runs have no Report option', (t) async {
+      await _size(t, 375, 812);
+      await t.pumpWidget(card(isOwn: true));
+      await t.tap(find.byTooltip('More options'));
+      await t.pumpAndSettle();
+      expect(find.text('View profile'), findsOneWidget);
+      expect(find.text('Report activity'), findsNothing);
+    });
+
+    testWidgets('the feed marks the signed-in athlete\'s run as own',
+        (t) async {
+      await _size(t, 375, 812);
+      await t.pumpWidget(screen(me: 'a1')); // _run(id: 1) is by 'a1'
+      await t.pumpAndSettle();
+      expect(t.widget<RunFeedCard>(find.byType(RunFeedCard)).isOwn, isTrue);
+    });
+  });
 }
+
+/// Reasons passed to the fake reporter in the 'bell, report, own runs' group.
+final List<ReportReason> reported = [];

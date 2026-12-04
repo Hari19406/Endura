@@ -31,9 +31,11 @@ import '../widgets/restart_plan_banner.dart';
 import '../widgets/unlock_training_bottom_sheet.dart';
 import '../widgets/workout_step_timeline.dart';
 import 'calendar_day_status.dart';
-import 'paywall_screen.dart';
 import 'pre_run_briefing_screen.dart';
 import '../widgets/glass_card.dart';
+import '../utils/plan_goal_copy.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'manage_plan_screen.dart';
 
 /// Full multi-week plan overview / calendar (Runna/Endorphins-style).
 ///
@@ -50,12 +52,17 @@ class PlanOverviewScreen extends StatefulWidget {
   final List<int> trainingDayIndices;
   final int? longRunDayIndex;
 
+  /// Passed through to Manage Plan (Home's reload). When the plan is removed
+  /// there, this screen pops `true` so Home can show the empty state.
+  final VoidCallback? onPlanChanged;
+
   const PlanOverviewScreen({
     super.key,
     required this.racePlan,
     required this.useMiles,
     required this.trainingDayIndices,
     this.longRunDayIndex,
+    this.onPlanChanged,
   });
 
   @override
@@ -81,6 +88,16 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _currentWeekKey = GlobalKey();
 
+  /// True while the stored plan loads — a thin bar under the title says why
+  /// day dots don't open yet.
+  bool _loadingMaterialized = true;
+
+  /// The current week's card is scrolled out of view → show "This week".
+  bool _showJumpToThisWeek = false;
+
+  /// Race / first-timer / open-ended goal, for the summary card's countdown.
+  PlanGoalKind _goalKind = PlanGoalKind.race;
+
   RacePlan get racePlan => _racePlan;
   bool get useMiles => widget.useMiles;
   List<int> get trainingDayIndices => widget.trainingDayIndices;
@@ -89,13 +106,82 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
   @override
   void initState() {
     super.initState();
-    _loadMaterialized();
+    _scrollController.addListener(_updateJumpButton);
+    _loadMaterializedTracked();
     _loadRestartStatus();
+    _loadGoalKind();
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCurrentWeek());
+  }
+
+  Future<void> _loadMaterializedTracked() async {
+    if (mounted) setState(() => _loadingMaterialized = true);
+    await _loadMaterialized();
+    if (mounted) setState(() => _loadingMaterialized = false);
+  }
+
+  Future<void> _loadGoalKind() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final kind = planGoalKindFor(
+        goalRace: racePlan.goalRace,
+        isFirstTimeRunner: prefs.getBool('is_first_time_runner') ?? false,
+        hasRaceId: prefs.getString('race_id') != null,
+      );
+      if (mounted) setState(() => _goalKind = kind);
+    } catch (_) {}
+  }
+
+  /// Shows "This week" when the current week's card is off screen (or not
+  /// built yet because the list is lazy and it's far away).
+  void _updateJumpButton() {
+    if (!mounted || !_scrollController.hasClients) return;
+    final ctx = _currentWeekKey.currentContext;
+    var visible = false;
+    final box = ctx?.findRenderObject() as RenderBox?;
+    if (box != null && box.attached && box.hasSize) {
+      final top = box.localToGlobal(Offset.zero).dy;
+      final bottom = top + box.size.height;
+      final screenH = MediaQuery.sizeOf(context).height;
+      visible = bottom > 120 && top < screenH - 80;
+    }
+    if (visible == _showJumpToThisWeek) {
+      setState(() => _showJumpToThisWeek = !visible);
+    }
+  }
+
+  void _jumpToThisWeek() {
+    final ctx = _currentWeekKey.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+        alignment: 0.1,
+      );
+    } else {
+      _scrollToCurrentWeek();
+    }
+  }
+
+  /// App-bar Manage → Manage Plan. Removed → close this screen with `true`
+  /// (Home clears to the empty state). Edited → reload this view.
+  Future<void> _openManagePlan() async {
+    final removed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ManagePlanScreen(onPlanChanged: widget.onPlanChanged),
+      ),
+    );
+    if (!mounted) return;
+    if (removed == true) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    await _onPlanRestarted();
   }
 
   @override
   void dispose() {
+    _scrollController.removeListener(_updateJumpButton);
     _scrollController.dispose();
     super.dispose();
   }
@@ -111,8 +197,12 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
         0,
         racePlan.weeks.length - 1,
       );
+      // +300: the summary card and legend sit above week 1.
       _scrollController.jumpTo(
-        (index * 220.0).clamp(0.0, _scrollController.position.maxScrollExtent),
+        (300 + index * 220.0).clamp(
+          0.0,
+          _scrollController.position.maxScrollExtent,
+        ),
       );
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _scrollToCurrentWeek(retried: true),
@@ -142,7 +232,7 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
       _racePlan = memory.racePlan ?? _racePlan;
       _materialized = null;
     });
-    await _loadMaterialized();
+    await _loadMaterializedTracked();
     await _loadRestartStatus();
   }
 
@@ -324,6 +414,21 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
           icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
+        actions: [
+          TextButton(
+            key: const Key('plan-overview-manage'),
+            onPressed: _openManagePlan,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              foregroundColor: c.textPrimary,
+            ),
+            child: const Text(
+              'Manage',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
       body: Stack(
         children: [
@@ -340,8 +445,19 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
                       ? 96
                       : 32,
                 ),
-                itemCount: racePlan.weeks.length,
-                itemBuilder: (context, index) {
+                // Two header items (summary card, legend), then the weeks.
+                itemCount: racePlan.weeks.length + 2,
+                itemBuilder: (context, rawIndex) {
+                  if (rawIndex == 0) {
+                    return _PlanSummaryCard(
+                      racePlan: racePlan,
+                      kind: _goalKind,
+                      currentWeekNumber: currentWeekNumber,
+                      now: now,
+                    );
+                  }
+                  if (rawIndex == 1) return const _PlanLegend();
+                  final index = rawIndex - 2;
                   final week = racePlan.weeks[index];
                   final isCurrent = week.week == currentWeekNumber;
                   final isLocked = isPlanWeekLocked(
@@ -384,19 +500,16 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
                       onUnavailableTap: (!isLocked && materializedWeek == null)
                           ? _onUnavailableDayTap
                           : null,
+                      // Same Unlock sheet as a locked day (it has its own
+                      // upgrade button into the Paywall), not a second,
+                      // different paywall for the same lock.
                       onLockedTap: isLocked
                           ? () {
                               Analytics.capture(
                                 'locked_week_tapped',
                                 properties: {'week': week.week},
                               );
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const PaywallScreen(
-                                    source: 'plan_locked_week',
-                                  ),
-                                ),
-                              );
+                              UnlockTrainingBottomSheet.show(context);
                             }
                           : null,
                     ),
@@ -405,6 +518,24 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
               );
             },
           ),
+          if (_loadingMaterialized)
+            Positioned(
+              top: 0,
+              left: 20,
+              right: 20,
+              child: Semantics(
+                label: 'Loading your plan',
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(
+                    key: const Key('plan-overview-loading'),
+                    minHeight: 2,
+                    backgroundColor: c.divider,
+                    valueColor: AlwaysStoppedAnimation<Color>(c.chartAccent),
+                  ),
+                ),
+              ),
+            ),
           if (_daysBehindSchedule != null && _daysBehindSchedule! > 0)
             Positioned(
               left: 16,
@@ -415,6 +546,58 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
                 child: RestartPlanBanner(onRestarted: _onPlanRestarted),
               ),
             ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: (_daysBehindSchedule ?? 0) > 0 ? 96 : 20,
+            child: SafeArea(
+              top: false,
+              child: Center(
+                child: IgnorePointer(
+                  ignoring: !_showJumpToThisWeek,
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: _showJumpToThisWeek ? 1 : 0,
+                    child: Material(
+                      color: c.surface,
+                      shape: StadiumBorder(side: BorderSide(color: c.border)),
+                      elevation: 0,
+                      child: InkWell(
+                        key: const Key('plan-overview-this-week'),
+                        customBorder: const StadiumBorder(),
+                        onTap: _jumpToThisWeek,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                PhosphorIconsRegular.calendarDot,
+                                size: 16,
+                                color: c.textPrimary,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'This week',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -427,10 +610,10 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
     );
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Your plan is still loading — try again in a moment.'),
+        content: Text('Your plan is still loading. Try again in a moment.'),
       ),
     );
-    _loadMaterialized();
+    _loadMaterializedTracked();
   }
 
   /// Tapping an unlocked day: a rest day still gets the lightweight bottom
@@ -788,18 +971,27 @@ class _WeekStatsRow extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'Workouts $completedWorkouts/$totalWorkouts',
-              style: textTheme.bodySmall?.copyWith(
-                color: c.textSecondary,
-                fontWeight: FontWeight.w600,
+            // Flexible: large text sizes must not overflow the card.
+            Flexible(
+              child: Text(
+                'Workouts $completedWorkouts/$totalWorkouts',
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.bodySmall?.copyWith(
+                  color: c.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-            Text(
-              'Distance ${completedDisplay.toStringAsFixed(1)} / ${targetDisplay.toStringAsFixed(1)} $unit',
-              style: textTheme.bodySmall?.copyWith(
-                color: c.textSecondary,
-                fontWeight: FontWeight.w600,
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                'Distance ${completedDisplay.toStringAsFixed(1)} / ${targetDisplay.toStringAsFixed(1)} $unit',
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: textTheme.bodySmall?.copyWith(
+                  color: c.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -925,7 +1117,8 @@ class _DayCircle extends StatelessWidget {
       child: child != null ? Center(child: child) : null,
     );
 
-    return Column(
+    final column = Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           _dayLabels[weekday],
@@ -947,42 +1140,102 @@ class _DayCircle extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 5),
-        onTap == null
-            ? circle
-            : GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onTap,
-                child: circle,
-              ),
+        circle,
         const SizedBox(height: 6),
-        Text(
-          rest
-              ? 'REST'
-              : prePlan
-              ? '—'
-              : skipped
-              ? 'SKIPPED'
-              : label,
-          style: TextStyle(
-            fontSize: 8,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.3,
-            color: prePlan
-                ? c.textFaint
-                : (missed || skipped)
-                ? c.textTertiary
-                : (isToday ? c.textPrimary : c.textTertiary),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            rest
+                ? 'REST'
+                : prePlan
+                ? '—'
+                : skipped
+                ? 'SKIPPED'
+                : label,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.3,
+              color: prePlan
+                  ? c.textFaint
+                  : (missed || skipped)
+                  ? c.textTertiary
+                  : (isToday ? c.textPrimary : c.textTertiary),
+            ),
           ),
         ),
         if (distanceLabel != null) ...[
           const SizedBox(height: 2),
-          Text(
-            distanceLabel,
-            style: TextStyle(fontSize: 8, color: c.textTertiary),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              distanceLabel,
+              maxLines: 1,
+              style: TextStyle(fontSize: 11, color: c.textTertiary),
+            ),
           ),
         ],
       ],
     );
+
+    // The whole column (letter, dot, label, distance) is the tap target, not
+    // just the 30px dot, and a screen reader hears one sentence per day.
+    return Semantics(
+      button: onTap != null,
+      label: _spokenLabel(distanceLabel),
+      excludeSemantics: true,
+      child: onTap == null
+          ? column
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44, minWidth: 40),
+                child: column,
+              ),
+            ),
+    );
+  }
+
+  /// "Wednesday, Tempo 6.0 km, completed".
+  String _spokenLabel(String? distanceLabel) {
+    const days = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    const types = {
+      'EASY': 'Easy run',
+      'LONG': 'Long run',
+      'TEMPO': 'Tempo',
+      'INT': 'Intervals',
+      'SPEED': 'Speed',
+      'RACE': 'Race pace',
+      'REST': 'Rest day',
+    };
+    final statusWord = switch (status) {
+      CalendarDayStatus.completed => 'completed',
+      CalendarDayStatus.missed => 'missed',
+      CalendarDayStatus.skipped => 'skipped',
+      CalendarDayStatus.restDay => null,
+      CalendarDayStatus.upcoming => isToday ? 'today' : 'upcoming',
+      CalendarDayStatus.prePlan => 'before your plan started',
+    };
+    final rest = status == CalendarDayStatus.restDay;
+    final workout = rest
+        ? 'Rest day'
+        : [types[label] ?? label, ?distanceLabel].join(' ');
+    return [
+      days[weekday],
+      workout,
+      ?statusWord,
+      if (rest && isToday) 'today',
+    ].join(', ');
   }
 }
 
@@ -1038,21 +1291,24 @@ class MaterializedWeekStrip extends StatelessWidget {
                   date.year == now.year &&
                   date.month == now.month &&
                   date.day == now.day;
-              return _DayCircle(
-                weekday: d.weekday,
-                status: status,
-                isToday: isToday,
-                // For a rest day this resolves to c.workoutRest — unused
-                // by _DayCircle's fill switch for restDay
-                // status anyway, but keeping it accurate avoids a stale
-                // Colors.transparent value lying around.
-                color: dayColorForIntent(context, d.intent),
-                label: d.isRest ? 'REST' : _intentLabel(d.intent),
-                distanceKm: d.plannedKm,
-                useMiles: useMiles,
-                onTap: (onDayTap == null || status == CalendarDayStatus.prePlan)
-                    ? null
-                    : () => onDayTap!(week, d, date),
+              return Expanded(
+                child: _DayCircle(
+                  weekday: d.weekday,
+                  status: status,
+                  isToday: isToday,
+                  // For a rest day this resolves to c.workoutRest — unused
+                  // by _DayCircle's fill switch for restDay
+                  // status anyway, but keeping it accurate avoids a stale
+                  // Colors.transparent value lying around.
+                  color: dayColorForIntent(context, d.intent),
+                  label: d.isRest ? 'REST' : _intentLabel(d.intent),
+                  distanceKm: d.plannedKm,
+                  useMiles: useMiles,
+                  onTap:
+                      (onDayTap == null || status == CalendarDayStatus.prePlan)
+                      ? null
+                      : () => onDayTap!(week, d, date),
+                ),
               );
             },
           ),
@@ -1095,20 +1351,22 @@ class _ProjectedDayStrip extends StatelessWidget {
         final slot = resolution.slotFor(weekday);
         final isRest = slot == null || slot.isRest;
         final date = weekMonday.add(Duration(days: weekday));
-        return _DayCircle(
-          weekday: weekday,
-          isToday:
-              date.year == now.year &&
-              date.month == now.month &&
-              date.day == now.day,
-          status: isRest
-              ? CalendarDayStatus.restDay
-              : CalendarDayStatus.upcoming,
-          color: dayColorForIntent(context, isRest ? null : slot.intent),
-          label: isRest ? 'REST' : _intentLabel(slot.intent),
-          distanceKm: slot?.distanceKm,
-          useMiles: useMiles,
-          onTap: onLockedDayTap,
+        return Expanded(
+          child: _DayCircle(
+            weekday: weekday,
+            isToday:
+                date.year == now.year &&
+                date.month == now.month &&
+                date.day == now.day,
+            status: isRest
+                ? CalendarDayStatus.restDay
+                : CalendarDayStatus.upcoming,
+            color: dayColorForIntent(context, isRest ? null : slot.intent),
+            label: isRest ? 'REST' : _intentLabel(slot.intent),
+            distanceKm: slot?.distanceKm,
+            useMiles: useMiles,
+            onTap: onLockedDayTap,
+          ),
         );
       }),
     );
@@ -1221,6 +1479,168 @@ class _DayDetailSheet extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ── Plan summary + legend (top of the list) ──────────────────────────────────
+
+/// "10K plan · 56 days to 10K · Build · Week 6 of 16" with a progress bar.
+class _PlanSummaryCard extends StatelessWidget {
+  final RacePlan racePlan;
+  final PlanGoalKind kind;
+  final int currentWeekNumber;
+  final DateTime now;
+
+  const _PlanSummaryCard({
+    required this.racePlan,
+    required this.kind,
+    required this.currentWeekNumber,
+    required this.now,
+  });
+
+  static String _phaseLabel(TrainingPhase p) => switch (p) {
+    TrainingPhase.base => 'Base',
+    TrainingPhase.build => 'Build',
+    TrainingPhase.peak => 'Peak',
+    TrainingPhase.taper => 'Taper',
+    TrainingPhase.maintenance => 'Maintenance',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final total = racePlan.weeks.length;
+    final week = currentWeekNumber.clamp(1, total);
+    final notStarted = currentWeekNumber < 1;
+    final finished = currentWeekNumber > total;
+    final label = goalDisplayLabel(racePlan.goalRace);
+    final countdown = goalCountdownText(
+      kind: kind,
+      daysToGo: calendarDaysUntil(racePlan.raceDate, now),
+      goalLabel: label,
+    );
+    final dateText = DateFormat('EEE, MMM d').format(racePlan.raceDate);
+    final second = kind == PlanGoalKind.fitness
+        ? 'Plan ends $dateText'
+        : countdown == null
+        ? dateText
+        : '$countdown · $dateText';
+    final phase = _phaseLabel(racePlan.weeks[week - 1].phase);
+    final progressText = notStarted
+        ? 'Starts ${DateFormat('MMM d').format(racePlan.startDate)}'
+        : finished
+        ? 'All $total weeks done'
+        : 'Week $week of $total · $phase';
+    final progress = finished ? 1.0 : (notStarted ? 0.0 : week / total);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Semantics(
+        container: true,
+        label: '$label plan. $second. $progressText.',
+        excludeSemantics: true,
+        child: Container(
+          key: const Key('plan-overview-summary'),
+          padding: const EdgeInsets.all(16),
+          decoration: glassCardDecoration(c),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                kind == PlanGoalKind.fitness ? label : '$label plan',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: c.textPrimary,
+                  letterSpacing: -0.4,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                second,
+                style: TextStyle(fontSize: 13, color: c.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                progressText,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: c.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 5,
+                  backgroundColor: c.divider,
+                  valueColor: AlwaysStoppedAnimation<Color>(c.chartAccent),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the colours and marks on the day dots mean.
+class _PlanLegend extends StatelessWidget {
+  const _PlanLegend();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final style = TextStyle(fontSize: 12, color: c.textSecondary);
+    Widget dot(Color color, String text, {bool ring = false}) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: ring ? Colors.transparent : color,
+            border: Border.all(
+              color: ring ? c.accent : c.border,
+              width: ring ? 2 : 1,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(text, style: style),
+      ],
+    );
+    Widget mark(IconData icon, String text) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13, color: c.textSecondary),
+        const SizedBox(width: 5),
+        Text(text, style: style),
+      ],
+    );
+    return Padding(
+      key: const Key('plan-overview-legend'),
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+      child: Wrap(
+        spacing: 14,
+        runSpacing: 8,
+        children: [
+          dot(dayColorForIntent(context, WorkoutIntent.aerobicBase), 'Easy'),
+          dot(dayColorForIntent(context, WorkoutIntent.threshold), 'Tempo'),
+          dot(dayColorForIntent(context, WorkoutIntent.vo2max), 'Intervals'),
+          dot(dayColorForIntent(context, WorkoutIntent.endurance), 'Long'),
+          dot(dayColorForIntent(context, null), 'Rest'),
+          mark(PhosphorIconsRegular.check, 'Done'),
+          mark(PhosphorIconsRegular.skipForward, 'Skipped'),
+          mark(PhosphorIconsRegular.minus, 'Missed'),
+          dot(c.accent, 'Today', ring: true),
+        ],
       ),
     );
   }

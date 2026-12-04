@@ -26,6 +26,40 @@ class PushNotificationService {
 
   static const _promptShownKey = 'push_permission_prompt_shown';
 
+  /// Settings → Notifications → "Social notifications". Off = this phone's
+  /// token is removed from the profile, so the server sends nothing.
+  static const socialEnabledKey = 'social_push_enabled';
+
+  Future<bool> isSocialEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(socialEnabledKey) ?? true;
+  }
+
+  /// Whether the phone currently allows Endura's notifications.
+  Future<bool> isPermitted() async {
+    try {
+      final s = await FirebaseMessaging.instance.getNotificationSettings();
+      return _isAllowed(s.authorizationStatus);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Turns social pushes on/off for this account on this phone.
+  Future<void> setSocialEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(socialEnabledKey, enabled);
+    try {
+      if (enabled) {
+        await syncTokenIfPermitted();
+      } else {
+        await ProfileService.instance.updateField('push_token', null);
+      }
+    } catch (e) {
+      debugPrint('[Push] setSocialEnabled($enabled) failed: $e');
+    }
+  }
+
   StreamSubscription<String>? _refreshSub;
 
   bool _isAllowed(AuthorizationStatus s) =>
@@ -36,16 +70,19 @@ class PushNotificationService {
   /// keeps it fresh. Safe to call on every sign-in / app start.
   Future<void> syncTokenIfPermitted() async {
     final messaging = FirebaseMessaging.instance;
-    _refreshSub ??= messaging.onTokenRefresh.listen(
-      (token) => ProfileService.instance.updateField('push_token', token),
-      onError: (Object e) => debugPrint('[Push] token refresh error: $e'),
-    );
+    _refreshSub ??= messaging.onTokenRefresh.listen((token) async {
+      if (await isSocialEnabled()) {
+        await ProfileService.instance.updateField('push_token', token);
+      }
+    }, onError: (Object e) => debugPrint('[Push] token refresh error: $e'));
     final settings = await messaging.getNotificationSettings();
     if (!_isAllowed(settings.authorizationStatus)) return;
     await _saveToken();
   }
 
   Future<void> _saveToken() async {
+    // Switched off in Settings: never upload a token.
+    if (!await isSocialEnabled()) return;
     final token = await FirebaseMessaging.instance.getToken();
     if (token != null) {
       await ProfileService.instance.updateField('push_token', token);

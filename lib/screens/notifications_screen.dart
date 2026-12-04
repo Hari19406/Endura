@@ -1,22 +1,41 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/athlete_profile.dart';
+import '../services/notifications_service.dart';
 import '../services/social_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/ambient_scaffold.dart';
 import 'athlete_list_screen.dart' show AthleteAvatar;
 import 'athlete_profile_screen.dart';
+import 'open_own_run.dart';
+import 'settings_screen.dart';
 
-/// Notifications: follow requests to confirm or delete (a private account
-/// receives these), otherwise the all-caught-up state.
+/// Notifications: follow requests to confirm or decline on top, then recent
+/// activity — cheers and comments on your runs and new followers — with a
+/// dot on anything new since you last looked.
 class NotificationsScreen extends StatefulWidget {
   /// Test seam: replaces [SocialService.followRequests].
   @visibleForTesting
   final Future<List<AthleteProfile>> Function()? requestsLoader;
 
-  const NotificationsScreen({super.key, this.requestsLoader});
+  /// Test seam: replaces [NotificationsService.recentActivity].
+  @visibleForTesting
+  final Future<List<ActivityItem>> Function()? activityLoader;
+
+  /// Test seam: replaces [NotificationsService.lastSeen] / markSeen.
+  @visibleForTesting
+  final Future<DateTime?> Function()? lastSeenLoader;
+
+  const NotificationsScreen({
+    super.key,
+    this.requestsLoader,
+    this.activityLoader,
+    this.lastSeenLoader,
+  });
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -24,45 +43,166 @@ class NotificationsScreen extends StatefulWidget {
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
   List<AthleteProfile>? _requests;
-  bool _failed = false;
+  List<ActivityItem>? _activity;
+  bool _requestsFailed = false;
+  bool _activityFailed = false;
+  bool _loading = true;
   final Set<String> _busy = {};
+
+  /// Name taps in activity rows (one recognizer per row, disposed with the
+  /// screen).
+  final Map<String, TapGestureRecognizer> _nameTaps = {};
+
+  TapGestureRecognizer _nameTap(ActivityItem i) => _nameTaps.putIfAbsent(
+    '${i.kind.name}-${i.actorId}-${i.runId}-${i.createdAt.microsecondsSinceEpoch}',
+    () => TapGestureRecognizer()..onTap = () => _openProfile(i.actorId),
+  )..onTap = () => _openProfile(i.actorId);
+
+  @override
+  void dispose() {
+    for (final r in _nameTaps.values) {
+      r.dispose();
+    }
+    super.dispose();
+  }
+
+  /// "Last seen" as of opening this screen — items newer than it get a dot
+  /// for this visit, even though opening marks everything seen.
+  DateTime? _seenBefore;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _open();
+  }
+
+  Future<void> _open() async {
+    try {
+      _seenBefore = widget.lastSeenLoader != null
+          ? await widget.lastSeenLoader!()
+          : await NotificationsService.instance.lastSeen();
+    } catch (_) {}
+    await _load();
+    if (widget.lastSeenLoader == null) {
+      try {
+        await NotificationsService.instance.markSeen();
+      } catch (_) {}
+    }
   }
 
   Future<void> _load() async {
-    if (_failed) setState(() => _failed = false);
+    setState(() {
+      _requestsFailed = false;
+      _activityFailed = false;
+    });
+    await Future.wait([_loadRequests(), _loadActivity()]);
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _loadRequests() async {
     try {
       final requests = widget.requestsLoader != null
           ? await widget.requestsLoader!()
           : await SocialService.instance.followRequests();
       if (mounted) setState(() => _requests = requests);
     } catch (_) {
-      if (mounted) setState(() => _failed = true);
+      if (mounted) setState(() => _requestsFailed = true);
     }
   }
 
-  Future<void> _respond(AthleteProfile a, {required bool accept}) async {
+  Future<void> _loadActivity() async {
+    try {
+      final items = widget.activityLoader != null
+          ? await widget.activityLoader!()
+          : await NotificationsService.instance.recentActivity();
+      if (mounted) setState(() => _activity = items);
+    } catch (e) {
+      debugPrint('[Notifications] activity load failed: $e');
+      if (mounted) setState(() => _activityFailed = true);
+    }
+  }
+
+  bool _isNew(ActivityItem i) {
+    final seen = _seenBefore;
+    return seen == null || i.createdAt.isAfter(seen.toLocal());
+  }
+
+  Future<void> _confirm(AthleteProfile a) async {
     if (_busy.contains(a.id)) return;
     HapticFeedback.lightImpact();
     setState(() => _busy.add(a.id));
-    final ok = accept
-        ? await SocialService.instance.acceptRequest(a.id)
-        : await SocialService.instance.removeFollower(a.id);
+    final ok = await SocialService.instance.acceptRequest(a.id);
     if (!mounted) return;
     setState(() {
       _busy.remove(a.id);
       if (ok) _requests?.removeWhere((r) => r.id == a.id);
     });
-    if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Couldn't update the request. Try again."),
-        ),
-      );
+    _snack(
+      ok
+          ? '${a.name} can now follow you.'
+          : "Couldn't update the request. Try again.",
+    );
+  }
+
+  /// Decline with Undo: the row goes at once, the request is only removed
+  /// on the server once the Undo snackbar closes without Undo.
+  void _decline(AthleteProfile a) {
+    HapticFeedback.lightImpact();
+    final index = _requests?.indexWhere((r) => r.id == a.id) ?? -1;
+    if (index < 0) return;
+    setState(() => _requests!.removeAt(index));
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    final controller = messenger.showSnackBar(
+      SnackBar(
+        content: const Text('Request declined.'),
+        duration: const Duration(seconds: 5),
+        action: SnackBarAction(label: 'Undo', onPressed: () {}),
+      ),
+    );
+    controller.closed.then((reason) async {
+      if (reason == SnackBarClosedReason.action) {
+        if (mounted) {
+          setState(() {
+            final list = _requests ?? <AthleteProfile>[];
+            list.insert(index.clamp(0, list.length), a);
+            _requests = list;
+          });
+        }
+        return;
+      }
+      final ok = await SocialService.instance.removeFollower(a.id);
+      if (!ok && mounted) {
+        setState(() {
+          final list = _requests ?? <AthleteProfile>[];
+          list.insert(index.clamp(0, list.length), a);
+          _requests = list;
+        });
+        _snack("Couldn't decline the request. Try again.");
+      }
+    });
+  }
+
+  void _snack(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  void _openProfile(String id) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => AthleteProfileScreen(athleteId: id)),
+    );
+  }
+
+  void _openItem(ActivityItem i) {
+    HapticFeedback.selectionClick();
+    final runId = i.runId;
+    if (i.kind != ActivityKind.follow && runId != null) {
+      openOwnRunByCloudId(context, runId);
+    } else {
+      _openProfile(i.actorId);
     }
   }
 
@@ -92,25 +232,39 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
+        actions: [
+          IconButton(
+            key: const Key('notifications-settings'),
+            tooltip: 'Notification settings',
+            icon: Icon(PhosphorIconsRegular.gear, color: c.textPrimary),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: _body(context),
     );
   }
 
   Widget _body(BuildContext context) {
-    final c = context.colors;
-    final requests = _requests;
-    if (requests == null && !_failed) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (requests == null || requests.isEmpty) {
+    if (_loading) return const _SkeletonRows();
+    final requests = _requests ?? const <AthleteProfile>[];
+    final activity = _activity ?? const <ActivityItem>[];
+    final nothing = requests.isEmpty && activity.isEmpty && !_activityFailed;
+
+    if (nothing || (_requestsFailed && _activityFailed)) {
       return RefreshIndicator(
         onRefresh: _load,
         child: ListView(
           children: [
             SizedBox(
               height: MediaQuery.of(context).size.height * 0.7,
-              child: _failed ? _Failure(onRetry: _load) : const _AllCaughtUp(),
+              child: (_requestsFailed && _activityFailed)
+                  ? _Failure(onRetry: _load)
+                  : const _AllCaughtUp(),
             ),
           ],
         ),
@@ -121,21 +275,49 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       child: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-            child: Text(
-              'FOLLOW REQUESTS · ${requests.length}',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: c.textTertiary,
-                letterSpacing: 1.2,
-              ),
-            ),
-          ),
-          for (final a in requests) _requestRow(context, a),
+          if (requests.isNotEmpty) ...[
+            _sectionLabel('FOLLOW REQUESTS · ${requests.length}'),
+            for (final a in requests) _requestRow(context, a),
+            const SizedBox(height: 12),
+          ],
+          _sectionLabel('ACTIVITY'),
+          if (_activityFailed)
+            _inlineNote(
+              "Couldn't load recent activity. Pull down to try again.",
+            )
+          else if (activity.isEmpty)
+            _inlineNote('No cheers, comments or new followers in 30 days.')
+          else
+            for (final i in activity) _activityRow(context, i),
         ],
       ),
+    );
+  }
+
+  Widget _sectionLabel(String text) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      child: Semantics(
+        header: true,
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: c.textTertiary,
+            letterSpacing: 1.2,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _inlineNote(String text) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+      child: Text(text, style: TextStyle(fontSize: 13, color: c.textTertiary)),
     );
   }
 
@@ -145,12 +327,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return ListTile(
       key: ValueKey('request-${a.id}'),
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => AthleteProfileScreen(athleteId: a.id),
-        ),
-      ),
+      onTap: () => _openProfile(a.id),
       leading: AthleteAvatar(athlete: a, radius: 20),
       title: Text(
         a.name,
@@ -175,48 +352,229 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   context,
                   key: ValueKey('confirm-${a.id}'),
                   label: 'Confirm',
+                  spoken: "Confirm ${a.name}'s follow request",
                   filled: true,
-                  onTap: () => _respond(a, accept: true),
+                  onTap: () => _confirm(a),
                 ),
                 const SizedBox(width: 8),
                 _pill(
                   context,
-                  key: ValueKey('delete-${a.id}'),
-                  label: 'Delete',
+                  key: ValueKey('decline-${a.id}'),
+                  label: 'Decline',
+                  spoken: "Decline ${a.name}'s follow request",
                   filled: false,
-                  onTap: () => _respond(a, accept: false),
+                  onTap: () => _decline(a),
                 ),
               ],
             ),
     );
   }
 
+  Widget _activityRow(BuildContext context, ActivityItem i) {
+    final c = context.colors;
+    final isNew = _isNew(i);
+    final when = _ago(i.createdAt);
+    final icon = switch (i.kind) {
+      ActivityKind.reaction => PhosphorIconsFill.heart,
+      ActivityKind.comment => PhosphorIconsFill.chatCircle,
+      ActivityKind.follow => PhosphorIconsFill.userPlus,
+    };
+    // Photo and name → their profile; the rest of the row → the run (or the
+    // profile, for a new follower).
+    return Semantics(
+      button: true,
+      label: '${isNew ? 'New. ' : ''}${i.actorName} ${i.text}, $when',
+      customSemanticsActions: {
+        CustomSemanticsAction(label: "Open ${i.actorName}'s profile"): () =>
+            _openProfile(i.actorId),
+      },
+      excludeSemantics: true,
+      child: InkWell(
+        key: ValueKey('activity-${i.kind.name}-${i.actorId}-${i.runId}'),
+        onTap: () => _openItem(i),
+        child: Container(
+          color: isNew ? c.chartAccent.withValues(alpha: 0.06) : null,
+          padding: const EdgeInsets.fromLTRB(20, 10, 16, 10),
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Row(
+            children: [
+              GestureDetector(
+                key: ValueKey('activity-avatar-${i.actorId}-${i.runId}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _openProfile(i.actorId),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    i.actor != null
+                        ? AthleteAvatar(athlete: i.actor!, radius: 20)
+                        : CircleAvatar(
+                            radius: 20,
+                            backgroundColor: c.surfaceAlt,
+                            child: Icon(
+                              PhosphorIconsRegular.user,
+                              size: 18,
+                              color: c.textTertiary,
+                            ),
+                          ),
+                    Positioned(
+                      right: -4,
+                      bottom: -4,
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: c.surface,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(icon, size: 12, color: c.chartAccent),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: i.actorName,
+                            recognizer: _nameTap(i),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          TextSpan(text: ' ${i.text}'),
+                        ],
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, color: c.textPrimary),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      when,
+                      style: TextStyle(fontSize: 12, color: c.textTertiary),
+                    ),
+                  ],
+                ),
+              ),
+              if (isNew)
+                Container(
+                  key: const Key('activity-unread-dot'),
+                  width: 8,
+                  height: 8,
+                  margin: const EdgeInsets.only(left: 8),
+                  decoration: BoxDecoration(
+                    color: c.chartAccent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _ago(DateTime t) {
+    final d = DateTime.now().difference(t);
+    if (d.inMinutes < 1) return 'Just now';
+    if (d.inMinutes < 60) return '${d.inMinutes}m ago';
+    if (d.inHours < 24) return '${d.inHours}h ago';
+    if (d.inDays < 7) return '${d.inDays}d ago';
+    return '${(d.inDays / 7).floor()}w ago';
+  }
+
+  /// Confirm / Decline: real 44px buttons with spoken labels.
   Widget _pill(
     BuildContext context, {
     required Key key,
     required String label,
+    required String spoken,
     required bool filled,
     required VoidCallback onTap,
   }) {
     final c = context.colors;
-    return GestureDetector(
-      key: key,
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: filled ? c.accent : c.surface,
-          border: Border.all(color: filled ? c.accent : c.border),
+    return Semantics(
+      button: true,
+      label: spoken,
+      excludeSemantics: true,
+      child: Material(
+        color: filled ? c.accent : c.surface,
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: filled ? c.accent : c.border),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: filled ? c.onAccent : c.textPrimary,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Center(
+                widthFactor: 1,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: filled ? c.onAccent : c.textPrimary,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Loading placeholder: a few row shapes instead of a bare spinner.
+class _SkeletonRows extends StatelessWidget {
+  const _SkeletonRows();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    Widget bar(double w, double h) => Container(
+      width: w,
+      height: h,
+      decoration: BoxDecoration(
+        color: c.divider,
+        borderRadius: BorderRadius.circular(4),
+      ),
+    );
+    return Semantics(
+      label: 'Loading notifications',
+      excludeSemantics: true,
+      child: ListView(
+        key: const Key('notifications-skeleton'),
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        children: [
+          for (var i = 0; i < 6; i++)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+              child: Row(
+                children: [
+                  CircleAvatar(radius: 20, backgroundColor: c.divider),
+                  const SizedBox(width: 14),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      bar(i.isEven ? 190 : 150, 12),
+                      const SizedBox(height: 8),
+                      bar(60, 10),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -260,7 +618,7 @@ class _AllCaughtUp extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Max will let you know when something needs your attention.',
+              'Cheers, comments and new followers will show up here.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14,
@@ -293,8 +651,9 @@ class _Failure extends StatelessWidget {
           const SizedBox(height: 8),
           TextButton(
             onPressed: onRetry,
+            style: TextButton.styleFrom(minimumSize: const Size(88, 48)),
             child: Text(
-              'Retry',
+              'Try again',
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 color: c.textPrimary,

@@ -193,6 +193,20 @@ class AthleteRow extends StatelessWidget {
   final VoidCallback? onToggleFollow;
   final VoidCallback? onRemove;
   final bool removeBusy;
+
+  /// Line under the name explaining why they're suggested; replaces the
+  /// location line when set.
+  final String? reason;
+
+  /// Search text to show in bold inside the name.
+  final String? highlight;
+
+  /// Called just before the profile opens (e.g. to remember a search pick).
+  final VoidCallback? onOpened;
+
+  /// Shows an ✕ instead of the Follow button (RECENT rows).
+  final VoidCallback? onDismiss;
+
   const AthleteRow({
     super.key,
     required this.athlete,
@@ -202,30 +216,54 @@ class AthleteRow extends StatelessWidget {
     this.onToggleFollow,
     this.onRemove,
     this.removeBusy = false,
+    this.reason,
+    this.highlight,
+    this.onOpened,
+    this.onDismiss,
   });
+
+  /// [name] with the first case-insensitive match of [query] in bold.
+  static TextSpan highlightedName(String name, String? query, TextStyle base) {
+    final q = query?.trim() ?? '';
+    final at = q.isEmpty ? -1 : name.toLowerCase().indexOf(q.toLowerCase());
+    if (at < 0) return TextSpan(text: name, style: base);
+    final bold = base.copyWith(fontWeight: FontWeight.w800);
+    final light = base.copyWith(fontWeight: FontWeight.w500);
+    return TextSpan(
+      children: [
+        if (at > 0) TextSpan(text: name.substring(0, at), style: light),
+        TextSpan(text: name.substring(at, at + q.length), style: bold),
+        if (at + q.length < name.length)
+          TextSpan(text: name.substring(at + q.length), style: light),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     return ListTile(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => AthleteProfileScreen(athleteId: athlete.id),
-        ),
-      ),
+      onTap: () {
+        onOpened?.call();
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AthleteProfileScreen(athleteId: athlete.id),
+          ),
+        );
+      },
       leading: AthleteAvatar(athlete: athlete, radius: 20),
       title: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Flexible(
-            child: Text(
-              athlete.name,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: c.textPrimary,
+            child: Text.rich(
+              highlightedName(
+                athlete.name,
+                highlight,
+                TextStyle(fontWeight: FontWeight.w600, color: c.textPrimary),
               ),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           if (!athlete.isPublic) ...[
@@ -240,13 +278,27 @@ class AthleteRow extends StatelessWidget {
           if (followsYou) ...[const SizedBox(width: 8), const FollowsYouPill()],
         ],
       ),
-      subtitle: athlete.location != null
+      subtitle: (reason ?? athlete.location) != null
           ? Text(
-              athlete.location!,
+              (reason ?? athlete.location)!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(color: c.textTertiary, fontSize: 12),
             )
           : null,
-      trailing: onRemove != null
+      trailing: onDismiss != null
+          ? IconButton(
+              key: ValueKey('dismiss-${athlete.id}'),
+              tooltip: 'Remove ${athlete.name} from recent',
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              icon: Icon(
+                PhosphorIconsRegular.x,
+                size: 18,
+                color: c.textTertiary,
+              ),
+              onPressed: onDismiss,
+            )
+          : onRemove != null
           ? _RowButton(
               key: ValueKey('remove-${athlete.id}'),
               label: 'Remove',
@@ -262,13 +314,14 @@ class AthleteRow extends StatelessWidget {
               label: switch (followState) {
                 FollowState.following => 'Following',
                 FollowState.requested => 'Requested',
-                FollowState.none => 'Follow',
+                FollowState.none => followsYou ? 'Follow back' : 'Follow',
               },
               semantics: switch (followState) {
                 FollowState.following => 'Unfollow ${athlete.name}',
                 FollowState.requested =>
                   'Cancel follow request to ${athlete.name}',
-                FollowState.none => 'Follow ${athlete.name}',
+                FollowState.none =>
+                  '${followsYou ? 'Follow back' : 'Follow'} ${athlete.name}',
               },
               filled: followState == FollowState.none,
               busy: followBusy,

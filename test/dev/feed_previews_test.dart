@@ -74,23 +74,23 @@ void main() {
       final firstCard = find.byType(RunFeedCard).first;
       Finder inFirst(Finder f) => find.descendant(of: firstCard, matching: f);
 
-      expect(inFirst(find.text('7 reacted')), findsOneWidget);
-      await t.tap(inFirst(find.byTooltip('React')));
+      expect(inFirst(find.text('7 people cheered')), findsOneWidget);
+      await t.tap(inFirst(find.byTooltip('Cheer')));
       await t.pump();
-      expect(inFirst(find.text('You + 7 reacted')), findsOneWidget);
+      expect(inFirst(find.text('You and 7 others cheered')), findsOneWidget);
       // The real SocialService (no Supabase here) would fail and roll back;
       // the fake resolves with success, so the reaction stays.
       await t.pump(const Duration(milliseconds: 600));
-      expect(inFirst(find.text('You + 7 reacted')), findsOneWidget);
+      expect(inFirst(find.text('You and 7 others cheered')), findsOneWidget);
       expect(find.textContaining("Couldn't update"), findsNothing);
 
       await t.tap(find.text('Fail → rollback'));
       await t.pumpAndSettle();
-      await t.tap(inFirst(find.byTooltip('Remove reaction')));
+      await t.tap(inFirst(find.byTooltip('Remove cheer')));
       await t.pump();
-      expect(inFirst(find.text('7 reacted')), findsOneWidget); // optimistic
+      expect(inFirst(find.text('7 people cheered')), findsOneWidget); // optimistic
       await t.pump(const Duration(milliseconds: 600));
-      expect(inFirst(find.text('You + 7 reacted')), findsOneWidget);
+      expect(inFirst(find.text('You and 7 others cheered')), findsOneWidget);
       expect(find.textContaining("Couldn't update"), findsOneWidget);
     });
 

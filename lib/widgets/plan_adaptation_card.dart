@@ -43,7 +43,7 @@ class PlanAdaptationCard extends StatelessWidget {
 
   String get _heading => switch (window) {
     MissedWindow.extended => 'Let’s rebuild your plan',
-    _ => 'Max adjusted your plan',
+    _ => 'We adjusted your plan',
   };
 
   @override
@@ -103,7 +103,7 @@ class PlanAdaptationCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: SizedBox(
-                    height: 42,
+                    height: 44,
                     child: ElevatedButton(
                       onPressed: busy ? null : onReviewAccept,
                       style: ElevatedButton.styleFrom(
@@ -138,7 +138,7 @@ class PlanAdaptationCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 SizedBox(
-                  height: 42,
+                  height: 44,
                   child: TextButton(
                     onPressed: busy ? null : onDismiss,
                     style: TextButton.styleFrom(

@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/database_service.dart';
@@ -22,10 +23,19 @@ import '../services/health_bridge_service.dart';
 import '../services/health_import_service.dart';
 import '../services/athlete_physiology.dart';
 import 'device_pairing_screen.dart';
+import 'feedback_screen.dart';
 import 'watch_import_screen.dart';
+import 'invite_friends_screen.dart';
 import 'paywall_screen.dart';
+import '../services/referral_service.dart';
 import '../services/revenue_cat_service.dart';
 import '../services/analytics_service.dart';
+import '../services/screen_awake.dart';
+import '../utils/temperature_unit.dart';
+import '../utils/legal_links.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:url_launcher/url_launcher.dart';
 
 /// Result of the max-HR dialog: [bpm] null means "use automatic".
@@ -120,6 +130,13 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _useMetric = true;
   bool _voiceCoaching = false;
+  bool _keepScreenOn = ScreenAwake.defaultOn;
+  bool _useFahrenheit = TemperatureUnit.useFahrenheitNotifier.value;
+  bool _socialPush = true;
+
+  /// "1.0.7 (21)", read from the installed app; null until loaded.
+  String? _appVersion;
+  bool _restoring = false;
   bool _isLoading = true;
   int _runsPerWeek = 4;
   List<int> _trainingDays = TrainingDaysService.defaultsFor(4);
@@ -135,6 +152,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _loadSettings();
+    _loadAppVersion();
     _loadDeviceState();
     _loadWatchImportStatus();
     CloudSyncService.instance.refreshPendingRunCount();
@@ -255,6 +273,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() {
         _useMetric = prefs.getString('distance_unit') != 'miles';
         _voiceCoaching = prefs.getBool('voice_coaching') ?? false;
+        _keepScreenOn =
+            prefs.getBool(ScreenAwake.prefKey) ?? ScreenAwake.defaultOn;
+        _socialPush =
+            prefs.getBool(PushNotificationService.socialEnabledKey) ?? true;
         _runsPerWeek = storedRunsPerWeek;
         _trainingDays = storedDays;
         _isLoading = false;
@@ -266,17 +288,86 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('distance_unit', _useMetric ? 'km' : 'miles');
     await prefs.setBool('voice_coaching', _voiceCoaching);
+    await prefs.setBool(ScreenAwake.prefKey, _keepScreenOn);
+    // No "Settings saved" toast: the control's own change is the feedback.
+  }
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Settings saved'),
-          backgroundColor: context.colors.success,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
+  Future<void> _loadAppVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (mounted) {
+        setState(() => _appVersion = '${info.version} (${info.buildNumber})');
+      }
+    } catch (e) {
+      debugPrint('[Settings] version lookup failed: $e');
+    }
+  }
+
+  void _snack(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
+      );
+  }
+
+  bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// The store page for this subscription — RevenueCat's own link when it
+  /// has one, else the right store for this phone.
+  Future<void> _manageSubscription() async {
+    HapticFeedback.lightImpact();
+    final url =
+        await RevenueCatService.managementUrl() ??
+        (_isIos
+            ? 'https://apps.apple.com/account/subscriptions'
+            : 'https://play.google.com/store/account/subscriptions');
+    final ok = await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!ok && mounted) _snack("Couldn't open your subscriptions page.");
+  }
+
+  Future<void> _restorePurchases() async {
+    if (_restoring) return;
+    HapticFeedback.lightImpact();
+    setState(() => _restoring = true);
+    String message;
+    try {
+      final isPro = await RevenueCatService.restorePurchases();
+      message = isPro
+          ? 'Purchases restored. Endura Pro is active.'
+          : 'No purchases found for this ${_isIos ? 'Apple ID' : 'Google account'}.';
+    } catch (e) {
+      debugPrint('[Settings] restore failed: $e');
+      message =
+          "Couldn't restore purchases. Check your connection and try again.";
+    }
+    if (!mounted) return;
+    setState(() => _restoring = false);
+    _snack(message);
+  }
+
+  Future<void> _setSocialPush(bool on) async {
+    setState(() => _socialPush = on);
+    await PushNotificationService.instance.setSocialEnabled(on);
+    if (!on || !mounted) return;
+    if (!await PushNotificationService.instance.isPermitted() && mounted) {
+      _snack(
+        "Notifications are off for Endura on this phone. Turn them on in "
+        "your phone's settings.",
       );
     }
+  }
+
+  Future<void> _openLink(String url) async {
+    HapticFeedback.lightImpact();
+    final ok = await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!ok && mounted) _snack("Couldn't open the page.");
   }
 
   Future<void> _signOut() async {
@@ -544,8 +635,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(height: 12),
                     ValueListenableBuilder<bool>(
                       valueListenable: RevenueCatService.isProNotifier,
-                      builder: (context, isPro, _) => _buildProCard(isPro),
+                      builder: (context, isPro, _) =>
+                          ValueListenableBuilder<ProDetails?>(
+                            valueListenable:
+                                RevenueCatService.proDetailsNotifier,
+                            builder: (context, details, _) =>
+                                _buildProCard(isPro, details),
+                          ),
                     ),
+                    if (referralsAvailableOnThisPlatform) ...[
+                      const SizedBox(height: 12),
+                      _buildCard(
+                        child: _deviceRow(
+                          icon: PhosphorIconsRegular.gift,
+                          title: 'Invite friends',
+                          subtitle:
+                              "Give free Endura Pro, or enter a friend's code",
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const InviteFriendsScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 24),
 
                     // APPEARANCE
@@ -558,15 +675,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _buildSectionHeader('UNITS'),
                     const SizedBox(height: 12),
                     _buildCard(
-                      child: _buildSwitchRow(
-                        label: 'Use metric (km)',
-                        subtitle: 'Switch off to use miles',
-                        value: _useMetric,
-                        onChanged: (value) {
-                          setState(() => _useMetric = value);
-                          UnitUtils.setMiles(!value);
-                          _saveSettings();
-                        },
+                      child: Column(
+                        children: [
+                          _buildChoiceRow(
+                            key: const Key('settings-distance-unit'),
+                            label: 'Distance',
+                            options: const ['km', 'mi'],
+                            spoken: const ['Kilometres', 'Miles'],
+                            selected: _useMetric ? 0 : 1,
+                            onSelect: (i) {
+                              final metric = i == 0;
+                              setState(() => _useMetric = metric);
+                              UnitUtils.setMiles(!metric);
+                              _saveSettings();
+                            },
+                          ),
+                          Divider(height: 24, color: context.colors.divider),
+                          _buildChoiceRow(
+                            key: const Key('settings-fahrenheit'),
+                            label: 'Temperature',
+                            options: const ['°C', '°F'],
+                            spoken: const ['Celsius', 'Fahrenheit'],
+                            selected: _useFahrenheit ? 1 : 0,
+                            onSelect: (i) {
+                              final f = i == 1;
+                              setState(() => _useFahrenheit = f);
+                              TemperatureUnit.set(fahrenheit: f);
+                            },
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 24),
@@ -575,14 +712,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _buildSectionHeader('TRAINING'),
                     const SizedBox(height: 12),
                     _buildCard(
+                      child: Column(
+                        children: [
+                          _buildSwitchRow(
+                            label: 'Voice coaching',
+                            subtitle:
+                                'Spoken pace and distance every '
+                                '${_useMetric ? 'km' : 'mile'}',
+                            value: _voiceCoaching,
+                            onChanged: (value) {
+                              setState(() => _voiceCoaching = value);
+                              _saveSettings();
+                            },
+                          ),
+                          Divider(height: 24, color: context.colors.divider),
+                          _buildSwitchRow(
+                            key: const Key('settings-keep-screen-on'),
+                            label: 'Keep screen on during runs',
+                            subtitle:
+                                'Your stats stay visible. Uses more battery.',
+                            value: _keepScreenOn,
+                            onChanged: (value) {
+                              setState(() => _keepScreenOn = value);
+                              _saveSettings();
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // NOTIFICATIONS
+                    _buildSectionHeader('NOTIFICATIONS'),
+                    const SizedBox(height: 12),
+                    _buildCard(
                       child: _buildSwitchRow(
-                        label: 'Voice coaching',
-                        subtitle: 'Spoken pace and distance every km',
-                        value: _voiceCoaching,
-                        onChanged: (value) {
-                          setState(() => _voiceCoaching = value);
-                          _saveSettings();
-                        },
+                        key: const Key('settings-social-push'),
+                        label: 'Social notifications',
+                        subtitle: 'New followers, cheers and comments',
+                        value: _socialPush,
+                        onChanged: _setSocialPush,
                       ),
                     ),
                     const SizedBox(height: 24),
@@ -661,8 +830,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     const SizedBox(height: 24),
 
+                    // SUPPORT — also linked at the bottom of You → Stats
+                    _buildSectionHeader('SUPPORT'),
+                    const SizedBox(height: 12),
+                    _buildCard(
+                      child: _deviceRow(
+                        icon: PhosphorIconsRegular.chatCircleText,
+                        title: 'Feedback & Support',
+                        subtitle: 'Report a problem or send us an idea',
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const FeedbackScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
                     // ACCOUNT
                     _buildSectionHeader('ACCOUNT'),
+                    const SizedBox(height: 12),
+                    _buildCard(child: _buildAccountRow()),
                     const SizedBox(height: 12),
                     _buildCard(child: _buildBackupRow()),
                     const SizedBox(height: 12),
@@ -680,19 +872,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
 
-                    const SizedBox(height: 40),
+                    const SizedBox(height: 24),
 
-                    // App version
-                    Center(
-                      child: Text(
-                        'Endura v1.1.0',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: c.textFaint,
-                          fontWeight: FontWeight.w500,
-                        ),
+                    // ABOUT — legal pages must be reachable at any time.
+                    _buildSectionHeader('ABOUT'),
+                    const SizedBox(height: 12),
+                    _buildCard(
+                      child: Column(
+                        children: [
+                          _deviceRow(
+                            key: const Key('settings-privacy'),
+                            icon: PhosphorIconsRegular.shieldCheck,
+                            title: 'Privacy Policy',
+                            subtitle: 'How we handle your data',
+                            onTap: () => _openLink(kPrivacyPolicyUrl),
+                          ),
+                          Divider(height: 24, color: context.colors.divider),
+                          _deviceRow(
+                            key: const Key('settings-terms'),
+                            icon: PhosphorIconsRegular.fileText,
+                            title: 'Terms of Service',
+                            subtitle: 'The rules for using Endura',
+                            onTap: () => _openLink(kTermsOfServiceUrl),
+                          ),
+                        ],
                       ),
                     ),
+
+                    const SizedBox(height: 32),
+
+                    // App version — read from the installed app.
+                    if (_appVersion != null)
+                      Center(
+                        child: Text(
+                          'Endura $_appVersion',
+                          key: const Key('settings-version'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: c.textFaint,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 24),
                   ],
                 ),
@@ -713,9 +934,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildProCard(bool isPro) {
+  Widget _buildProCard(bool isPro, ProDetails? details) {
     final c = context.colors;
     final gold = c.premiumGold;
+    // Free Pro from a referral: nothing to manage in the store, and subscribing
+    // has to stay possible, or the reward would block the paywall.
+    final promoOnly = isPro && (details?.isPromoOnly ?? false);
+    final promoUntil = details?.expiresAt;
     final card = Container(
       decoration: BoxDecoration(
         color: gold.withValues(alpha: 0.10),
@@ -725,7 +950,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         // Pro users get a status card only; managing lives in its own row.
-        onTap: isPro
+        onTap: isPro && !promoOnly
             ? null
             : () {
                 HapticFeedback.lightImpact();
@@ -742,9 +967,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Row(
             children: [
               Icon(
-                isPro
-                    ? PhosphorIconsFill.sealCheck
-                    : PhosphorIconsRegular.crown,
+                isPro ? PhosphorIconsFill.sealCheck : PhosphorIconsFill.sparkle,
                 size: 24,
                 color: gold,
               ),
@@ -763,7 +986,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      isPro
+                      promoOnly
+                          ? promoUntil == null
+                                ? 'Free from a referral. Subscribe to keep it.'
+                                : 'Free from a referral until '
+                                      '${DateFormat('d MMM y').format(promoUntil)}. '
+                                      'Subscribe to keep it.'
+                          : isPro
                           ? 'Thanks for supporting Endura'
                           : 'Unlock your full training plan',
                       style: TextStyle(fontSize: 12, color: c.textTertiary),
@@ -771,32 +1000,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
-              if (!isPro)
+              if (!isPro || promoOnly)
                 Icon(PhosphorIconsRegular.caretRight, size: 20, color: gold),
             ],
           ),
         ),
       ),
     );
-    if (!isPro) return card;
+    final restoreRow = _deviceRow(
+      key: const Key('settings-restore'),
+      icon: PhosphorIconsRegular.arrowCounterClockwise,
+      title: 'Restore Purchases',
+      subtitle: _restoring
+          ? 'Restoring…'
+          : 'Bought Pro before? Get it back on this phone',
+      onTap: _restorePurchases,
+    );
+    if (!isPro || promoOnly) {
+      return Column(
+        children: [
+          card,
+          const SizedBox(height: 12),
+          _buildCard(child: restoreRow),
+        ],
+      );
+    }
     return Column(
       children: [
         card,
         const SizedBox(height: 12),
         _buildCard(
-          child: _deviceRow(
-            icon: PhosphorIconsRegular.creditCard,
-            title: 'Manage Subscription',
-            subtitle: 'Opens Google Play subscriptions',
-            onTap: () {
-              HapticFeedback.lightImpact();
-              launchUrl(
-                Uri.parse(
-                  'https://play.google.com/store/account/subscriptions',
-                ),
-                mode: LaunchMode.externalApplication,
-              );
-            },
+          child: Column(
+            children: [
+              _deviceRow(
+                key: const Key('settings-manage-subscription'),
+                icon: PhosphorIconsRegular.creditCard,
+                title: 'Manage Subscription',
+                subtitle: _isIos
+                    ? 'Opens App Store subscriptions'
+                    : 'Opens Google Play subscriptions',
+                onTap: _manageSubscription,
+              ),
+              Divider(height: 24, color: context.colors.divider),
+              restoreRow,
+            ],
           ),
         ),
       ],
@@ -858,25 +1105,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final c = context.colors;
     final selected = value == current;
     return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          ThemeController.instance.setMode(value);
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            color: selected ? c.accent : Colors.transparent,
-            border: Border.all(color: selected ? c.accent : c.border),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: selected ? c.onAccent : c.textSecondary,
+      child: _segment(
+        key: Key('settings-theme-${label.toLowerCase()}'),
+        label: label,
+        spoken: '$label theme',
+        selected: selected,
+        onTap: () => ThemeController.instance.setMode(value),
+        c: c,
+      ),
+    );
+  }
+
+  /// One option in a segmented choice: 48px, ripple, and announced as a
+  /// selected/unselected button.
+  Widget _segment({
+    Key? key,
+    required String label,
+    required String spoken,
+    required bool selected,
+    required VoidCallback onTap,
+    required AppColors c,
+  }) {
+    return Semantics(
+      button: true,
+      inMutuallyExclusiveGroup: true,
+      selected: selected,
+      label: spoken,
+      excludeSemantics: true,
+      child: Material(
+        color: selected ? c.accent : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: selected ? c.accent : c.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: key,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Center(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? c.onAccent : c.textSecondary,
+                ),
+              ),
             ),
           ),
         ),
@@ -884,7 +1163,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// "Distance   [ km | mi ]" — a choice, not an on/off switch.
+  Widget _buildChoiceRow({
+    Key? key,
+    required String label,
+    required List<String> options,
+    required List<String> spoken,
+    required int selected,
+    required ValueChanged<int> onSelect,
+  }) {
+    final c = context.colors;
+    return Row(
+      key: key,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: c.textPrimary,
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 140,
+          child: Row(
+            children: [
+              for (var i = 0; i < options.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: _segment(
+                    key: Key('${(key as ValueKey?)?.value ?? label}-$i'),
+                    label: options[i],
+                    spoken: '$label, ${spoken[i]}',
+                    selected: i == selected,
+                    onTap: () => onSelect(i),
+                    c: c,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// "Signed in as …" — so you know which account Sign out / Delete act on.
+  Widget _buildAccountRow() {
+    final c = context.colors;
+    String? email;
+    try {
+      email = Supabase.instance.client.auth.currentUser?.email;
+    } catch (_) {}
+    return Semantics(
+      label: email == null ? 'Not signed in' : 'Signed in as $email',
+      excludeSemantics: true,
+      child: Row(
+        key: const Key('settings-account'),
+        children: [
+          Icon(
+            PhosphorIconsRegular.userCircle,
+            size: 20,
+            color: c.textSecondary,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  email == null ? 'Not signed in' : 'Signed in as',
+                  style: TextStyle(fontSize: 12, color: c.textTertiary),
+                ),
+                if (email != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    email,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _deviceRow({
+    Key? key,
     required IconData icon,
     required String title,
     required String subtitle,
@@ -892,6 +1265,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }) {
     final c = context.colors;
     return InkWell(
+      key: key,
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Row(
@@ -925,6 +1299,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildSwitchRow({
+    Key? key,
     required String label,
     String? subtitle,
     required bool value,
@@ -932,6 +1307,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }) {
     final c = context.colors;
     return Row(
+      key: key,
       children: [
         Expanded(
           child: Column(
@@ -985,9 +1361,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    currentUser?.email ??
-                        currentUser?.userMetadata?['full_name'] as String? ??
-                        '',
+                    currentUser == null
+                        ? ''
+                        : 'Your runs stay backed up to this account',
                     style: TextStyle(fontSize: 12, color: c.textTertiary),
                   ),
                 ],

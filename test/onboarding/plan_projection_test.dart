@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:run_app/engines/config/archetype_envelope.dart';
 import 'package:run_app/engines/config/workout_template_library.dart';
+import 'package:run_app/engines/plan/plan_materializer.dart';
 import 'package:run_app/engines/planner/race_plan_builder.dart';
 import 'package:run_app/models/training_phase.dart';
 import 'package:run_app/onboarding/plan_reveal_data.dart';
@@ -74,7 +75,11 @@ void main() {
       final cutbacks = projection.weeks.where(
         (p) => p.isCutback && p.phase != TrainingPhase.taper,
       );
-      expect(cutbacks, isNotEmpty, reason: 'expected at least one cutback week');
+      expect(
+        cutbacks,
+        isNotEmpty,
+        reason: 'expected at least one cutback week',
+      );
 
       for (final point in cutbacks) {
         final raw = racePlan.weeks
@@ -85,6 +90,65 @@ void main() {
           closeTo(raw * 0.70, 0.6),
           reason: 'week ${point.week} should be the 0.70 cutback of $raw',
         );
+      }
+    });
+
+    // The reveal and free-trial graphs promise this exact plan, so every week
+    // has to match what PlanMaterializer goes on to save.
+    test('draws the same weekly km as the plan that gets saved', () {
+      const goals = [
+        '5k',
+        '10k',
+        'half_marathon',
+        'marathon',
+        'fitness',
+        'run_faster',
+        'intro',
+      ];
+      for (final goal in goals) {
+        for (final weeks in const [3, 6, 8, 10, 12, 16, 18, 20]) {
+          final a = _answers(goal: goal, weeksOut: weeks);
+          final saved = const PlanMaterializer().materialize(
+            skeleton: RacePlanBuilder.build(
+              currentWeeklyKm: a.baselineWeeklyKm,
+              goalRace: a.goal,
+              raceDate: a.raceDate,
+              experienceLevel: a.experienceBridged,
+              now: _now,
+              durationWeeks: a.planWeeks.clamp(3, 20),
+              runsPerWeek: a.runsPerWeek,
+            ),
+            trainingDayIndices: a.selectedDays,
+            longRunDayIndex: a.longRunDayIndex,
+            raceDistance: a.raceDistance,
+            experienceLevel: a.experienceLevel,
+            vdot: 44,
+            inputsFingerprint: 'graph-match',
+            walkRun: a.isIntro,
+          );
+          final drawn = PlanProjection.build(a, now: _now).weeks;
+
+          expect(drawn.length, saved.weeks.length, reason: '$goal $weeks wk');
+          for (var i = 0; i < drawn.length; i++) {
+            expect(
+              drawn[i].effectiveKm,
+              closeTo(saved.weeks[i].targetKm, 0.01),
+              reason: '$goal $weeks wk, week ${i + 1}',
+            );
+          }
+        }
+      }
+    });
+
+    test('each marathon taper week drops further toward race day', () {
+      final taper = PlanProjection.build(
+        _answers(goal: 'marathon'),
+        now: _now,
+      ).weeks.where((w) => w.phase == TrainingPhase.taper).toList();
+
+      expect(taper.length, greaterThan(1));
+      for (var i = 1; i < taper.length; i++) {
+        expect(taper[i].effectiveKm, lessThan(taper[i - 1].effectiveKm));
       }
     });
 
@@ -102,10 +166,7 @@ void main() {
         (p) => p.week == projection.typicalWeekNumber,
       );
       expect(point.isCutback, isFalse);
-      expect(
-        point.phase,
-        anyOf(TrainingPhase.build, TrainingPhase.peak),
-      );
+      expect(point.phase, anyOf(TrainingPhase.build, TrainingPhase.peak));
     });
 
     test('typical week honours the chosen days and long run day', () {
@@ -132,10 +193,7 @@ void main() {
     test('peak volume is at least the athlete baseline', () {
       final a = _answers(baseline: 30);
       final projection = PlanProjection.build(a, now: _now);
-      expect(
-        projection.peakWeeklyKm,
-        greaterThanOrEqualTo(a.baselineWeeklyKm),
-      );
+      expect(projection.peakWeeklyKm, greaterThanOrEqualTo(a.baselineWeeklyKm));
     });
 
     // Regression guard for the 7-day archetype fix. Before it, every session in
@@ -285,20 +343,23 @@ void main() {
       expect(p.weeks.first.week, 1);
     });
 
-    test('no VO2 max / speed / hard-interval sessions anywhere in the plan', () {
-      final p = PlanProjection.build(firstTimer5k(), now: _now);
-      final slots = [...p.typicalWeek, ...p.previewWeek];
-      expect(slots, isNotEmpty);
-      for (final s in slots) {
-        expect(
-          s.intent,
-          isNot(anyOf(WorkoutIntent.vo2max, WorkoutIntent.speed)),
-          reason: 'first-timer weeks must stay aerobic / threshold only',
-        );
-      }
-      // Beginner keeps at most one quality touch per week.
-      expect(p.maxQuality, lessThanOrEqualTo(1));
-    });
+    test(
+      'no VO2 max / speed / hard-interval sessions anywhere in the plan',
+      () {
+        final p = PlanProjection.build(firstTimer5k(), now: _now);
+        final slots = [...p.typicalWeek, ...p.previewWeek];
+        expect(slots, isNotEmpty);
+        for (final s in slots) {
+          expect(
+            s.intent,
+            isNot(anyOf(WorkoutIntent.vo2max, WorkoutIntent.speed)),
+            reason: 'first-timer weeks must stay aerobic / threshold only',
+          );
+        }
+        // Beginner keeps at most one quality touch per week.
+        expect(p.maxQuality, lessThanOrEqualTo(1));
+      },
+    );
 
     test('baseline sits at the envelope safe minimum', () {
       final p = PlanProjection.build(firstTimer5k(), now: _now);

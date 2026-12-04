@@ -18,6 +18,8 @@ import '../services/cloud_sync_service.dart';
 import '../services/location_service.dart';
 import '../services/shoe_service.dart';
 import '../services/social_service.dart';
+import '../services/profile_service.dart';
+import '../services/user_name_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/database_service.dart';
 import '../utils/matched_run_comparison.dart';
@@ -38,7 +40,49 @@ import '../widgets/route_map_preview.dart';
 import '../widgets/route_endpoint_markers.dart';
 import 'edit_activity_screen.dart' show EditActivityScreen, visibilityIcon;
 import 'route_map_fullscreen_screen.dart';
+import '../widgets/cheer_summary.dart';
+import '../models/athlete_profile.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/report_run_sheet.dart';
+import '../services/run_photo_service.dart' show ReportResult;
+import 'athlete_profile_screen.dart';
+import '../utils/calorie_estimate.dart';
+
+/// The branded share-card payload for [a] — shared by Activity detail and the
+/// Feed card so both export the same image. [calories] defaults to the MET
+/// estimate when the activity has none.
+ShareRunData shareRunDataFor(
+  ActivityDetail a, {
+  required bool useMiles,
+  int? calories,
+}) {
+  final est = estimateRunCalories(a.distanceKm, a.movingTime.inSeconds);
+  return ShareRunData(
+    distanceKm: a.distanceKm,
+    averagePace: a.avgPace,
+    durationSeconds: a.movingTime.inSeconds,
+    date: a.timestamp,
+    workoutType: a.workoutType,
+    gpsPoints: a.routePoints,
+    useMiles: useMiles,
+    elevationGainM: a.elevationGainM,
+    splits: [
+      for (final s in a.splits)
+        ShareSplit(
+          distanceKm: s.distanceKm,
+          // Partial splits store a per-km pace; scale back to real time.
+          seconds: (s.paceSeconds * s.distanceKm).round(),
+        ),
+    ],
+    elevationProfileM: [
+      for (final s in a.telemetrySeries)
+        if (s.elevationM != null) s.elevationM!,
+    ],
+    isPersonalBest: a.bestEfforts.any((e) => e.isPr),
+    calories: calories ?? a.calories ?? (est > 0 ? est : null),
+    avgHeartRate: a.avgHr,
+  );
+}
 
 /// Modern running-telemetry detail view: header + summary grid, route preview,
 /// kilometre splits, a grade-adjusted-pace block, and up to four scrubbable
@@ -141,9 +185,74 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   List<Shoe> _shoes = const [];
   String? _shoeId;
 
+  // ── Your own name + photo on your own runs ─────────────────────────────
+  /// Callers that open your run without your profile handy (briefing,
+  /// notifications, best efforts) pass a placeholder "You"; on your own run
+  /// the header shows your real name and avatar instead.
+  bool get _isOwnRun =>
+      !a.runIdIsCloud ||
+      (a.athleteId != null &&
+          a.athleteId == SocialService.instance.currentUserId);
+
+  String? _myName;
+  String? _myAvatar = ProfileService.instance.myAvatarUrl.value;
+
+  Future<void> _loadMe() async {
+    try {
+      final me = await ProfileService.instance.fetchAthleteProfile();
+      if (!mounted || me == null) return;
+      setState(() {
+        final name = me.displayName?.trim();
+        if (name != null && name.isNotEmpty) _myName = name;
+        _myAvatar = me.avatarUrl ?? _myAvatar;
+      });
+    } catch (e) {
+      debugPrint('[ActivityDetail] own profile lookup failed: $e');
+    }
+  }
+
+  static const _placeholderNames = {'', 'You', 'Runner'};
+
+  String get _runnerName {
+    if (!_isOwnRun) return a.runnerName;
+    if (_myName != null) return _myName!;
+    if (!_placeholderNames.contains(a.runnerName.trim())) return a.runnerName;
+    final first = UserNameService.nameNotifier.value;
+    return first.isNotEmpty ? first : a.runnerName;
+  }
+
+  String? get _avatarUrl {
+    final own = _isOwnRun ? _myAvatar : null;
+    if (own != null && own.isNotEmpty) return own;
+    return a.avatarUrl;
+  }
+
+  /// Up to three people (not you) who cheered most recently.
+  List<AthleteProfile> _cheerers = const [];
+
+  Future<void> _loadCheerers() async {
+    final id = await _resolveRunId();
+    if (id == null) return;
+    final map = await SocialService.instance.recentReactorsFor([id]);
+    if (mounted) setState(() => _cheerers = map[id] ?? const []);
+  }
+
+  Future<void> _openCheers() async {
+    final id = await _resolveRunId();
+    if (!mounted) return;
+    if (id == null) {
+      _snack("Cheers aren't available for this run yet.");
+      return;
+    }
+    await showCheersSheet(context, id);
+  }
+
   @override
   void initState() {
     super.initState();
+    if (_isOwnRun) _loadMe();
+    // No cheers → no faces to fetch (and no cloud-id lookup).
+    if (_reactionCount > 0) _loadCheerers();
     _loadMatchedRuns();
     _loadShoe();
     if (kDebugMode) {
@@ -361,12 +470,68 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   /// Local runs only — a Feed run isn't the viewer's to classify.
   bool get _canMarkRace => a.runId != null && !a.runIdIsCloud;
 
+  /// Someone else's run (opened from the Feed): gets View profile + Report.
+  bool get _isOthersRun {
+    final owner = a.athleteId;
+    return a.runIdIsCloud &&
+        owner != null &&
+        owner != SocialService.instance.currentUserId;
+  }
+
+  void _openProfile() {
+    final owner = a.athleteId;
+    if (owner == null) return;
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => AthleteProfileScreen(athleteId: owner)),
+    );
+  }
+
+  /// ⋯ → Report activity (same reasons and wording as the Feed).
+  Future<void> _report() async {
+    final runId = a.runId;
+    if (runId == null) return;
+    final reason = await showReportRunSheet(
+      context,
+      keyPrefix: 'detail-report-reason',
+    );
+    if (reason == null || !mounted) return;
+    final result = await SocialService.instance.reportRun(runId, reason);
+    if (!mounted) return;
+    if (result != ReportResult.failed) {
+      Analytics.capture(
+        'activity_detail_run_reported',
+        properties: {'reason': reason.code},
+      );
+    }
+    _snack(switch (result) {
+      ReportResult.reported => "Thanks. We'll review this activity.",
+      ReportResult.alreadyReported => "You've already reported this activity.",
+      ReportResult.failed => "Couldn't send the report. Try again.",
+    });
+  }
+
+  void _snack(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
   Future<void> _toggleRace() async {
     final id = a.runId;
     if (id == null) return;
     final want = !_isRace;
-    final type = await DatabaseService.instance.setRunRace(id, want);
-    if (type == null || !mounted) return;
+    String? type;
+    try {
+      type = await DatabaseService.instance.setRunRace(id, want);
+    } catch (e) {
+      debugPrint('[ActivityDetail] setRunRace failed: $e');
+    }
+    if (!mounted) return;
+    if (type == null) {
+      _snack("Couldn't update the race mark. Try again.");
+      return;
+    }
     setState(() => _isRace = type == 'race');
     // Fire-and-forget: a run that hasn't uploaded yet carries the new type
     // when it does.
@@ -398,30 +563,9 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   /// combined card and the individual charts.
   late final RunEffortSeries _effort = a.effort;
 
-  /// MET-based estimate (assumes 70 kg — we don't collect weight). Mirrors
-  /// `RunDetailScreen._estimateCalories` so history parity is kept when the
-  /// record carries no stored value.
-  int _estimateCalories(double distanceKm, int durationSeconds) {
-    if (durationSeconds <= 0 || distanceKm <= 0) return 0;
-    final speedKmh = distanceKm / (durationSeconds / 3600);
-    final met = speedKmh >= 16
-        ? 16.0
-        : speedKmh >= 14
-        ? 14.5
-        : speedKmh >= 12
-        ? 12.8
-        : speedKmh >= 10
-        ? 11.0
-        : speedKmh >= 8
-        ? 9.8
-        : 7.0;
-    const assumedWeightKg = 70.0;
-    return (met * assumedWeightKg * (durationSeconds / 3600)).round();
-  }
-
   int? get _displayCalories {
     if (a.calories != null) return a.calories;
-    final est = _estimateCalories(a.distanceKm, a.movingTime.inSeconds);
+    final est = estimateRunCalories(a.distanceKm, a.movingTime.inSeconds);
     return est > 0 ? est : null;
   }
 
@@ -443,10 +587,8 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     HapticFeedback.lightImpact();
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => EditActivityScreen(
-          runId: id,
-          cloudRunId: _resolveRunId,
-        ),
+        builder: (_) =>
+            EditActivityScreen(runId: id, cloudRunId: _resolveRunId),
       ),
     );
     if (saved != true || !mounted) return;
@@ -491,7 +633,13 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       ),
     );
     if (ok != true) return;
-    await widget.onDelete!.call();
+    try {
+      await widget.onDelete!.call();
+    } catch (e) {
+      debugPrint('[ActivityDetail] delete failed: $e');
+      if (mounted) _snack("Couldn't delete this run. Try again.");
+      return;
+    }
     if (mounted) Navigator.pop(context, true);
   }
 
@@ -609,29 +757,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     HapticFeedback.lightImpact();
     await showRunShareSheet(
       context,
-      ShareRunData(
-        distanceKm: a.distanceKm,
-        averagePace: a.avgPace,
-        durationSeconds: a.movingTime.inSeconds,
-        date: a.timestamp,
-        workoutType: a.workoutType,
-        gpsPoints: a.routePoints,
-        useMiles: _useMiles,
-        elevationGainM: a.elevationGainM,
-        splits: [
-          for (final s in a.splits)
-            ShareSplit(
-              distanceKm: s.distanceKm,
-              // Partial splits store a per-km pace; scale back to real time.
-              seconds: (s.paceSeconds * s.distanceKm).round(),
-            ),
-        ],
-        elevationProfileM: [
-          for (final s in a.telemetrySeries)
-            if (s.elevationM != null) s.elevationM!,
-        ],
-        isPersonalBest: a.bestEfforts.any((e) => e.isPr),
-      ),
+      shareRunDataFor(a, useMiles: _useMiles, calories: _displayCalories),
       source: 'activity_detail',
       // Own runs only: a friend's photos aren't yours to re-share.
       loadRunPhotos: a.runId == null || a.runIdIsCloud
@@ -710,16 +836,6 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
               ),
             ),
             actions: [
-              if (widget.onDelete != null)
-                IconButton(
-                  icon: Icon(
-                    PhosphorIconsRegular.trash,
-                    color: c.textPrimary,
-                    size: 20,
-                  ),
-                  tooltip: 'Delete workout',
-                  onPressed: _confirmDelete,
-                ),
               if (_canEdit)
                 IconButton(
                   key: const Key('edit-activity-button'),
@@ -751,6 +867,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 tooltip: 'Share',
                 onPressed: _shareCard,
               ),
+              if (widget.onDelete != null || _isOthersRun) _moreMenu(c),
             ],
           ),
           SliverToBoxAdapter(
@@ -761,6 +878,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 children: [
                   _header(c),
                   const SizedBox(height: 20),
+                  _sectionLabel(c, 'OVERVIEW'),
                   _summaryGrid(c),
                   const SizedBox(height: 16),
                   if (a.runId != null)
@@ -780,6 +898,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   ],
                   _routeCard(c),
                   const SizedBox(height: 16),
+                  if (_hasSplitsSection) _sectionLabel(c, 'SPLITS'),
                   if (_matched != null) ...[
                     MatchedRunCard(
                       avgPace: a.avgPace,
@@ -801,6 +920,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                     _bestEffortsCard(c),
                     const SizedBox(height: 16),
                   ],
+                  if (_hasAnalysisSection) _sectionLabel(c, 'ANALYSIS'),
                   if (a.avgGapPace != null) ...[
                     _gapBlock(c),
                     const SizedBox(height: 16),
@@ -842,46 +962,67 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   // ── 1. Header ──────────────────────────────────────────────────────────────
 
   Widget _header(AppColors c) {
+    final identity = Row(
+      children: [
+        CircleAvatar(
+          radius: 22,
+          backgroundColor: c.surfaceAlt,
+          foregroundImage: (_avatarUrl != null && _avatarUrl!.isNotEmpty)
+              ? NetworkImage(_avatarUrl!)
+              : null,
+          child: Text(
+            _runnerName.isNotEmpty ? _runnerName[0].toUpperCase() : '?',
+            style: TextStyle(
+              color: c.textPrimary,
+              fontWeight: FontWeight.w700,
+              fontSize: 18,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _runnerName,
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _fmtTimestamp(a.timestamp),
+                style: TextStyle(color: c.textTertiary, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            CircleAvatar(
-              radius: 22,
-              backgroundColor: c.surfaceAlt,
-              foregroundImage: (a.avatarUrl != null && a.avatarUrl!.isNotEmpty)
-                  ? NetworkImage(a.avatarUrl!)
-                  : null,
-              child: Text(
-                a.runnerName.isNotEmpty ? a.runnerName[0].toUpperCase() : '?',
-                style: TextStyle(
-                  color: c.textPrimary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    a.runnerName,
-                    style: TextStyle(
-                      color: c.textPrimary,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _fmtTimestamp(a.timestamp),
-                    style: TextStyle(color: c.textTertiary, fontSize: 12),
-                  ),
-                ],
-              ),
+              child: _isOthersRun
+                  ? Semantics(
+                      button: true,
+                      label: 'Open ${_runnerName}\'s profile',
+                      child: InkWell(
+                        key: const Key('activity-open-profile'),
+                        onTap: _openProfile,
+                        borderRadius: BorderRadius.circular(10),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          child: identity,
+                        ),
+                      ),
+                    )
+                  : identity,
             ),
             // Source chip only for runs imported from a watch app ("Garmin
             // Connect"); runs recorded in Endura need no label.
@@ -1041,7 +1182,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           Text(
             label,
             style: TextStyle(
-              fontSize: 9,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               color: c.textTertiary,
               letterSpacing: 1.2,
@@ -1191,12 +1332,35 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                     ),
                   )
                 : Container(
+                    key: const Key('activity-no-route'),
                     color: c.background,
                     child: Center(
-                      child: Icon(
-                        PhosphorIconsRegular.mapTrifold,
-                        color: c.textPrimary.withValues(alpha: 0.12),
-                        size: 56,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            PhosphorIconsRegular.mapTrifold,
+                            color: c.textTertiary,
+                            size: 40,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'No GPS route for this run',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: c.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Treadmill and some watch runs have no map.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: c.textTertiary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1205,20 +1369,27 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(
               children: [
-                _socialPill(
-                  c,
-                  icon: _reacted
-                      ? PhosphorIconsRegular.fire
-                      : PhosphorIconsRegular.fire,
-                  label: _reacted
-                      ? (_reactionCount > 1
-                            ? 'Reacted · $_reactionCount'
-                            : 'Reacted')
-                      : (_reactionCount > 0
-                            ? 'React · $_reactionCount'
-                            : 'React'),
-                  active: _reacted,
-                  onTap: _toggleReaction,
+                IconButton(
+                  key: const Key('activity-cheer'),
+                  tooltip: _reacted ? 'Remove cheer' : 'Cheer',
+                  isSelected: _reacted,
+                  icon: Icon(
+                    _reacted
+                        ? PhosphorIconsFill.heart
+                        : PhosphorIconsRegular.heart,
+                    size: 20,
+                    color: _reacted ? c.chartAccent : c.textSecondary,
+                  ),
+                  onPressed: _toggleReaction,
+                ),
+                // Faces + "You and 2 others cheered"; tap → who cheered.
+                Expanded(
+                  child: CheerSummary(
+                    count: _reactionCount,
+                    viewerCheered: _reacted,
+                    others: _cheerers,
+                    onTap: _openCheers,
+                  ),
                 ),
                 _socialPill(
                   c,
@@ -1227,12 +1398,6 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                       ? 'Comment · $_commentCount'
                       : 'Comment',
                   onTap: _openComments,
-                ),
-                _socialPill(
-                  c,
-                  icon: PhosphorIconsRegular.export,
-                  label: 'Share',
-                  onTap: _shareCard,
                 ),
               ],
             ),
@@ -1353,7 +1518,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 child: Text(
                   e.rankLabel,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: e.isPr ? c.chartAccent : c.textSecondary,
                   ),
@@ -1406,7 +1571,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                     Text(
                       'AVG GAP',
                       style: TextStyle(
-                        fontSize: 9,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                         color: c.textTertiary,
                         letterSpacing: 1.2,
@@ -1473,7 +1638,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         Text(
           label,
           style: TextStyle(
-            fontSize: 9,
+            fontSize: 11,
             fontWeight: FontWeight.w700,
             color: c.textTertiary,
             letterSpacing: 1.2,
@@ -1664,7 +1829,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           Text(
             'Bar length ∝ speed · fastest ${_paceFromSeconds(fastest)}'
             ' relative to slowest ${_paceFromSeconds(slowest)}',
-            style: TextStyle(fontSize: 10.5, color: c.textFaint),
+            style: TextStyle(fontSize: 11, color: c.textFaint),
           ),
         ],
       ),
@@ -1683,7 +1848,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         t,
         textAlign: alignEnd ? TextAlign.end : TextAlign.start,
         style: TextStyle(
-          fontSize: 8.5,
+          fontSize: 11,
           fontWeight: FontWeight.w700,
           color: c.textTertiary,
           letterSpacing: 1,
@@ -1765,7 +1930,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           ? null
           : Text(
               'from vDOT ${a.paceZonesVdot} · ${UnitUtils.perUnitLabel(_useMiles)}',
-              style: TextStyle(fontSize: 10.5, color: c.textTertiary),
+              style: TextStyle(fontSize: 11, color: c.textTertiary),
             ),
       child: Column(
         children: [
@@ -1880,7 +2045,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       title: 'ELEVATION PROFILE',
       trailing: Text(
         '▲ ${(hi - lo).round()} m range · ${(a.elevationGainM ?? 0).round()} m gain',
-        style: TextStyle(fontSize: 10.5, color: c.textTertiary),
+        style: TextStyle(fontSize: 11, color: c.textTertiary),
       ),
       child: SizedBox(
         height: 130,
@@ -1932,7 +2097,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
               if (peakCad != null) 'peak $peakCad',
             ].join(' · ') +
             (avgCad != null || peakCad != null ? ' spm' : ''),
-        style: TextStyle(fontSize: 10.5, color: c.textTertiary),
+        style: TextStyle(fontSize: 11, color: c.textTertiary),
       ),
       child: SizedBox(
         height: 130,
@@ -1944,6 +2109,107 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           yUnitLabel: 'spm',
           fill: true,
         ),
+      ),
+    );
+  }
+
+  bool get _hasSplitsSection =>
+      _matched != null ||
+      a.splits.isNotEmpty ||
+      SplitStrategies.analyze(a.splits) != null ||
+      a.bestEfforts.isNotEmpty;
+
+  bool get _hasAnalysisSection =>
+      a.avgGapPace != null ||
+      _effort.supportsCombinedChart ||
+      a.hasPaceSeries ||
+      a.paceZones.isNotEmpty ||
+      a.hasElevationData ||
+      a.hasHrData ||
+      a.hasCadenceSeries;
+
+  /// Groups the long page: OVERVIEW · SPLITS · ANALYSIS.
+  Widget _sectionLabel(AppColors c, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10, top: 4),
+      child: Semantics(
+        header: true,
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: c.textSecondary,
+            letterSpacing: 1.4,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// ⋯ menu: Delete for your own run (no longer a one-tap icon beside Edit);
+  /// View profile + Report for someone else's.
+  Widget _moreMenu(AppColors c) {
+    return PopupMenuButton<String>(
+      key: const Key('activity-more-menu'),
+      tooltip: 'More',
+      icon: Icon(
+        PhosphorIconsRegular.dotsThreeVertical,
+        color: c.textPrimary,
+        size: 20,
+      ),
+      color: c.surface,
+      onSelected: (v) {
+        switch (v) {
+          case 'profile':
+            _openProfile();
+          case 'report':
+            _report();
+          case 'delete':
+            _confirmDelete();
+        }
+      },
+      itemBuilder: (_) => [
+        if (_isOthersRun) ...[
+          _menuItem(c, 'profile', PhosphorIconsRegular.user, 'View profile'),
+          _menuItem(c, 'report', PhosphorIconsRegular.flag, 'Report activity'),
+        ],
+        if (widget.onDelete != null)
+          _menuItem(
+            c,
+            'delete',
+            PhosphorIconsRegular.trash,
+            'Delete run',
+            color: c.danger,
+          ),
+      ],
+    );
+  }
+
+  PopupMenuItem<String> _menuItem(
+    AppColors c,
+    String value,
+    IconData icon,
+    String label, {
+    Color? color,
+  }) {
+    final fg = color ?? c.textPrimary;
+    return PopupMenuItem<String>(
+      key: Key('activity-menu-$value'),
+      value: value,
+      height: 48,
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: fg),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: fg, fontSize: 15),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1972,7 +2238,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 child: Text(
                   title,
                   style: TextStyle(
-                    fontSize: 9,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: c.textTertiary,
                     letterSpacing: 1.2,
@@ -2047,7 +2313,7 @@ LineTouchData _scrubTouchData(
                   style: TextStyle(
                     color: onPin.withOpacity(0.75),
                     fontWeight: FontWeight.w600,
-                    fontSize: 10,
+                    fontSize: 11,
                   ),
                 ),
               ],
@@ -2138,7 +2404,7 @@ class _ScrubLineChart extends StatelessWidget {
                   child: Text(
                     '${formatY(value)} $yUnitLabel',
                     style: TextStyle(
-                      fontSize: 9.5,
+                      fontSize: 11,
                       color: c.textTertiary,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
@@ -2160,7 +2426,7 @@ class _ScrubLineChart extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
                     '${value.toStringAsFixed(1)} $xUnitLabel',
-                    style: TextStyle(fontSize: 9.5, color: c.textTertiary),
+                    style: TextStyle(fontSize: 11, color: c.textTertiary),
                   ),
                 );
               },
@@ -2276,7 +2542,7 @@ class _HrZonesCardState extends State<_HrZonesCard> {
                 child: Text(
                   'HEART RATE & ZONES',
                   style: TextStyle(
-                    fontSize: 9,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: c.textTertiary,
                     letterSpacing: 1.2,
@@ -2286,7 +2552,7 @@ class _HrZonesCardState extends State<_HrZonesCard> {
               Text(
                 'avg ${a.effectiveAvgHr ?? '—'} · '
                 'peak ${a.effectivePeakHr ?? '—'} bpm',
-                style: TextStyle(fontSize: 10.5, color: c.textTertiary),
+                style: TextStyle(fontSize: 11, color: c.textTertiary),
               ),
             ],
           ),
@@ -2343,7 +2609,7 @@ class _HrZonesCardState extends State<_HrZonesCard> {
                                 child: Text(
                                   '${value.round()} bpm',
                                   style: TextStyle(
-                                    fontSize: 9.5,
+                                    fontSize: 11,
                                     color: c.textTertiary,
                                     fontFeatures: const [
                                       FontFeature.tabularFigures(),
@@ -2371,7 +2637,7 @@ class _HrZonesCardState extends State<_HrZonesCard> {
                                   '${value.toStringAsFixed(1)} '
                                   '${UnitUtils.unitLabel(widget.useMiles)}',
                                   style: TextStyle(
-                                    fontSize: 9.5,
+                                    fontSize: 11,
                                     color: c.textTertiary,
                                   ),
                                 ),
@@ -2424,7 +2690,7 @@ class _HrZonesCardState extends State<_HrZonesCard> {
             const SizedBox(height: 8),
             Text(
               a.maxHr!.caption,
-              style: TextStyle(fontSize: 10.5, color: c.textTertiary),
+              style: TextStyle(fontSize: 11, color: c.textTertiary),
             ),
           ],
           const SizedBox(height: 12),
@@ -2572,7 +2838,7 @@ class _HrZonesCardState extends State<_HrZonesCard> {
             Text(
               '$lo–$hi bpm',
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: 11,
                 color: c.textTertiary,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -2801,7 +3067,7 @@ class _EffortCardState extends State<_EffortCard> {
           Text(
             'PACE \u00b7 HR \u00b7 ELEVATION',
             style: TextStyle(
-              fontSize: 9,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               color: c.textTertiary,
               letterSpacing: 1.2,
@@ -2860,7 +3126,7 @@ class _EffortCardState extends State<_EffortCard> {
             Text(
               _rangeText(ch),
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: 11,
                 color: c.textTertiary,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -2901,7 +3167,7 @@ class _EffortCardState extends State<_EffortCard> {
               label,
               maxLines: 1,
               style: TextStyle(
-                fontSize: 8.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
                 color: c.textTertiary,
                 letterSpacing: 0.8,
@@ -3091,10 +3357,7 @@ class _EffortCardState extends State<_EffortCard> {
                         child: Text(
                           '${value.toStringAsFixed(1)} '
                           '${UnitUtils.unitLabel(widget.useMiles)}',
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            color: c.textTertiary,
-                          ),
+                          style: TextStyle(fontSize: 11, color: c.textTertiary),
                         ),
                       );
                     },

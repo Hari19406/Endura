@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Endura Activity Heatmap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ─────────────────────────────────────────────────────────────────────────
+   Endura "Night Ultra" tokens — from lib/theme/app_colors.dart and
+   lib/widgets/stats/stats_card.dart (StatsPalette: light chart #00897B).
+   The heat ramp is chartAccent at 4 alphas; no new hues.
+   ───────────────────────────────────────────────────────────────────────── */
+[data-theme="dark"] {
+  --background: #0A0B0F; --surface: #12131A;
+  --text-primary: #F4F4F5; --text-secondary: #B4B4B8; --text-tertiary: #8A8A8F; --text-faint: #5A5A5F;
+  --border: #202230; --divider: #2C2C2E;
+  --chart: #00E5CC; --chart-rgb: 0 229 204; --on-chart: #0B0B0C;
+  --heat0: rgb(255 255 255 / .06);
+  --glass-fill: rgb(255 255 255 / .04); --glass-sheen: rgb(255 255 255 / .08);
+  --glass-rim-top: rgb(255 255 255 / .16); --glass-rim: rgb(255 255 255 / .06);
+  --hero-start-rgb: 224 36 124; --hero-end-rgb: 123 44 191;
+  --glow1: .28; --glow2: .22; --glow3: .20; --glow4: .24; --glow-stop: 70%;
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --background: #FAFAFA; --surface: #FFFFFF;
+  --text-primary: #0A0A0A; --text-secondary: #666666; --text-tertiary: #707070; --text-faint: #BDBDBD;
+  --border: #E8E8E8; --divider: #EEEEEE;
+  --chart: #00897B; --chart-rgb: 0 137 123; --on-chart: #FFFFFF;
+  --heat0: rgb(0 0 0 / .06);
+  --glass-fill: rgb(255 255 255 / .72); --glass-sheen: rgb(255 255 255 / .9);
+  --glass-rim-top: #E8E8E8; --glass-rim: #EEEEEE;
+  --hero-start-rgb: 139 30 159; --hero-end-rgb: 89 26 156;
+  --glow1: .42; --glow2: .35; --glow3: .32; --glow4: .38; --glow-stop: 75%;
+  color-scheme: light;
+}
+[data-theme] {
+  --heat1: rgb(var(--chart-rgb) / .24); --heat2: rgb(var(--chart-rgb) / .45);
+  --heat3: rgb(var(--chart-rgb) / .70); --heat4: rgb(var(--chart-rgb) / 1);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #050507; }
+body { font-family: Roboto, -apple-system, system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; color: #E8E8EA; min-height: 100vh; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid #00E5CC; outline-offset: 2px; border-radius: 4px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ── Gallery chrome (not part of the design) ───────────────────────────── */
+.page { max-width: 1320px; margin: 0 auto; padding: 32px 24px 64px; }
+.page-head { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: flex-end; justify-content: space-between; margin-bottom: 28px; }
+.page-head h1 { font-size: 22px; font-weight: 800; letter-spacing: -.4px; color: #F4F4F5; }
+.page-head p { font-size: 13px; color: #8A8A8F; margin-top: 4px; max-width: 560px; line-height: 1.45; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+.ctl { display: flex; flex-direction: column; gap: 6px; }
+.ctl > span { font-size: 10px; font-weight: 600; letter-spacing: 1.2px; color: #8A8A8F; text-transform: uppercase; }
+.seg { display: inline-flex; padding: 3px; border: 1px solid #202230; border-radius: 10px; background: #12131A; }
+.seg button { padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 500; color: #8A8A8F; }
+.seg button[aria-pressed="true"] { background: #181A24; color: #F4F4F5; font-weight: 700; }
+.phones { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; }
+figure figcaption { margin-top: 14px; text-align: center; }
+figure figcaption b { display: block; font-size: 14px; color: #F4F4F5; }
+figure figcaption span { font-size: 12px; color: #8A8A8F; }
+.notes { margin: 48px auto 0; max-width: 1160px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; color: #B4B4B8; font-size: 13px; line-height: 1.55; }
+.notes h2 { font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: #8A8A8F; margin-bottom: 10px; }
+.notes ul { padding-left: 18px; display: grid; gap: 6px; }
+.notes b { color: #F4F4F5; font-weight: 600; }
+.rec { grid-column: 1 / -1; border: 1px solid #00E5CC55; background: #00E5CC0F; border-radius: 10px; padding: 16px 18px; }
+
+/* ── Phone frame ───────────────────────────────────────────────────────── */
+.phone { position: relative; width: 375px; height: 812px; border-radius: 36px; overflow: hidden; flex: none;
+  background: var(--background); color: var(--text-primary);
+  box-shadow: 0 0 0 10px #1A1B22, 0 0 0 11px #2A2B33, 0 30px 80px rgb(0 0 0 / .55); margin: 11px; }
+.glow { position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(circle 487px at -5% 5%,    rgb(var(--hero-end-rgb)   / var(--glow1)), transparent var(--glow-stop)),
+    radial-gradient(circle 450px at 110% 37.5%, rgb(var(--hero-start-rgb) / var(--glow2)), transparent var(--glow-stop)),
+    radial-gradient(circle 450px at -10% 70%,   rgb(var(--hero-end-rgb)   / var(--glow3)), transparent var(--glow-stop)),
+    radial-gradient(circle 487px at 105% 97.5%, rgb(var(--hero-start-rgb) / var(--glow4)), transparent var(--glow-stop)); }
+.scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+.statusbar { height: 34px; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 26px 2px; font-size: 13px; font-weight: 600; }
+.appbar { height: 56px; display: flex; align-items: center; padding: 0 16px; }
+.appbar h2 { font-size: 22px; font-weight: 800; letter-spacing: -.5px; }
+.tabs { padding: 4px 16px 8px; }
+.tabs-inner { display: flex; height: 36px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.tabs-inner span { flex: 1; display: grid; place-items: center; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--text-tertiary); }
+.tabs-inner span.on { background: var(--surface); color: var(--text-primary); font-weight: 700; }
+.stack { padding: 8px 16px 32px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+/* ── Glass card (glassCardDecoration: 10px, rim lit from top, no shadow) ─ */
+.card { position: relative; border-radius: 10px; padding: 20px;
+  background: linear-gradient(to bottom, var(--glass-sheen), var(--glass-fill) 22%, var(--glass-fill));
+  border: 1px solid var(--glass-rim); border-top-color: var(--glass-rim-top); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 24px; }
+.eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 1.2px; color: var(--text-tertiary); text-transform: uppercase; }
+.caption { font-size: 12px; color: var(--text-tertiary); }
+.unit { font-weight: 500; color: var(--text-tertiary); margin-left: 4px; }
+
+/* This Week hero (simplified — context only) */
+.hero-dist { font-size: 52px; font-weight: 800; letter-spacing: -2px; line-height: 1; margin-top: 12px; }
+.hero-dist .unit { font-size: 18px; letter-spacing: 0; font-weight: 600; }
+.hero-sub { margin-top: 8px; font-size: 13px; color: var(--text-secondary); }
+.bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; align-items: end; height: 72px; margin-top: 16px; }
+.bars div { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+.bars i { width: 100%; max-width: 22px; border-radius: 4px; background: var(--chart); min-height: 3px; }
+.bars i.zero { background: var(--heat0); }
+.bars span { font-size: 10px; color: var(--text-tertiary); font-weight: 500; }
+.bars span.today { color: var(--text-primary); font-weight: 700; }
+
+/* Streak headline */
+.streak { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.flame { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  background: rgb(var(--chart-rgb) / .14); color: var(--chart); }
+.flame.off { background: var(--heat0); color: var(--text-faint); }
+.flame svg { width: 22px; height: 22px; }
+.s-main { flex: 1; min-width: 0; }
+.s-big { font-size: 22px; font-weight: 800; letter-spacing: -.5px; line-height: 1.1; }
+.s-sub { font-size: 12px; color: var(--text-secondary); margin-top: 3px; line-height: 1.35; }
+.s-best { text-align: right; flex: none; }
+.s-best .v { font-size: 15px; font-weight: 700; }
+.s-best .k { font-size: 10px; font-weight: 600; letter-spacing: .8px; color: var(--text-tertiary); text-transform: uppercase; margin-top: 2px; }
+.dots { display: inline-flex; gap: 4px; vertical-align: middle; margin-right: 6px; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--heat0); box-shadow: inset 0 0 0 1px var(--text-faint); }
+.dots i.on { background: var(--chart); box-shadow: none; }
+
+/* Heat cells */
+.c { display: block; border-radius: 3px; background: var(--heat0); padding: 0; }
+.c.l1 { background: var(--heat1); } .c.l2 { background: var(--heat2); }
+.c.l3 { background: var(--heat3); } .c.l4 { background: var(--heat4); }
+.c.fut { background: transparent; box-shadow: inset 0 0 0 1px var(--heat0); cursor: default; }
+.c.today { box-shadow: 0 0 0 1.5px var(--text-primary); }
+.c.sel { box-shadow: 0 0 0 2px var(--text-primary), 0 0 0 4px rgb(var(--chart-rgb) / .35); }
+.c.none { visibility: hidden; }
+
+/* Option A — year grid */
+.heat { display: flex; gap: 6px; margin-top: 18px; }
+.heat-days { display: grid; grid-template-rows: 14px repeat(7, 13px) 10px; row-gap: 3px; font-size: 9px; color: var(--text-tertiary); font-weight: 500; }
+.heat-days span { line-height: 13px; }
+.heat-scroll { overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
+.heat-scroll::-webkit-scrollbar { display: none; }
+.heat-grid { display: grid; grid-auto-flow: column; grid-template-rows: 14px repeat(7, 13px) 10px; grid-auto-columns: 13px; gap: 3px; padding: 0 3px 2px; width: max-content; }
+.heat-grid .c { width: 13px; height: 13px; }
+.mlabel { font-size: 9px; color: var(--text-tertiary); font-weight: 500; white-space: nowrap; line-height: 14px; }
+.wk { align-self: end; justify-self: center; width: 5px; height: 5px; border-radius: 50%; }
+.wk.hit { background: var(--chart); }
+.wk.miss { background: var(--heat0); box-shadow: inset 0 0 0 1px var(--text-faint); }
+.wk.now { box-shadow: inset 0 0 0 1px var(--chart); }
+.detail { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: var(--heat0); min-height: 44px; }
+.detail .d1 { font-size: 13px; font-weight: 600; }
+.detail .d2 { font-size: 12px; color: var(--text-secondary); margin-left: 6px; font-weight: 400; }
+.detail .open { font-size: 12px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--divider); }
+.foot .totals { font-size: 12px; color: var(--text-secondary); }
+.foot .totals b { color: var(--text-primary); font-weight: 700; }
+.legend { display: flex; align-items: center; gap: 3px; font-size: 10px; color: var(--text-tertiary); }
+.legend .c { width: 10px; height: 10px; border-radius: 2px; }
+.legend span { margin: 0 3px; }
+
+/* Option B — month calendar */
+.mnav { display: flex; align-items: center; margin: -12px -12px -12px 0; }
+.mnav button { width: 44px; height: 44px; display: grid; place-items: center; color: var(--text-secondary); }
+.mnav button:disabled { color: var(--text-faint); cursor: default; }
+.mnav .m { font-size: 13px; font-weight: 600; min-width: 74px; text-align: center; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr) 30px; gap: 5px; margin-top: 18px; }
+.cal .h { font-size: 10px; font-weight: 600; color: var(--text-tertiary); text-align: center; padding-bottom: 2px; }
+.cal .c { aspect-ratio: 1; border-radius: 7px; position: relative; font-size: 11px; font-weight: 600; color: var(--text-secondary); display: grid; place-items: center; }
+.cal .c.l3, .cal .c.l4 { color: var(--on-chart); }
+.cal .c.l1, .cal .c.l2 { color: var(--text-primary); }
+.cal .c.fut { color: var(--text-faint); }
+.cal .ws { display: grid; place-items: center; }
+.ws i { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 9px; font-weight: 700; font-style: normal; }
+.ws i.hit { background: var(--chart); color: var(--on-chart); }
+.ws i.miss { box-shadow: inset 0 0 0 1.5px var(--text-faint); color: var(--text-faint); }
+.ws i.now { box-shadow: inset 0 0 0 1.5px var(--chart); color: var(--chart); font-size: 8px; }
+.ws svg { width: 12px; height: 12px; }
+
+/* Option C — strip inside the hero */
+.strip-head { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--divider); }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 4px 7px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgb(var(--chart-rgb) / .14); color: var(--chart); margin-top: 10px; }
+.chip.off { background: var(--heat0); color: var(--text-tertiary); }
+.chip svg { width: 14px; height: 14px; }
+.strip { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 10px) 8px; grid-template-columns: repeat(12, 1fr); gap: 3px 4px; margin-top: 10px; }
+.strip .c { height: 10px; border-radius: 2px; }
+.strip .wk { width: 4px; height: 4px; }
+.strip-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+.strip-foot .caption b { color: var(--text-primary); }
+
+.stub { height: 120px; }
+.stub svg { width: 100%; height: 70px; margin-top: 12px; }
+.empty-msg { margin-top: 12px; font-size: 13px; color: var(--text-secondary); text-align: center; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Streak + Activity Heatmap</h1>
+      <p>You → Stats. Three layouts on the same data. Tap any day. Streak = weeks in a row hitting your runs-per-week target (4 here), as <code>ConsistencyService</code> already computes it.</p>
+    </div>
+    <div class="controls">
+      <div class="ctl"><span>Theme</span><div class="seg" data-ctl="theme"><button data-v="dark" aria-pressed="true">Dark</button><button data-v="light">Light</button></div></div>
+      <div class="ctl"><span>Data</span><div class="seg" data-ctl="scenario"><button data-v="regular" aria-pressed="true">Streak alive</button><button data-v="broken">Streak broke</button><button data-v="new">New user</button></div></div>
+      <div class="ctl"><span>Units</span><div class="seg" data-ctl="units"><button data-v="km" aria-pressed="true">km</button><button data-v="mi">mi</button></div></div>
+    </div>
+  </div>
+
+  <div class="phones">
+    <figure><div class="phone" data-theme="dark"><div class="glow"></div><div class="scroll" id="phoneA"></div></div>
+      <figcaption><b>A · Consistency card, year grid</b><span>New card under This Week · scroll back 12 months</span></figcaption></figure>
+    <figure><div class="phone" data-theme="dark"><div class="glow"></div><div class="scroll" id="phoneB"></div></div>
+      <figcaption><b>B · Consistency card, month calendar</b><span>New card · swipe months · week ticks</span></figcaption></figure>
+    <figure><div class="phone" data-theme="dark"><div class="glow"></div><div class="scroll" id="phoneC"></div></div>
+      <figcaption><b>C · Strip inside This Week</b><span>No new card · last 12 weeks only</span></figcaption></figure>
+  </div>
+
+  <div class="notes">
+    <div>
+      <h2>A · Year grid</h2>
+      <ul>
+        <li><b>Best overview:</b> a whole season at a glance; gaps (injury, holidays) jump out.</li>
+        <li>The dot row under the grid marks each week: <b>filled = target hit</b>. That's where the streak comes from, so the streak number and the grid agree.</li>
+        <li>Cells are 13px, too small to tap one at a time; in Flutter the whole grid is one tap area that snaps to the nearest day.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>B · Month calendar</h2>
+      <ul>
+        <li><b>Easiest to read:</b> real dates, big tap targets, ✓ per week on the right.</li>
+        <li>Shows one month at a time, so you lose the long-term pattern that makes a heatmap worth having.</li>
+        <li>Looks close to the Plan calendar; could be confused with scheduled workouts.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>C · Strip in the hero</h2>
+      <ul>
+        <li><b>Smallest change:</b> no new card, Stats stays the same length.</li>
+        <li>Only 12 weeks and tiny cells; the This Week card gets busier.</li>
+        <li>Tapping the strip would need to open a full-year sheet anyway.</li>
+      </ul>
+    </div>
+    <div class="rec"><b>My pick: A.</b> It's the real "heatmap" and it explains the streak through the week-dot row. If you like B's ✓ per week or its bigger day cells, either can be folded into A.</div>
+  </div>
+</div>
+
+<script>
+const FLAME = '<svg viewBox="0 0 256 256" fill="currentColor"><path d="M173.79 51.48a221.25 221.25 0 0 0-41.67-34.34 8 8 0 0 0-8.24 0 221.25 221.25 0 0 0-41.67 34.34C54.48 81.06 40 112.85 40 144a88 88 0 0 0 176 0c0-31.15-14.48-62.94-42.21-92.52ZM128 216a32 32 0 0 1-32-32c0-29.07 23-49.5 32-56.36 9 6.86 32 27.29 32 56.36a32 32 0 0 1-32 32Z"/></svg>';
+const CHECK = '<svg viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"><polyline points="40 144 96 200 224 72"/></svg>';
+const CARET_L = '<svg width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"><polyline points="160 208 80 128 160 48"/></svg>';
+const CARET_R = '<svg width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"><polyline points="96 48 176 128 96 208"/></svg>';
+
+const DAY = 86400000, TARGET = 4;
+const TODAY = new Date(2026, 10, 4); // Wed 4 Nov 2026
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const mondayOf = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); return addDays(x, -((x.getDay() + 6) % 7)); };
+const key = d => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+const THIS_MON = mondayOf(TODAY);
+const START = addDays(THIS_MON, -52 * 7);
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MONTH_FULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const WD = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const weekIdx = d => Math.round((mondayOf(d) - START) / (7 * DAY));
+
+const state = { theme: 'dark', scenario: 'regular', units: 'km', sel: null, monthBack: 0 };
+
+function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+function buildRuns(scenario) {
+  const runs = [];
+  if (scenario === 'new') return runs;
+  const r = rng(7);
+  const miss = new Set([8, 33, 45]), gap = new Set([20, 21]);
+  if (scenario === 'broken') miss.add(51);
+  for (let w = 0; w <= 52; w++) {
+    if (gap.has(w)) continue;
+    const mon = addDays(START, w * 7), growth = 1 + w / 52 * 0.6;
+    // Real-life-ish: easy early in the week, a workout midweek, a weekend
+    // long run, and a 4th run wherever it fits.
+    const pick = opts => opts[Math.floor(r() * opts.length)];
+    const easy = pick([0, 1, 1, 2]), work = pick([2, 3, 3, 4]), long = pick([5, 6, 6, 6]);
+    let days = [{ d: easy, km: 4 + r() * 4 }, { d: work === easy ? 3 : work, km: 6 + r() * 5 }, { d: long, km: (9 + r() * 6) * growth }];
+    const free = [0, 1, 2, 3, 4, 5, 6].filter(x => !days.some(y => y.d === x));
+    if (!miss.has(w)) days.push({ d: pick(free), km: 3 + r() * 4 });
+    if (w === 52) days = [{ d: 0, km: 6.4 }, { d: 1, km: 8.1 }];
+    for (const x of days) {
+      const date = addDays(mon, x.d);
+      if (date > TODAY) continue;
+      runs.push({ date, km: +x.km.toFixed(1) });
+      if (r() < .06) runs.push({ date, km: +(2 + r() * 2).toFixed(1) });
+    }
+  }
+  return runs;
+}
+
+function model() {
+  const runs = buildRuns(state.scenario);
+  const days = new Map();
+  for (const r of runs) {
+    const k = key(r.date);
+    const e = days.get(k) || { date: r.date, km: 0, n: 0 };
+    e.km += r.km; e.n++; days.set(k, e);
+  }
+  // 4 levels relative to the runner's own days (quartiles of active days).
+  const kms = [...days.values()].map(e => e.km).sort((a, b) => a - b);
+  const q = p => kms[Math.min(kms.length - 1, Math.floor(p * kms.length))];
+  const cuts = kms.length ? [q(.25), q(.5), q(.75)] : [];
+  const level = k => { const e = days.get(k); if (!e) return 0; return 1 + cuts.filter(c => e.km > c).length; };
+  const weekDays = Array.from({ length: 53 }, () => new Set());
+  for (const e of days.values()) weekDays[weekIdx(e.date)].add(key(e.date));
+  const hit = w => weekDays[w].size >= TARGET;
+  let cur = hit(52) ? 1 : 0;
+  for (let w = 51; w >= 0 && hit(w); w--) cur++;
+  let best = 0, run = 0;
+  for (let w = 0; w <= 52; w++) { run = hit(w) ? run + 1 : 0; best = Math.max(best, run); }
+  const totalKm = [...days.values()].reduce((s, e) => s + e.km, 0);
+  const last = [...days.values()].sort((a, b) => b.date - a.date)[0];
+  return { days, level, hit, weekDays, cur, best, thisWeek: weekDays[52].size, totalKm, activeDays: days.size, last };
+}
+
+const conv = km => state.units === 'mi' ? km * 0.621371 : km;
+const fmtDist = (km, dp = 1) => conv(km).toFixed(dp);
+const U = () => state.units;
+const fmtDay = d => `${WD[(d.getDay() + 6) % 7]} ${d.getDate()} ${MON[d.getMonth()]}`;
+
+function cellClass(m, d) {
+  const k = key(d);
+  let c = 'c';
+  if (d > TODAY) return c + ' fut';
+  c += ' l' + m.level(k);
+  if (k === key(TODAY)) c += ' today';
+  if (state.sel && k === key(state.sel)) c += ' sel';
+  return c;
+}
+const cell = (m, d, inner = '') => {
+  const e = m.days.get(key(d));
+  const label = e ? `${fmtDay(d)}, ${fmtDist(e.km)} ${U()}` : `${fmtDay(d)}, rest`;
+  return `<button class="${cellClass(m, d)}" data-day="${d.getTime()}" aria-label="${label}"${d > TODAY ? ' disabled' : ''}>${inner}</button>`;
+};
+
+function streakBlock(m) {
+  if (!m.activeDays) {
+    return `<div class="streak"><div class="flame off">${FLAME}</div><div class="s-main"><div class="s-big">No streak yet</div><div class="s-sub">Run ${TARGET} times in a week to start one</div></div></div>`;
+  }
+  const left = TARGET - m.thisWeek;
+  const dots = `<span class="dots">${Array.from({ length: TARGET }, (_, i) => `<i class="${i < m.thisWeek ? 'on' : ''}"></i>`).join('')}</span>`;
+  let sub;
+  if (left <= 0) sub = `${dots}This week's target hit`;
+  else sub = `${dots}${m.thisWeek} of ${TARGET} this week · ${left} more by Sunday ${m.cur > 0 ? 'keeps it going' : 'starts a new one'}`;
+  const big = m.cur > 0 ? `${m.cur}-week streak` : 'Streak ended';
+  return `<div class="streak"><div class="flame${m.cur ? '' : ' off'}">${FLAME}</div>
+    <div class="s-main"><div class="s-big num">${big}</div><div class="s-sub">${sub}</div></div>
+    <div class="s-best"><div class="v num">${m.best} wk</div><div class="k">Best</div></div></div>`;
+}
+
+function detailRow(m) {
+  const d = state.sel || (m.last && m.last.date);
+  if (!d) return '';
+  const e = m.days.get(key(d));
+  const right = e ? `<button class="open">Open ${CARET_R.replace('width="18" height="18"', 'width="12" height="12"')}</button>` : '';
+  const text = e ? `${fmtDist(e.km)} ${U()} · ${e.n} run${e.n > 1 ? 's' : ''}` : 'Rest day';
+  return `<div class="detail"><div class="d1">${fmtDay(d)}<span class="d2">${text}</span></div>${right}</div>`;
+}
+
+const legend = `<div class="legend"><span>Less</span><i class="c"></i><i class="c l1"></i><i class="c l2"></i><i class="c l3"></i><i class="c l4"></i><span>More</span></div>`;
+
+function chrome(body) {
+  return `<div class="statusbar"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="appbar"><h2>You</h2></div>
+    <div class="tabs"><div class="tabs-inner"><span class="on">Stats</span><span>History</span><span>Gear</span></div></div>
+    <div class="stack">${body}</div>`;
+}
+
+function hero(m, extra = '') {
+  const dayKm = Array(7).fill(0);
+  for (const e of m.days.values()) if (weekIdx(e.date) === 52) dayKm[(e.date.getDay() + 6) % 7] += e.km;
+  const total = dayKm.reduce((a, b) => a + b, 0), max = Math.max(...dayKm, 1);
+  const ti = (TODAY.getDay() + 6) % 7;
+  const bars = dayKm.map((k, i) => `<div><i class="${k ? '' : 'zero'}" style="height:${k ? Math.max(8, k / max * 52) : 3}px"></i><span class="${i === ti ? 'today' : ''}">${'MTWTFSS'[i]}</span></div>`).join('');
+  return `<section class="card"><div class="card-head"><span class="eyebrow">This week</span><span class="caption">2 – 8 Nov</span></div>
+    <div class="hero-dist num">${fmtDist(total)}<span class="unit">${U()}</span></div>
+    <div class="hero-sub">${m.thisWeek} run${m.thisWeek === 1 ? '' : 's'} · ${m.thisWeek ? '1:24:10' : '0:00'}</div>
+    <div class="bars">${bars}</div>${extra}</section>`;
+}
+
+const trendsStub = `<section class="card stub"><div class="card-head"><span class="eyebrow">Trends</span><span class="caption">Distance · 12 wk</span></div>
+  <svg viewBox="0 0 300 70" preserveAspectRatio="none"><polyline points="0,55 30,50 60,52 90,40 120,44 150,30 180,34 210,22 240,28 270,18 300,20" fill="none" stroke="var(--chart)" stroke-width="2" opacity=".55"/></svg></section>`;
+
+/* ── A: year grid ─────────────────────────────────────────────────────── */
+function optionA(m) {
+  let cols = '', lastLabel = -9;
+  for (let w = 0; w <= 52; w++) {
+    const mon = addDays(START, w * 7);
+    let label = '';
+    for (let i = 0; i < 7; i++) { const d = addDays(mon, i); if (d.getDate() === 1 && w - lastLabel > 2) { label = MON[d.getMonth()]; lastLabel = w; } }
+    if (w === 0) { label = MON[mon.getMonth()]; lastLabel = 0; }
+    cols += `<span class="mlabel">${label}</span>`;
+    for (let i = 0; i < 7; i++) cols += cell(m, addDays(mon, i));
+    const wk = w === 52 ? (m.hit(52) ? 'hit' : 'now') : (m.hit(w) ? 'hit' : 'miss');
+    cols += `<i class="wk ${m.activeDays ? wk : 'miss'}" title="${m.hit(w) ? 'Target hit' : 'Target missed'}"></i>`;
+  }
+  const days = `<div class="heat-days"><span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span><span></span></div>`;
+  const foot = m.activeDays
+    ? `<div class="foot"><div class="totals"><b class="num">${m.activeDays}</b> active days · <b class="num">${fmtDist(m.totalKm, 0)}</b> ${U()}</div>${legend}</div>`
+    : `<div class="empty-msg">Your first run lights this up.</div>`;
+  return chrome(hero(m) + `<section class="card"><div class="card-head"><span class="eyebrow">Consistency</span><span class="caption">Last 12 months</span></div>
+    ${streakBlock(m)}
+    <div class="heat">${days}<div class="heat-scroll" data-scroll-end><div class="heat-grid">${cols}</div></div></div>
+    ${detailRow(m)}${foot}</section>` + trendsStub);
+}
+
+/* ── B: month calendar ────────────────────────────────────────────────── */
+function optionB(m) {
+  const first = new Date(TODAY.getFullYear(), TODAY.getMonth() - state.monthBack, 1);
+  const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+  let html = 'MTWTFSS'.split('').map(x => `<div class="h">${x}</div>`).join('') + '<div class="h"></div>';
+  let monthKm = 0, monthDays = 0;
+  for (let mon = mondayOf(first); mon <= lastDay; mon = addDays(mon, 7)) {
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(mon, i);
+      if (d.getMonth() !== first.getMonth()) { html += '<i class="c none"></i>'; continue; }
+      const e = m.days.get(key(d));
+      if (e) { monthKm += e.km; monthDays++; }
+      html += cell(m, d, d.getDate());
+    }
+    const w = weekIdx(mon);
+    let ws = '';
+    if (m.activeDays && w >= 0 && w <= 52) {
+      if (w === 52) ws = m.hit(52) ? `<i class="hit">${CHECK}</i>` : `<i class="now">${m.thisWeek}/${TARGET}</i>`;
+      else if (mon <= TODAY) ws = m.hit(w) ? `<i class="hit">${CHECK}</i>` : `<i class="miss">–</i>`;
+    }
+    html += `<div class="ws">${ws}</div>`;
+  }
+  const foot = m.activeDays
+    ? `<div class="foot"><div class="totals"><b class="num">${monthDays}</b> active days · <b class="num">${fmtDist(monthKm, 0)}</b> ${U()}</div>${legend}</div>`
+    : `<div class="empty-msg">Your first run lights this up.</div>`;
+  const nav = `<div class="mnav"><button data-mnav="1" ${state.monthBack >= 11 ? 'disabled' : ''} aria-label="Previous month">${CARET_L}</button>
+    <span class="m">${MON[first.getMonth()]} ${first.getFullYear()}</span>
+    <button data-mnav="-1" ${state.monthBack === 0 ? 'disabled' : ''} aria-label="Next month">${CARET_R}</button></div>`;
+  return chrome(hero(m) + `<section class="card"><div class="card-head"><span class="eyebrow">Consistency</span>${nav}</div>
+    ${streakBlock(m)}<div class="cal">${html}</div>${detailRow(m)}${foot}</section>` + trendsStub);
+}
+
+/* ── C: strip inside the hero ─────────────────────────────────────────── */
+function optionC(m) {
+  let cells = '', runs12 = 0;
+  for (let w = 41; w <= 52; w++) {
+    const mon = addDays(START, w * 7);
+    for (let i = 0; i < 7; i++) { const d = addDays(mon, i); const e = m.days.get(key(d)); if (e) runs12 += e.n; cells += cell(m, d); }
+    const wk = w === 52 ? (m.hit(52) ? 'hit' : 'now') : (m.hit(w) ? 'hit' : 'miss');
+    cells += `<i class="wk ${m.activeDays ? wk : 'miss'}"></i>`;
+  }
+  const chip = m.activeDays
+    ? `<span class="chip${m.cur ? '' : ' off'}">${FLAME}${m.cur ? `${m.cur}-week streak` : 'Streak ended'}</span>`
+    : `<span class="chip off">${FLAME}No streak yet</span>`;
+  const extra = `<div>${chip}</div>
+    <div class="strip-head"><span class="eyebrow">Last 12 weeks</span><span class="caption">Best streak ${m.best} wk</span></div>
+    <div class="strip">${cells}</div>
+    <div class="strip-foot"><span class="caption"><b class="num">${runs12}</b> runs · ${m.thisWeek}/${TARGET} this week</span>${legend}</div>
+    ${detailRow(m)}`;
+  return chrome(hero(m, extra) + trendsStub);
+}
+
+function render() {
+  const m = model();
+  document.getElementById('phoneA').innerHTML = optionA(m);
+  document.getElementById('phoneB').innerHTML = optionB(m);
+  document.getElementById('phoneC').innerHTML = optionC(m);
+  document.querySelectorAll('.phone').forEach(p => p.dataset.theme = state.theme);
+  document.querySelectorAll('[data-scroll-end]').forEach(s => s.scrollLeft = s.scrollWidth);
+}
+
+document.addEventListener('click', e => {
+  const seg = e.target.closest('.seg button');
+  if (seg) {
+    const ctl = seg.parentElement.dataset.ctl;
+    state[ctl] = seg.dataset.v;
+    if (ctl === 'scenario') state.sel = null;
+    seg.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === seg));
+    return render();
+  }
+  const c = e.target.closest('button.c[data-day]');
+  if (c && !c.disabled) {
+    const keep = [...document.querySelectorAll('[data-scroll-end]')].map(s => s.scrollLeft);
+    state.sel = new Date(+c.dataset.day);
+    render();
+    document.querySelectorAll('[data-scroll-end]').forEach((s, i) => s.scrollLeft = keep[i]);
+    return;
+  }
+  const nav = e.target.closest('[data-mnav]');
+  if (nav && !nav.disabled) { state.monthBack += +nav.dataset.mnav; render(); }
+});
+
+render();
+</script>
+</body>
+</html>

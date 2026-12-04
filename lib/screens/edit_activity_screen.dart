@@ -87,6 +87,10 @@ class _EditActivityScreenState extends State<EditActivityScreen> {
 
   RunRecord? _run;
   bool _missing = false;
+
+  /// Reading the run threw (not "missing" — an actual error): show Try again
+  /// instead of a spinner that never ends.
+  bool _loadFailed = false;
   bool _saving = false;
 
   /// What the run had when the screen opened — the dirty check compares to it.
@@ -121,7 +125,15 @@ class _EditActivityScreenState extends State<EditActivityScreen> {
   void _onText() => setState(() {});
 
   Future<void> _load() async {
-    final run = await _db.getRunById(widget.runId);
+    if (_loadFailed) setState(() => _loadFailed = false);
+    final RunRecord? run;
+    try {
+      run = await _db.getRunById(widget.runId);
+    } catch (e) {
+      debugPrint('[EditActivity] load failed: $e');
+      if (mounted) setState(() => _loadFailed = true);
+      return;
+    }
     List<Shoe> shoes = const [];
     try {
       shoes = await _shoeService.locker();
@@ -146,15 +158,16 @@ class _EditActivityScreenState extends State<EditActivityScreen> {
       visibility: run.visibility,
       hideFromFeed: run.hideFromFeed,
     );
+    final loaded = run;
     setState(() {
-      _run = run;
-      _rpe = run.rpe;
-      _isRace = run.workoutType == 'race';
-      _visibility = run.visibility;
-      _hideFromFeed = run.hideFromFeed;
+      _run = loaded;
+      _rpe = loaded.rpe;
+      _isRace = loaded.workoutType == 'race';
+      _visibility = loaded.visibility;
+      _hideFromFeed = loaded.hideFromFeed;
       _shoes = shoes;
-      _shoeId = run.shoeId;
-      _initialShoeId = run.shoeId;
+      _shoeId = loaded.shoeId;
+      _initialShoeId = loaded.shoeId;
     });
   }
 
@@ -230,8 +243,11 @@ class _EditActivityScreenState extends State<EditActivityScreen> {
         );
       return;
     }
+    var synced = true;
     if (detailsChanged) {
-      // Best effort: a failed push flags the run for the next sync.
+      // A failed push flags the run for the next sync. Wait a few seconds so
+      // we can say when it only saved on the phone; past that, keep syncing
+      // in the background and tell the athlete instead of holding them here.
       final notesChanged = details.privateNotes != _initial.privateNotes;
       final push =
           widget.pushToCloud ??
@@ -240,7 +256,12 @@ class _EditActivityScreenState extends State<EditActivityScreen> {
             d,
             notesChanged: notes,
           );
-      unawaited(push(widget.runId, details, notesChanged).catchError((_) => false));
+      synced = await push(
+        widget.runId,
+        details,
+        notesChanged,
+      ).timeout(_syncWait, onTimeout: () => false).catchError((_) => false);
+      if (!mounted) return;
     }
     Analytics.capture(
       'run_edited',
@@ -251,8 +272,22 @@ class _EditActivityScreenState extends State<EditActivityScreen> {
       },
     );
     HapticFeedback.lightImpact();
+    final messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).pop(true);
+    if (!synced) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              "Saved on this phone. We'll sync it when you're back online.",
+            ),
+          ),
+        );
+    }
   }
+
+  static const _syncWait = Duration(seconds: 4);
 
   List<String> _changedFields(RunDetails d) => [
     if (d.title != _initial.title) 'title',
@@ -518,13 +553,34 @@ class _EditActivityScreenState extends State<EditActivityScreen> {
         ),
       );
     }
-    final run = _run;
-    if (run == null) {
-      return const Padding(
-        padding: EdgeInsets.all(60),
-        child: Center(child: CircularProgressIndicator()),
+    if (_loadFailed) {
+      return Padding(
+        key: const Key('edit-activity-load-error'),
+        padding: const EdgeInsets.fromLTRB(32, 48, 32, 32),
+        child: Column(
+          children: [
+            Text(
+              "Couldn't load this run.",
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: c.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              key: const Key('edit-activity-retry'),
+              onPressed: _load,
+              style: TextButton.styleFrom(minimumSize: const Size(88, 48)),
+              child: const Text('Try again'),
+            ),
+          ],
+        ),
       );
     }
+    final run = _run;
+    if (run == null) return _skeleton(c);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
       child: Column(
@@ -559,6 +615,27 @@ class _EditActivityScreenState extends State<EditActivityScreen> {
               localRunId: widget.runId,
               cloudRunId: widget.cloudRunId,
               source: 'edit',
+            ),
+            // Photos aren't part of Save / Discard — say so.
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 2),
+              child: Row(
+                key: const Key('edit-activity-photos-note'),
+                children: [
+                  Icon(
+                    PhosphorIconsRegular.info,
+                    size: 14,
+                    color: c.textTertiary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Photos save as soon as you add or remove them.',
+                      style: TextStyle(fontSize: 12, color: c.textTertiary),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
           _sectionHeader(c, 'Details'),
@@ -712,6 +789,40 @@ class _EditActivityScreenState extends State<EditActivityScreen> {
     );
   }
 
+  /// Loading placeholder shaped like the form, so nothing jumps when it fills.
+  Widget _skeleton(AppColors c) {
+    Widget block(double h, {double? w}) => Container(
+      width: w ?? double.infinity,
+      height: h,
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: c.textPrimary.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.divider),
+      ),
+    );
+    return Semantics(
+      label: 'Loading your run',
+      excludeSemantics: true,
+      child: Padding(
+        key: const Key('edit-activity-skeleton'),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            block(52),
+            block(104),
+            const SizedBox(height: 16),
+            block(22, w: 90),
+            block(52),
+            block(88),
+            block(52),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _sectionHeader(AppColors c, String text) => Padding(
     padding: const EdgeInsets.only(top: 28, bottom: 12),
     child: Text(
@@ -774,9 +885,7 @@ class _EditActivityScreenState extends State<EditActivityScreen> {
         prefixIconConstraints: const BoxConstraints(minWidth: 0),
         enabledBorder: border,
         border: border,
-        focusedBorder: border.copyWith(
-          borderSide: BorderSide(color: c.accent),
-        ),
+        focusedBorder: border.copyWith(borderSide: BorderSide(color: c.accent)),
       ),
     );
   }
@@ -847,7 +956,10 @@ class _EditActivityScreenState extends State<EditActivityScreen> {
     required ValueChanged<bool>? onChanged,
   }) {
     return Container(
-      decoration: glassCardDecoration(c, borderRadius: BorderRadius.circular(10)),
+      decoration: glassCardDecoration(
+        c,
+        borderRadius: BorderRadius.circular(10),
+      ),
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       child: Row(
         children: [

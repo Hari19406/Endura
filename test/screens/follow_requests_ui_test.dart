@@ -64,27 +64,35 @@ void main() {
     expect(removed, isTrue);
   });
 
-  testWidgets('notifications list follow requests with Confirm / Delete', (
+  testWidgets('notifications list follow requests with Confirm / Decline', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(extensions: const [AppColors.dark]),
-        home: NotificationsScreen(requestsLoader: () async => [_pub]),
+        home: NotificationsScreen(
+          requestsLoader: () async => [_pub],
+          activityLoader: () async => const [],
+          lastSeenLoader: () async => null,
+        ),
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text('FOLLOW REQUESTS · 1'), findsOneWidget);
     expect(find.text('Arun'), findsOneWidget);
     expect(find.byKey(const ValueKey('confirm-a')), findsOneWidget);
-    expect(find.byKey(const ValueKey('delete-a')), findsOneWidget);
+    expect(find.byKey(const ValueKey('decline-a')), findsOneWidget);
   });
 
   testWidgets('no requests → all caught up', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(extensions: const [AppColors.dark]),
-        home: NotificationsScreen(requestsLoader: () async => const []),
+        home: NotificationsScreen(
+          requestsLoader: () async => const [],
+          activityLoader: () async => const [],
+          lastSeenLoader: () async => null,
+        ),
       ),
     );
     await tester.pumpAndSettle();

@@ -4,7 +4,8 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../services/coach_message_builder.dart' as message;
 import '../engines/config/workout_template_library.dart';
 import '../engines/daily/weather_scaler.dart';
-import '../engines/plan/materialized_plan.dart' show DayCompletion;
+import '../engines/plan/materialized_plan.dart'
+    show DayCompletion, MaterializedDay;
 import '../engines/plan/plan_store.dart';
 import '../models/activity_telemetry.dart' show ActivityDetail;
 import '../services/analytics_service.dart' show Analytics;
@@ -23,6 +24,7 @@ import 'run_screen.dart';
 import '../services/athlete_pace_zones.dart';
 import '../services/athlete_physiology.dart';
 import '../services/best_efforts_service.dart';
+import '../utils/temperature_unit.dart';
 import '../utils/unit_utils.dart';
 import '../widgets/glass_card.dart';
 
@@ -229,6 +231,27 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
   // ── Link / Skip busy state ───────────────────────────────────────────────
   bool _busy = false;
 
+  // ── Pinned Start bar ─────────────────────────────────────────────────────
+  /// The in-page Start button stays last in the content (you read the steps
+  /// first). Once you've scrolled and it is still off screen, a compact
+  /// Start bar pins to the bottom so long sessions don't hide it.
+  final ScrollController _scroll = ScrollController();
+  final GlobalKey _actionsKey = GlobalKey();
+  bool _showPinnedStart = false;
+
+  void _updatePinnedStart() {
+    if (!mounted || _isCompleted) return;
+    final scrolled = _scroll.hasClients && _scroll.offset > 8;
+    var offScreen = false;
+    final box = _actionsKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize) {
+      final top = box.localToGlobal(Offset.zero).dy;
+      offScreen = top > MediaQuery.sizeOf(context).height - 80;
+    }
+    final show = scrolled && offScreen;
+    if (show != _showPinnedStart) setState(() => _showPinnedStart = show);
+  }
+
   bool get _canLinkOrSkip => widget.scheduledContext != null;
 
   bool get _isCompleted => widget.dayStatus == CalendarDayStatus.completed;
@@ -250,6 +273,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
   void initState() {
     super.initState();
     UnitUtils.useMilesNotifier.addListener(_onUnitPrefChanged);
+    _scroll.addListener(_updatePinnedStart);
     _loadWeather();
     // Fire-and-forget, independent of the weather fetch — geocoding is
     // purely decorative and must never hold up the weather card (or the
@@ -284,6 +308,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
   @override
   void dispose() {
     UnitUtils.useMilesNotifier.removeListener(_onUnitPrefChanged);
+    _scroll.dispose();
     _cloudDashController.dispose();
     super.dispose();
   }
@@ -382,20 +407,26 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
     if (picked == null || !mounted) return;
 
     setState(() => _busy = true);
-    final ok = await PlanStore.instance.markDayCompleted(
-      weekNumber: sched.weekNumber,
-      weekday: sched.weekday,
-      actualKm: picked.distanceKm,
-      actualPaceSecPerKm: _parsePaceSeconds(picked.averagePace),
-      rpe: picked.rpe?.toDouble(),
-      runId: picked.id?.toString(),
-      completedAt: picked.date,
-    );
-    if (ok && picked.id != null) {
-      await DatabaseService.instance.updateRunScheduledDayId(
-        picked.id!,
-        sched.dayId,
+    var ok = false;
+    try {
+      ok = await PlanStore.instance.markDayCompleted(
+        weekNumber: sched.weekNumber,
+        weekday: sched.weekday,
+        actualKm: picked.distanceKm,
+        actualPaceSecPerKm: _parsePaceSeconds(picked.averagePace),
+        rpe: picked.rpe?.toDouble(),
+        runId: picked.id?.toString(),
+        completedAt: picked.date,
       );
+      if (ok && picked.id != null) {
+        await DatabaseService.instance.updateRunScheduledDayId(
+          picked.id!,
+          sched.dayId,
+        );
+      }
+    } catch (e) {
+      debugPrint('[PreRunBriefing] link failed: $e');
+      ok = false;
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -408,12 +439,32 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
       widget.onPlanChanged?.call();
       Navigator.of(context).pop();
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not link — this day is already completed.'),
-        ),
+      final day = await _currentDay(sched);
+      if (!mounted) return;
+      _snack(
+        day?.isCompleted == true
+            ? 'This day is already completed.'
+            : "Couldn't link this run. Try again.",
       );
     }
+  }
+
+  /// The day as stored right now — so a refused write can say why.
+  Future<MaterializedDay?> _currentDay(ScheduledWorkoutContext sched) async {
+    try {
+      return await PlanStore.instance.dayAt(
+        weekNumber: sched.weekNumber,
+        weekday: sched.weekday,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _snack(String text, {SnackBarAction? action}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), action: action));
   }
 
   // ── View Activity (completed + linked to a run) ───────────────────────
@@ -423,7 +474,11 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
     if (runId == null || _busy) return;
 
     final record = await DatabaseService.instance.getRunById(runId);
-    if (!mounted || record == null) return;
+    if (!mounted) return;
+    if (record == null) {
+      _snack("This run isn't on this phone any more.");
+      return;
+    }
     final maxHr = await AthletePhysiology.instance.resolveMaxHr();
     final paceZones = await AthletePaceZones.instance.resolve();
     final runEfforts = record.id == null
@@ -493,10 +548,15 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
     if (confirmed != true || !mounted) return;
 
     setState(() => _busy = true);
-    final ok = await PlanStore.instance.markDaySkipped(
-      weekNumber: sched.weekNumber,
-      weekday: sched.weekday,
-    );
+    var ok = false;
+    try {
+      ok = await PlanStore.instance.markDaySkipped(
+        weekNumber: sched.weekNumber,
+        weekday: sched.weekday,
+      );
+    } catch (e) {
+      debugPrint('[PreRunBriefing] skip failed: $e');
+    }
     if (!mounted) return;
     setState(() => _busy = false);
 
@@ -506,12 +566,47 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
         properties: {'week': sched.weekNumber, 'weekday': sched.weekday},
       );
       widget.onPlanChanged?.call();
+      // The snackbar outlives this screen (app-level messenger), so Undo
+      // still works after we pop back to the plan.
+      final messenger = ScaffoldMessenger.of(context);
+      final onPlanChanged = widget.onPlanChanged;
       Navigator.of(context).pop();
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Workout skipped.'),
+            duration: const Duration(seconds: 5),
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () async {
+                final undone = await PlanStore.instance.clearDaySkipped(
+                  weekNumber: sched.weekNumber,
+                  weekday: sched.weekday,
+                );
+                if (undone) {
+                  Analytics.capture(
+                    'workout_skip_undone',
+                    properties: {
+                      'week': sched.weekNumber,
+                      'weekday': sched.weekday,
+                    },
+                  );
+                  onPlanChanged?.call();
+                }
+              },
+            ),
+          ),
+        );
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not skip — already completed or skipped.'),
-        ),
+      final day = await _currentDay(sched);
+      if (!mounted) return;
+      _snack(
+        day?.isCompleted == true
+            ? 'This day is already completed.'
+            : day?.isSkipped == true
+            ? 'This workout is already skipped.'
+            : "Couldn't skip this workout. Try again.",
       );
     }
   }
@@ -605,7 +700,14 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
   ) {
     final percent = _weatherScaler.slowdownPercent(weather);
     final deltaSec = _weatherDeltaSeconds(weather);
-    final (tier, tierLabel, tierColor) = _impactTier(percent, c);
+    final (_, _, tierColor) = _impactTier(percent, c);
+    final perUnit = UnitUtils.perUnitLabel(_useMiles);
+    final impactText = percent < 0.5
+        ? 'No pace change needed today'
+        : deltaSec != null
+        ? 'Heat and humidity may slow you about ${deltaSec}s$perUnit'
+        : 'Heat and humidity may slow you about '
+              '${percent.toStringAsFixed(1)}%';
     final markerFraction = (percent.clamp(0, 10) / 10).toDouble();
     final icon = switch (weather.condition) {
       WeatherCondition.clear => PhosphorIconsRegular.sun,
@@ -656,7 +758,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
                         textBaseline: TextBaseline.alphabetic,
                         children: [
                           Text(
-                            '${weather.tempC.round()}°',
+                            TemperatureUnit.format(weather.tempC),
                             style: textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w800,
                               color: c.textPrimary,
@@ -673,7 +775,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Feels like ${weather.apparentTempC.round()}° · ${_locationLabel ?? 'Current Location'}',
+                        'Feels like ${TemperatureUnit.format(weather.apparentTempC)} · ${_locationLabel ?? 'Current Location'}',
                         style: textTheme.bodySmall?.copyWith(
                           color: c.textTertiary,
                         ),
@@ -681,7 +783,6 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
                     ],
                   ),
                 ),
-                Icon(PhosphorIconsRegular.caretRight, color: c.textTertiary),
               ],
             ),
             const SizedBox(height: 14),
@@ -707,7 +808,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
                       width: 2,
                       height: 14,
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: c.textPrimary,
                         borderRadius: BorderRadius.circular(1),
                       ),
                     ),
@@ -716,40 +817,43 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
               ),
             ),
             const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Enable Weather Adjusted Pacing',
-                        style: textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
+            // MergeSemantics: the switch is read together with its label
+            // ("Enable Weather Adjusted Pacing, …, switch, on").
+            MergeSemantics(
+              child: Row(
+                key: const Key('briefing-weather-switch-row'),
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Enable Weather Adjusted Pacing',
+                          style: textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: c.textPrimary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        percent >= 0.5
-                            ? '+${percent.toStringAsFixed(1)}%${deltaSec != null ? ' (+${deltaSec}s${UnitUtils.perUnitLabel(_useMiles)})' : ''} · Tier $tier: $tierLabel'
-                            : 'No adjustment needed · Tier $tier: $tierLabel',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: tierColor,
-                          fontWeight: FontWeight.w600,
+                        const SizedBox(height: 2),
+                        Text(
+                          impactText,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: tierColor,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                Switch(
-                  value: _weatherPacingEnabled,
-                  onChanged: percent >= 0.5
-                      ? (v) => setState(() => _weatherPacingEnabled = v)
-                      : null,
-                  activeThumbColor: c.accent,
-                ),
-              ],
+                  Switch(
+                    value: _weatherPacingEnabled,
+                    onChanged: percent >= 0.5
+                        ? (v) => setState(() => _weatherPacingEnabled = v)
+                        : null,
+                    activeThumbColor: c.accent,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -902,7 +1006,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
                 onPressed: _busy ? null : _startWorkout,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _kStartBlue,
-                  foregroundColor: Colors.white,
+                  foregroundColor: c.onAccent,
                   disabledBackgroundColor: _kStartBlue.withValues(alpha: 0.5),
                   elevation: 0,
                   shape: RoundedRectangleBorder(
@@ -973,6 +1077,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
             child: _buildAmbientGlow(intentColor),
           ),
           SingleChildScrollView(
+            controller: _scroll,
             padding: const EdgeInsets.symmetric(horizontal: 20).copyWith(
               top: insets.top + kToolbarHeight + 4,
               bottom: 32 + insets.bottom,
@@ -1028,11 +1133,67 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
                 // end of the content stream, not pinned/floating, so getting
                 // to "Start" means scrolling past the whole prescription.
                 const SizedBox(height: 48),
-                _buildActionButtons(c),
+                KeyedSubtree(key: _actionsKey, child: _buildActionButtons(c)),
               ],
             ),
           ),
+          if (!_isCompleted)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                ignoring: !_showPinnedStart,
+                child: AnimatedSlide(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  offset: _showPinnedStart ? Offset.zero : const Offset(0, 1),
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 200),
+                    opacity: _showPinnedStart ? 1 : 0,
+                    child: _buildPinnedStart(c, insets),
+                  ),
+                ),
+              ),
+            ),
         ],
+      ),
+    );
+  }
+
+  /// Compact Start bar pinned to the bottom while the real button is off
+  /// screen. Same action and label as the in-page button.
+  Widget _buildPinnedStart(AppColors c, EdgeInsets insets) {
+    return Container(
+      key: const Key('briefing-pinned-start'),
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 12 + insets.bottom),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [c.background.withValues(alpha: 0), c.background],
+          stops: const [0, 0.45],
+        ),
+      ),
+      child: SizedBox(
+        width: double.infinity,
+        height: 52,
+        child: ElevatedButton(
+          onPressed: _busy ? null : _startWorkout,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: _kStartBlue,
+            foregroundColor: c.onAccent,
+            disabledBackgroundColor: _kStartBlue.withValues(alpha: 0.5),
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(30),
+            ),
+          ),
+          child: Text(
+            _primaryLabel,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+        ),
       ),
     );
   }
@@ -1144,20 +1305,20 @@ class _StepCard extends StatelessWidget {
               children: [
                 Text(
                   _title(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: Colors.white,
+                    color: c.onAccent,
                     letterSpacing: 0.2,
                   ),
                 ),
                 Text(
                   _headerQuantity(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                    color: c.onAccent,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],

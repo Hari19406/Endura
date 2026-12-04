@@ -192,7 +192,7 @@ class CoachPrinciplesCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Built by expert coaches',
+                  'Built on proven coaching principles',
                   style: textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: c.textPrimary,

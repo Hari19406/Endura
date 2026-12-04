@@ -36,6 +36,7 @@ import '../utils/hr_analytics.dart';
 import '../utils/elevation_gain.dart';
 import '../utils/gap_calculator.dart';
 import '../services/run_ingestion_service.dart';
+import '../services/screen_awake.dart';
 import '../models/run_weather.dart';
 import '../services/weather_service.dart';
 import '../theme/app_colors.dart';
@@ -43,6 +44,8 @@ import '../config/map_config.dart';
 import '../utils/map_tile_support.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import '../utils/run_title.dart';
+import 'run_celebration_screen.dart';
+import '../services/user_name_service.dart';
 import '../utils/plan_access.dart';
 import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
@@ -222,8 +225,6 @@ class _RunScreenState extends State<RunScreen>
   StreamSubscription<BleConnectionState>? _hrConnSub;
   StreamSubscription<int>? _cadenceSub;
   Timer? _healthPollTimer;
-
-  double _deviceHeading = 0.0;
 
   DateTime? _lastGPSUpdate;
   Timer? _gpsMonitorTimer;
@@ -797,11 +798,12 @@ class _RunScreenState extends State<RunScreen>
       Position position = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.high,
       );
-      if (mounted)
-        setState(
-          () =>
-              _currentLocation = LatLng(position.latitude, position.longitude),
-        );
+      if (mounted) {
+        setState(() {
+          _currentLocation = LatLng(position.latitude, position.longitude);
+          if (_runState == RunState.ready) _warmupAccuracyM = position.accuracy;
+        });
+      }
     } catch (e) {
       debugPrint('Error getting current location: $e');
     }
@@ -809,12 +811,25 @@ class _RunScreenState extends State<RunScreen>
 
   void _startGpsWarmup() => _warmup.setEnabled(true);
 
+  /// Accuracy (metres) of the latest warm-up fix, null until we have one.
+  /// Drives the "Finding GPS… / GPS ready" pill above Start.
+  double? _warmupAccuracyM;
+
+  _GpsReadiness get _gpsReadiness {
+    final acc = _warmupAccuracyM;
+    if (acc == null || acc <= 0 || acc > 60) return _GpsReadiness.searching;
+    return acc <= 20 ? _GpsReadiness.ready : _GpsReadiness.weak;
+  }
+
   void _onWarmupPosition(Position position) {
     if (mounted && _runState == RunState.ready) {
       final newLoc = LatLng(position.latitude, position.longitude);
-      setState(() => _currentLocation = newLoc);
+      setState(() {
+        _currentLocation = newLoc;
+        _warmupAccuracyM = position.accuracy;
+      });
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _runState == RunState.ready) {
+        if (mounted && _runState == RunState.ready && !_userHasPannedMap) {
           try {
             final zoom = _mapController.camera.zoom;
             _mapController.move(newLoc, zoom > 0 ? zoom : 17.5);
@@ -826,11 +841,112 @@ class _RunScreenState extends State<RunScreen>
 
   void _stopGpsWarmup() => _warmup.setEnabled(false);
 
+  Future<bool?> _confirmStartWithoutGps() {
+    final weak = _gpsReadiness == _GpsReadiness.weak;
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          weak ? 'GPS signal is weak' : 'GPS not ready yet',
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'Your distance and pace may be off until we get a strong signal. '
+          'Waiting a few seconds in the open usually helps.',
+          style: TextStyle(fontSize: 14, color: context.colors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('run-gps-wait'),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              'Wait',
+              style: TextStyle(
+                color: context.colors.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          TextButton(
+            key: const Key('run-gps-start-anyway'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              'Start anyway',
+              style: TextStyle(
+                color: context.colors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGpsReadinessPill() {
+    final c = context.colors;
+    final readiness = _gpsReadiness;
+    final (String label, Color color) = switch (readiness) {
+      _GpsReadiness.ready => ('GPS ready', c.success),
+      // Amber for "usable but not great" — same amber as the tempo token.
+      _GpsReadiness.weak => ('Weak GPS signal', c.workoutTempo),
+      _GpsReadiness.searching => ('Finding GPS…', c.textSecondary),
+    };
+    return Semantics(
+      liveRegion: true,
+      label: label,
+      excludeSemantics: true,
+      child: Container(
+        key: const Key('run-gps-pill'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: c.surface.withValues(alpha: 0.92),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color.withValues(alpha: 0.45)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (readiness == _GpsReadiness.searching)
+              SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.6,
+                  color: color,
+                ),
+              )
+            else
+              Icon(PhosphorIconsFill.gpsFix, size: 14, color: color),
+            const SizedBox(width: 7),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _startTracking() async {
     if (_runState != RunState.ready) return;
     if (_permissionStatus != PermissionStatus.granted) {
       _requestPermission();
       return;
+    }
+
+    // Starting before GPS has a good fix means the first stretch of distance
+    // and pace can be off — say so, but let the runner decide.
+    if (_gpsReadiness != _GpsReadiness.ready) {
+      final startAnyway = await _confirmStartWithoutGps();
+      if (startAnyway != true || !mounted || _runState != RunState.ready) {
+        return;
+      }
     }
 
     await _runCountdown();
@@ -891,6 +1007,8 @@ class _RunScreenState extends State<RunScreen>
     await _initForegroundTask();
     await _startForegroundTask();
     _stopGpsWarmup();
+    // Settings → "Keep screen on during runs" (held while running/paused).
+    unawaited(ScreenAwake.holdForRun());
 
     if (mounted) {
       setState(() {
@@ -1022,7 +1140,6 @@ class _RunScreenState extends State<RunScreen>
                   if (bearingDiff < -180) bearingDiff += 360;
                   _currentBearing =
                       (_smoothedBearing + bearingDiff * 0.4 + 360) % 360;
-                  _deviceHeading = position.heading;
                 } else if (distanceInMeters >= 1) {
                   final double newBearing = _calculateBearing(
                     _lastPosition!.latitude,
@@ -1042,7 +1159,6 @@ class _RunScreenState extends State<RunScreen>
                       newBearing,
                       _smoothedBearing,
                     );
-                  _deviceHeading = newBearing;
                 }
 
                 if (mounted &&
@@ -1406,6 +1522,7 @@ class _RunScreenState extends State<RunScreen>
     _gpsMonitorTimer?.cancel();
     _gpsMonitorTimer = null;
     await _stopForegroundTask();
+    unawaited(ScreenAwake.release());
 
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -1443,68 +1560,83 @@ class _RunScreenState extends State<RunScreen>
       weekNumber: _sched?.weekNumber,
     );
     var runSaved = false;
+    int? savedRunId;
+    Future<int?> Function()? retrySave;
     if (_capturedMainDistanceM >= 80) {
-      await AudioCueService.instance.announceRunComplete(
-        distanceKm: _capturedMainDistanceM / 1000,
-        averagePace: _capturedMainPace,
-        elapsedSeconds: _capturedMainSeconds,
-      );
-
-      FirebaseCrashlytics.instance.setCustomKey(
-        'run_distance_km',
-        (_capturedMainDistanceM / 1000).toStringAsFixed(2),
-      );
-      FirebaseCrashlytics.instance.setCustomKey(
-        'run_duration_s',
-        _capturedMainSeconds.toString(),
-      );
-      FirebaseCrashlytics.instance.setCustomKey(
-        'run_workout_type',
-        capturedWorkoutType,
-      );
-      FirebaseCrashlytics.instance.setCustomKey(
-        'run_is_free',
-        _isFreeRun.toString(),
-      );
+      try {
+        await AudioCueService.instance.announceRunComplete(
+          distanceKm: _capturedMainDistanceM / 1000,
+          averagePace: _capturedMainPace,
+          elapsedSeconds: _capturedMainSeconds,
+        );
+      } catch (e) {
+        debugPrint('[run save] completion cue skipped: $e');
+      }
 
       try {
-        final polyline = encodeRouteToPolyline(
+        FirebaseCrashlytics.instance.setCustomKey(
+          'run_distance_km',
+          (_capturedMainDistanceM / 1000).toStringAsFixed(2),
+        );
+        FirebaseCrashlytics.instance.setCustomKey(
+          'run_duration_s',
+          _capturedMainSeconds.toString(),
+        );
+        FirebaseCrashlytics.instance.setCustomKey(
+          'run_workout_type',
+          capturedWorkoutType,
+        );
+        FirebaseCrashlytics.instance.setCustomKey(
+          'run_is_free',
+          _isFreeRun.toString(),
+        );
+      } catch (_) {}
+
+      // Build the record. Everything here is enrichment: if any one piece
+      // fails, that field is left empty — it never stops the run being saved.
+      var polyline = '';
+      try {
+        polyline = encodeRouteToPolyline(
           _capturedMainRoute
               .map((p) => {'lat': p.latitude, 'lng': p.longitude})
               .toList(),
         );
-        // Convert cumulative km markers into per-split durations for storage.
-        // A duplicate GPS timestamp, a hardware clock stutter, or a corrected
-        // (out-of-order) km crossing can make two consecutive markers land on
-        // — or before — the same cumulative second, which would otherwise
-        // store a zero or negative split duration and render as an
-        // impossible "0:00" (or negative) pace downstream. Floor any such
-        // delta to the run's own overall average pace for that one split
-        // instead, and never let a single bad marker corrupt every split
-        // after it by keeping `prevSplitSeconds` monotonically increasing.
-        final capturedSplits = <Map<String, dynamic>>[];
-        int prevSplitSeconds = 0;
-        final fallbackSplitSeconds = _capturedMainDistanceM > 0
-            ? (_capturedMainSeconds / (_capturedMainDistanceM / 1000)).round()
-            : 0;
-        for (final s in _splits) {
-          final cumSeconds = s['seconds'] as int;
-          var deltaSeconds = cumSeconds - prevSplitSeconds;
-          if (deltaSeconds <= 0) {
-            deltaSeconds = fallbackSplitSeconds > 0 ? fallbackSplitSeconds : 1;
-          }
-          capturedSplits.add({'km': s['km'], 'seconds': deltaSeconds});
-          if (cumSeconds > prevSplitSeconds) prevSplitSeconds = cumSeconds;
+      } catch (e) {
+        debugPrint('[run save] route encode skipped: $e');
+      }
+      // Convert cumulative km markers into per-split durations for storage.
+      // A duplicate GPS timestamp, a hardware clock stutter, or a corrected
+      // (out-of-order) km crossing can make two consecutive markers land on
+      // — or before — the same cumulative second, which would otherwise
+      // store a zero or negative split duration and render as an
+      // impossible "0:00" (or negative) pace downstream. Floor any such
+      // delta to the run's own overall average pace for that one split
+      // instead, and never let a single bad marker corrupt every split
+      // after it by keeping `prevSplitSeconds` monotonically increasing.
+      final capturedSplits = <Map<String, dynamic>>[];
+      int prevSplitSeconds = 0;
+      final fallbackSplitSeconds = _capturedMainDistanceM > 0
+          ? (_capturedMainSeconds / (_capturedMainDistanceM / 1000)).round()
+          : 0;
+      for (final s in _splits) {
+        final cumSeconds = s['seconds'] as int;
+        var deltaSeconds = cumSeconds - prevSplitSeconds;
+        if (deltaSeconds <= 0) {
+          deltaSeconds = fallbackSplitSeconds > 0 ? fallbackSplitSeconds : 1;
         }
+        capturedSplits.add({'km': s['km'], 'seconds': deltaSeconds});
+        if (cumSeconds > prevSplitSeconds) prevSplitSeconds = cumSeconds;
+      }
 
-        final capturedTrackSamples = List<Map<String, dynamic>>.from(
-          _trackSamples,
-        );
+      final capturedTrackSamples = List<Map<String, dynamic>>.from(
+        _trackSamples,
+      );
 
-        // Health Connect/HealthKit backfill — authoritative reconciliation
-        // over the main-set wall-clock window. Best-effort: failures leave
-        // any BLE-derived averages untouched.
-        List<HealthHrSample> healthHrBackfill = [];
+      // Health Connect/HealthKit backfill — authoritative reconciliation
+      // over the main-set wall-clock window. Best-effort: failures leave
+      // any BLE-derived averages untouched.
+      List<HealthHrSample> healthHrBackfill = [];
+      try {
         if (await HealthBridgeService.instance.hasPermissions()) {
           final mainSetStart = runDate.subtract(
             Duration(seconds: _capturedMainSeconds),
@@ -1512,43 +1644,63 @@ class _RunScreenState extends State<RunScreen>
           healthHrBackfill = await HealthBridgeService.instance
               .fetchHeartRateSeries(mainSetStart, runDate);
         }
+      } catch (e) {
+        debugPrint('[run save] HR backfill skipped: $e');
+      }
 
-        // Live readings (main set only, 30–230 bpm) win; the Health
-        // Connect/HealthKit backfill is only used when none were counted, and
-        // goes through the same validity filter.
-        int? avgHr = _hrSession.avg;
-        int? peakHr = _hrSession.peak;
-        if (avgHr == null && healthHrBackfill.isNotEmpty) {
-          final backfill = HrAnalytics.summary([
-            for (final s in healthHrBackfill) HrPoint(bpm: s.bpm),
-          ]);
-          avgHr = backfill?.avg;
-          peakHr = backfill?.peak;
-        }
+      // Live readings (main set only, 30–230 bpm) win; the Health
+      // Connect/HealthKit backfill is only used when none were counted, and
+      // goes through the same validity filter.
+      int? avgHr = _hrSession.avg;
+      int? peakHr = _hrSession.peak;
+      if (avgHr == null && healthHrBackfill.isNotEmpty) {
+        final backfill = HrAnalytics.summary([
+          for (final s in healthHrBackfill) HrPoint(bpm: s.bpm),
+        ]);
+        avgHr = backfill?.avg;
+        peakHr = backfill?.peak;
+      }
 
-        int? avgCadence;
-        int? peakCadence;
-        if (_cadenceSamplesForAvg.isNotEmpty) {
-          avgCadence =
-              (_cadenceSamplesForAvg.reduce((a, b) => a + b) /
-                      _cadenceSamplesForAvg.length)
-                  .round();
-          peakCadence = _peakCadenceSeen;
-        }
-        // else leave both null — no phone-accelerometer estimation, by
-        // project decision.
+      int? avgCadence;
+      int? peakCadence;
+      if (_cadenceSamplesForAvg.isNotEmpty) {
+        avgCadence =
+            (_cadenceSamplesForAvg.reduce((a, b) => a + b) /
+                    _cadenceSamplesForAvg.length)
+                .round();
+        peakCadence = _peakCadenceSeen;
+      }
+      // else leave both null — no phone-accelerometer estimation, by
+      // project decision.
 
+      String? gapAveragePace;
+      try {
         final gapAvgSecPerKm = GapCalculator.averageGapSecPerKm(
           capturedTrackSamples,
         );
-        final gapAveragePace = gapAvgSecPerKm != null
-            ? _formatPaceFromSeconds(gapAvgSecPerKm)
-            : null;
+        if (gapAvgSecPerKm != null) {
+          gapAveragePace = _formatPaceFromSeconds(gapAvgSecPerKm);
+        }
+      } catch (e) {
+        debugPrint('[run save] GAP skipped: $e');
+      }
 
-        // Weather around the run (never blocks or fails the save): the lookup
-        // started with the run, accepted only if observed near the run's
-        // window. Indoor / route-less runs get none.
-        final runWeather = await RunWeatherCapture.resolve(
+      // Ascent comes from the cleaned track samples at save time (null =
+      // no usable altitude, stored as 0 = unknown), never from raw fixes.
+      double elevationGain = 0;
+      try {
+        elevationGain =
+            ElevationGain.fromTrackSamples(capturedTrackSamples) ?? 0;
+      } catch (e) {
+        debugPrint('[run save] elevation skipped: $e');
+      }
+
+      // Weather around the run (never blocks or fails the save): the lookup
+      // started with the run, accepted only if observed near the run's
+      // window. Indoor / route-less runs get none.
+      RunWeather? runWeather;
+      try {
+        runWeather = await RunWeatherCapture.resolve(
           startFetch: _startWeatherFetch,
           fallbackFetch: WeatherService.getCurrentWeather,
           startedAt:
@@ -1557,58 +1709,83 @@ class _RunScreenState extends State<RunScreen>
           endedAt: runDate,
           hasRoute: polyline.isNotEmpty,
         );
+      } catch (e) {
+        debugPrint('[run save] weather skipped: $e');
+      }
 
-        // The pair this run counts toward (default, or the only active one);
-        // the athlete can change it on the activity screen.
-        String? shoeId;
+      // The pair this run counts toward (default, or the only active one);
+      // the athlete can change it on the activity screen.
+      String? shoeId;
+      try {
+        shoeId = (await ShoeService.instance.shoeForNewRun())?.id;
+      } catch (e) {
+        debugPrint('[run save] shoe lookup skipped: $e');
+      }
+      final newRun = RunRecord(
+        distanceKm: _capturedMainDistanceM / 1000,
+        averagePace: _capturedMainPace,
+        durationSeconds: _capturedMainSeconds,
+        date: runDate,
+        routePolyline: polyline,
+        workoutType: capturedWorkoutType,
+        elevationGain: elevationGain,
+        splits: capturedSplits,
+        elapsedSeconds: _elapsedSeconds > 0 ? _elapsedSeconds : null,
+        avgHeartRate: avgHr,
+        peakHeartRate: peakHr,
+        avgCadence: avgCadence,
+        peakCadence: peakCadence,
+        gapAveragePace: gapAveragePace,
+        trackSamples: capturedTrackSamples,
+        scheduledDayId: _isFreeRun ? null : _sched?.dayId,
+        title: runTitle,
+        weather: runWeather,
+        shoeId: shoeId,
+      );
+
+      // The save itself. Kept as a closure so the summary screen can retry
+      // the exact same run if it fails. Returns the local row id, or null.
+      final isFreeRun = _isFreeRun;
+      final sched = _sched;
+      final mainDistanceM = _capturedMainDistanceM;
+      final mainSeconds = _capturedMainSeconds;
+      final mainPace = _capturedMainPace;
+      Future<int?> saveRun() async {
+        int insertedId;
         try {
-          shoeId = (await ShoeService.instance.shoeForNewRun())?.id;
-        } catch (e) {
-          debugPrint('[run save] shoe lookup skipped: $e');
+          // Store + sync + best efforts + shoe mileage + profile aggregates —
+          // the same path imported watch runs take.
+          insertedId = await RunIngestionService.instance.ingest(newRun);
+          if (insertedId <= 0) {
+            throw StateError('insertRun returned $insertedId');
+          }
+        } catch (e, stack) {
+          debugPrint('Error saving run: $e');
+          try {
+            FirebaseCrashlytics.instance.recordError(
+              e,
+              stack,
+              reason: 'run_save_failed',
+              fatal: false,
+            );
+            Analytics.runSaveFailed(e.toString());
+          } catch (_) {}
+          return null;
         }
-        final newRun = RunRecord(
-          distanceKm: _capturedMainDistanceM / 1000,
-          averagePace: _capturedMainPace,
-          durationSeconds: _capturedMainSeconds,
-          date: runDate,
-          routePolyline: polyline,
-          workoutType: capturedWorkoutType,
-          // Ascent comes from the cleaned track samples at save time (null =
-          // no usable altitude, stored as 0 = unknown), never from raw fixes.
-          elevationGain:
-              ElevationGain.fromTrackSamples(capturedTrackSamples) ?? 0,
-          splits: capturedSplits,
-          elapsedSeconds: _elapsedSeconds > 0 ? _elapsedSeconds : null,
-          avgHeartRate: avgHr,
-          peakHeartRate: peakHr,
-          avgCadence: avgCadence,
-          peakCadence: peakCadence,
-          gapAveragePace: gapAveragePace,
-          trackSamples: capturedTrackSamples,
-          scheduledDayId: _isFreeRun ? null : _sched?.dayId,
-          title: runTitle,
-          weather: runWeather,
-          shoeId: shoeId,
-        );
-        // Store + sync + best efforts + shoe mileage + profile aggregates —
-        // the same path imported watch runs take.
-        final insertedId = await RunIngestionService.instance.ingest(newRun);
         runSaved = true;
 
         // Link the completed run straight onto the plan day — no post-hoc
         // fuzzy distance scan. Best-effort; never blocks the summary.
-        if (!_isFreeRun && _sched != null) {
+        if (!isFreeRun && sched != null) {
           try {
-            final km = _capturedMainDistanceM / 1000;
-            final paceSecPerKm = km > 0
-                ? (_capturedMainSeconds / km).round()
-                : null;
+            final km = mainDistanceM / 1000;
+            final paceSecPerKm = km > 0 ? (mainSeconds / km).round() : null;
             await PlanStore.instance.markDayCompleted(
-              weekNumber: _sched!.weekNumber,
-              weekday: _sched!.weekday,
+              weekNumber: sched.weekNumber,
+              weekday: sched.weekday,
               actualKm: km,
               actualPaceSecPerKm: paceSecPerKm,
-              runId: insertedId > 0 ? insertedId.toString() : null,
+              runId: insertedId.toString(),
               completedAt: runDate,
             );
           } catch (e) {
@@ -1616,65 +1793,100 @@ class _RunScreenState extends State<RunScreen>
           }
         }
 
-        await Analytics.workoutCompleted(
-          durationSeconds: _capturedMainSeconds,
-          distanceKm: double.parse(
-            (_capturedMainDistanceM / 1000).toStringAsFixed(2),
-          ),
-          workoutType: capturedWorkoutType,
-          isFreeRun: _isFreeRun,
-          averagePace: _capturedMainPace,
-        );
-        await _showCSCalibrationPromptIfNeeded();
-      } catch (e, stack) {
-        debugPrint('Error saving run: $e');
-        FirebaseCrashlytics.instance.recordError(
-          e,
-          stack,
-          reason: 'run_save_failed',
-          fatal: false,
-        );
-        Analytics.runSaveFailed(e.toString());
+        try {
+          await Analytics.workoutCompleted(
+            durationSeconds: mainSeconds,
+            distanceKm: double.parse((mainDistanceM / 1000).toStringAsFixed(2)),
+            workoutType: capturedWorkoutType,
+            isFreeRun: isFreeRun,
+            averagePace: mainPace,
+          );
+        } catch (e) {
+          debugPrint('[run save] analytics skipped: $e');
+        }
+        return insertedId;
+      }
+
+      savedRunId = await saveRun();
+      if (savedRunId != null) {
+        try {
+          await _showCSCalibrationPromptIfNeeded();
+        } catch (e) {
+          debugPrint('[run save] CS calibration prompt skipped: $e');
+        }
+      } else {
+        retrySave = saveRun;
       }
     }
 
     if (mounted) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => RunSummaryScreen(
-            distanceKm: _capturedMainDistanceM / 1000,
-            durationSeconds: _capturedMainSeconds,
-            averagePace: _capturedMainPace,
-            routePoints: _capturedMainRoute,
-            runDate: runDate,
-            warmupDurationSeconds: warmupSeconds,
-            cooldownDurationSeconds: cooldownSeconds,
-            onDone: () async {
-              widget.onWorkoutCompleted?.call();
-              Navigator.popUntil(context, (route) => route.isFirst);
-              await _resetToReady();
-              // First saved run: offer social push notifications (once).
-              if (runSaved && mounted) {
-                await PushNotificationService.instance.maybeAskAfterRun(
-                  context,
-                );
-              }
-            },
-            onDiscard: () async {
-              Navigator.pop(context);
-              await Analytics.workoutDiscarded();
-              await _resetToReady();
-            },
-            activeCoachMessage: _isFreeRun ? null : _activeCoachMessage,
-            isFreeRun: _isFreeRun,
-            scheduledWorkoutLinked: !_isFreeRun && _sched != null,
-            scheduledContext: _isFreeRun ? null : _sched,
-            initialTitle: runTitle,
-            scheduledWeekNumber: _sched?.weekNumber,
-          ),
-        ),
+      Widget summary() => RunSummaryScreen(
+        distanceKm: _capturedMainDistanceM / 1000,
+        durationSeconds: _capturedMainSeconds,
+        averagePace: _capturedMainPace,
+        routePoints: _capturedMainRoute,
+        runDate: runDate,
+        warmupDurationSeconds: warmupSeconds,
+        cooldownDurationSeconds: cooldownSeconds,
+        savedRunId: savedRunId,
+        onRetrySave: retrySave,
+        onDone: () async {
+          widget.onWorkoutCompleted?.call();
+          Navigator.popUntil(context, (route) => route.isFirst);
+          await _resetToReady();
+          // First saved run: offer social push notifications (once).
+          if (runSaved && mounted) {
+            await PushNotificationService.instance.maybeAskAfterRun(context);
+          }
+        },
+        onDiscard: () async {
+          Navigator.pop(context);
+          await Analytics.workoutDiscarded();
+          await _resetToReady();
+        },
+        activeCoachMessage: _isFreeRun ? null : _activeCoachMessage,
+        isFreeRun: _isFreeRun,
+        scheduledWorkoutLinked: !_isFreeRun && _sched != null,
+        scheduledContext: _isFreeRun ? null : _sched,
+        initialTitle: runTitle,
+        scheduledWeekNumber: _sched?.weekNumber,
       );
+
+      // A saved run gets the finish celebration first; it hands over to the
+      // summary (sliding up) on the athlete's tap. Failed saves skip it.
+      final celebrateId = savedRunId;
+      if (celebrateId != null) {
+        final isPlan = !_isFreeRun && _sched != null;
+        final extras = loadCelebrationExtras(
+          runId: celebrateId,
+          weekNumber: isPlan ? _sched!.weekNumber : null,
+        );
+        Navigator.push(
+          context,
+          PageRouteBuilder<void>(
+            transitionDuration: const Duration(milliseconds: 300),
+            pageBuilder: (_, _, _) => RunCelebrationScreen(
+              distanceKm: _capturedMainDistanceM / 1000,
+              durationSeconds: _capturedMainSeconds,
+              averagePace: _capturedMainPace,
+              workoutType: capturedWorkoutType,
+              isPlanWorkout: isPlan,
+              weekNumber: isPlan ? _sched!.weekNumber : null,
+              todayWeekday: isPlan ? _sched!.weekday : null,
+              firstName: UserNameService.nameNotifier.value,
+              extras: extras,
+              onContinue: () => Navigator.pushReplacement(
+                context,
+                slideUpRoute<void>((_) => summary()),
+              ),
+            ),
+            transitionsBuilder: (_, animation, _, child) =>
+                FadeTransition(opacity: animation, child: child),
+          ),
+        );
+      } else {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => summary()));
+      }
     }
   }
 
@@ -1813,6 +2025,7 @@ class _RunScreenState extends State<RunScreen>
     _countdownTimer?.cancel();
     _cameraAnimController.dispose();
     _stopForegroundTask();
+    ScreenAwake.release();
     AudioCueService.instance.dispose();
     super.dispose();
   }
@@ -1828,47 +2041,97 @@ class _RunScreenState extends State<RunScreen>
 
   // ── Build methods (ALL UI UNCHANGED from original) ──────────────────────────
 
-  Widget _buildCompassIcon() {
+  /// Re-center: puts the map back on the runner and resumes following.
+  /// Highlighted once the runner has panned away.
+  void _recenterMap() {
+    if (_currentLocation == null || !mounted) return;
+    HapticFeedback.selectionClick();
+    setState(() => _userHasPannedMap = false);
+    try {
+      _mapController.move(_currentLocation!, _mapController.camera.zoom);
+      _lastCameraCenter = _currentLocation;
+    } catch (_) {}
+  }
+
+  Widget _buildRecenterButton() {
     final c = context.colors;
-    return GestureDetector(
-      onTap: () {
-        if (_currentLocation != null && mounted) {
-          setState(() {
-            _deviceHeading = 0.0;
-            _smoothedBearing = 0.0;
-            _currentBearing = 0.0;
-          });
-          _mapController.move(_currentLocation!, _mapController.camera.zoom);
-        }
-      },
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: c.surface,
-          shape: BoxShape.circle,
-          border: Border.all(color: c.border),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.12),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
+    final panned = _userHasPannedMap;
+    return Tooltip(
+      message: 'Re-center map',
+      child: Semantics(
+        button: true,
+        label: panned ? 'Re-center map' : 'Map is following you',
+        excludeSemantics: true,
+        child: GestureDetector(
+          key: const Key('run-recenter'),
+          onTap: _recenterMap,
+          child: Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: panned ? c.accent : c.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: panned ? c.accent : c.border),
             ),
-          ],
+            child: Icon(
+              panned
+                  ? PhosphorIconsBold.crosshair
+                  : PhosphorIconsRegular.crosshair,
+              size: 22,
+              color: panned ? c.onAccent : c.textPrimary,
+            ),
+          ),
         ),
-        child: Transform.rotate(
-          angle: -_deviceHeading * (3.14159265359 / 180.0),
-          child: Center(
-            child: Text(
-              'N',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                color: _deviceHeading < 10 || _deviceHeading > 350
-                    ? c.danger
-                    : c.textPrimary,
-                letterSpacing: -0.3,
-              ),
+      ),
+    );
+  }
+
+  /// In-run voice coaching on/off — the same preference as Settings.
+  Future<void> _toggleVoiceCoaching() async {
+    HapticFeedback.selectionClick();
+    final enabled = !_voiceCoachingEnabled;
+    setState(() => _voiceCoachingEnabled = enabled);
+    // Turning on mid-run may be the first time TTS is set up this session.
+    if (enabled) {
+      unawaited(AudioCueService.instance.initialize(enabled: true));
+    } else {
+      AudioCueService.instance.setEnabled(false);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('voice_coaching', enabled);
+    } catch (e) {
+      debugPrint('[run] voice coaching pref not saved: $e');
+    }
+  }
+
+  Widget _buildVoiceButton() {
+    final c = context.colors;
+    final on = _voiceCoachingEnabled;
+    return Tooltip(
+      message: on ? 'Mute voice coaching' : 'Turn on voice coaching',
+      child: Semantics(
+        button: true,
+        toggled: on,
+        label: 'Voice coaching',
+        excludeSemantics: true,
+        child: GestureDetector(
+          key: const Key('run-voice-toggle'),
+          onTap: _toggleVoiceCoaching,
+          child: Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: c.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: c.border),
+            ),
+            child: Icon(
+              on
+                  ? PhosphorIconsRegular.speakerHigh
+                  : PhosphorIconsRegular.speakerSlash,
+              size: 22,
+              color: on ? c.textPrimary : c.textTertiary,
             ),
           ),
         ),
@@ -1903,6 +2166,13 @@ class _RunScreenState extends State<RunScreen>
                     interactionOptions: const InteractionOptions(
                       flags: InteractiveFlag.all,
                     ),
+                    // A drag / pinch by the runner stops auto-follow until
+                    // they tap Re-center (or move 100 m+ away).
+                    onPositionChanged: (camera, hasGesture) {
+                      if (hasGesture && !_userHasPannedMap && mounted) {
+                        setState(() => _userHasPannedMap = true);
+                      }
+                    },
                   ),
                   children: [
                     TileLayer(
@@ -1944,7 +2214,9 @@ class _RunScreenState extends State<RunScreen>
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.black.withOpacity(0.3),
+                                      color: Colors.black.withValues(
+                                        alpha: 0.3,
+                                      ),
                                       blurRadius: 8,
                                       spreadRadius: 2,
                                     ),
@@ -1967,11 +2239,20 @@ class _RunScreenState extends State<RunScreen>
             _buildWelcomeCard()
           else
             Positioned(top: 60, left: 20, right: 20, child: _buildStatsCard()),
-          if (_currentLocation != null)
+          if (_currentLocation != null && !_showRunTypeChoice)
             Positioned(
               bottom: (_runState == RunState.paused ? 140 : 110) + navInset,
               right: 20,
-              child: _buildCompassIcon(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_runState != RunState.ready) ...[
+                    _buildVoiceButton(),
+                    const SizedBox(height: 10),
+                  ],
+                  _buildRecenterButton(),
+                ],
+              ),
             ),
           Positioned(
             bottom: 24 + navInset,
@@ -1993,7 +2274,7 @@ class _RunScreenState extends State<RunScreen>
       child: GestureDetector(
         onTap: _skipCountdown,
         child: Container(
-          color: Colors.black.withOpacity(0.78),
+          color: Colors.black.withValues(alpha: 0.78),
           alignment: Alignment.center,
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2021,7 +2302,7 @@ class _RunScreenState extends State<RunScreen>
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
-                  color: Colors.white.withOpacity(0.6),
+                  color: Colors.white.withValues(alpha: 0.6),
                 ),
               ),
             ],
@@ -2266,7 +2547,7 @@ class _RunScreenState extends State<RunScreen>
                   Text(
                     'PAUSED',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: c.textPrimary,
                       letterSpacing: 1,
@@ -2298,7 +2579,7 @@ class _RunScreenState extends State<RunScreen>
                   Text(
                     'GPS LOST',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: c.danger,
                       letterSpacing: 1,
@@ -2316,14 +2597,16 @@ class _RunScreenState extends State<RunScreen>
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: _phaseColor.withOpacity(0.1),
+                    color: _phaseColor.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: _phaseColor.withOpacity(0.25)),
+                    border: Border.all(
+                      color: _phaseColor.withValues(alpha: 0.25),
+                    ),
                   ),
                   child: Text(
                     _phaseName,
                     style: TextStyle(
-                      fontSize: 10,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                       color: _phaseColor,
                       letterSpacing: 1.1,
@@ -2343,28 +2626,32 @@ class _RunScreenState extends State<RunScreen>
                     Text(
                       isWarmupOrCooldown ? 'COUNTDOWN' : 'TIME',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: c.textTertiary,
                         letterSpacing: 0.8,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      isWarmupOrCooldown && isActive
-                          ? _formatTime(_phaseCountdownSeconds)
-                          : _formatTime(_seconds),
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color:
-                            isWarmupOrCooldown &&
-                                isActive &&
-                                _phaseCountdownSeconds == 0
-                            ? c.success
-                            : c.textPrimary,
-                        letterSpacing: -0.3,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        isWarmupOrCooldown && isActive
+                            ? _formatTime(_phaseCountdownSeconds)
+                            : _formatTime(_seconds),
+                        style: TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.w600,
+                          color:
+                              isWarmupOrCooldown &&
+                                  isActive &&
+                                  _phaseCountdownSeconds == 0
+                              ? c.success
+                              : c.textPrimary,
+                          letterSpacing: -0.3,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ],
@@ -2377,23 +2664,27 @@ class _RunScreenState extends State<RunScreen>
                     Text(
                       'DISTANCE',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: c.textTertiary,
                         letterSpacing: 0.8,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      isActive
-                          ? _buildDistanceText()
-                          : '0.00 ${_getDistanceLabel()}',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: c.textPrimary,
-                        letterSpacing: -0.3,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        isActive
+                            ? _buildDistanceText()
+                            : '0.00 ${_getDistanceLabel()}',
+                        style: TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.w600,
+                          color: c.textPrimary,
+                          letterSpacing: -0.3,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ],
@@ -2406,23 +2697,27 @@ class _RunScreenState extends State<RunScreen>
                     Text(
                       isWarmupOrCooldown ? 'FREE PACE' : 'PACE',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: c.textTertiary,
                         letterSpacing: 0.8,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${_displayPace(_paceSnapshot.currentPaceSecondsPerKm)}${UnitUtils.perUnitLabel(_distanceUnit == 'miles')}',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: _paceSnapshot.isStale
-                            ? c.textTertiary
-                            : c.textPrimary,
-                        letterSpacing: -0.3,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${_displayPace(_paceSnapshot.currentPaceSecondsPerKm)}${UnitUtils.perUnitLabel(_distanceUnit == 'miles')}',
+                        style: TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.w600,
+                          color: _paceSnapshot.isStale
+                              ? c.textTertiary
+                              : c.textPrimary,
+                          letterSpacing: -0.3,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ],
@@ -2577,6 +2872,7 @@ class _RunScreenState extends State<RunScreen>
   }
 
   Future<void> _resetToReady() async {
+    unawaited(ScreenAwake.release());
     _timer?.cancel();
     _timer = null;
     _elapsedTimer?.cancel();
@@ -2637,13 +2933,81 @@ class _RunScreenState extends State<RunScreen>
       _lastAnnouncedKm = 0;
       _isGPSSignalLost = false;
       _activeCoachMessage = widget.activeCoachMessage;
+      _warmupAccuracyM = null;
     });
     _notifyTrackingActive();
 
     _startGpsWarmup();
   }
 
-  Future<void> _onFinishTapped() async {
+  /// Paused before the last step: end the whole workout now, skipping the
+  /// steps left. Ending in the warm-up saves what was run so far as the run.
+  Future<void> _onEndWorkoutTapped() async {
+    HapticFeedback.mediumImpact();
+    final confirmed = await _confirmEnd(
+      title: 'End workout?',
+      body: 'The remaining steps will be skipped and your run so far saved.',
+      confirmLabel: 'End workout',
+    );
+    if (confirmed != true || !mounted || _runState != RunState.paused) return;
+    if (_currentPhase == RunMode.warmup) {
+      // Nothing of the main set has run yet: count everything so far as the
+      // run (no separate warm-up), keeping its splits and samples.
+      setState(() {
+        _mainPhaseStartSeconds = 0;
+        _mainPhaseStartDistanceM = 0.0;
+        _currentPhase = RunMode.mainSet;
+      });
+    }
+    await _onFinishTapped(confirmed: true);
+  }
+
+  /// Ending a run is the only step that can't be undone — ask first.
+  Future<bool?> _confirmEnd({
+    required String title,
+    required String body,
+    required String confirmLabel,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          body,
+          style: TextStyle(fontSize: 14, color: context.colors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('run-end-cancel'),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              'Keep going',
+              style: TextStyle(
+                color: context.colors.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(
+            key: const Key('run-end-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              confirmLabel,
+              style: TextStyle(
+                color: context.colors.danger,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _onFinishTapped({bool confirmed = false}) async {
     HapticFeedback.mediumImpact();
     final mainDistanceM = _currentPhase == RunMode.mainSet
         ? _distance - _mainPhaseStartDistanceM
@@ -2695,6 +3059,15 @@ class _RunScreenState extends State<RunScreen>
       return;
     }
 
+    if (!confirmed) {
+      final ok = await _confirmEnd(
+        title: 'Finish run?',
+        body: 'We\'ll save this run and show your summary.',
+        confirmLabel: 'Finish',
+      );
+      if (ok != true || !mounted) return;
+    }
+
     await _finishRun();
   }
 
@@ -2743,6 +3116,15 @@ class _RunScreenState extends State<RunScreen>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            if (_permissionStatus == PermissionStatus.granted &&
+                !_showRunTypeChoice)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _buildGpsReadinessPill(),
+                ),
+              ),
             AnimatedSize(
               duration: const Duration(milliseconds: 200),
               curve: Curves.easeOut,
@@ -2826,7 +3208,7 @@ class _RunScreenState extends State<RunScreen>
           ),
         );
       case RunState.paused:
-        return Row(
+        final pausedRow = Row(
           children: [
             Expanded(
               child: ElevatedButton(
@@ -2893,6 +3275,31 @@ class _RunScreenState extends State<RunScreen>
                         ),
                       ),
                     ),
+            ),
+          ],
+        );
+        if (_isLastPhase) return pausedRow;
+        // Before the last step, Finish isn't shown — offer ending early.
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            pausedRow,
+            const SizedBox(height: 4),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: TextButton(
+                key: const Key('run-end-workout'),
+                onPressed: _onEndWorkoutTapped,
+                child: Text(
+                  'End workout',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: context.colors.danger,
+                  ),
+                ),
+              ),
             ),
           ],
         );
@@ -2963,6 +3370,10 @@ class _RunScreenState extends State<RunScreen>
     // and nudged automatically. No calibration prompt needed.
   }
 }
+
+/// How good the GPS fix is before a run starts (warm-up accuracy):
+/// ≤20 m ready, ≤60 m weak, otherwise still searching.
+enum _GpsReadiness { searching, weak, ready }
 
 class CompassPointerPainter extends CustomPainter {
   @override

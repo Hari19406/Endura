@@ -29,6 +29,8 @@ final _data = ShareRunData(
   elevationProfileM: [for (var i = 0; i < 400; i++) 880 + (i % 37) * 1.5],
   rpe: 9,
   isPersonalBest: true,
+  calories: 2890,
+  avgHeartRate: 158,
 );
 
 /// Plan context so Plan Progress renders its plan (not running-log) layout.
@@ -46,6 +48,63 @@ const _context = ShareRunContext(
 );
 
 void main() {
+  Future<void> pumpStats(WidgetTester tester, ShareRunData data) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: FittedBox(
+              child: RunShareCard(
+                data: data,
+                template: ShareCardTemplate.verticalStats,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  }
+
+  testWidgets('verticalStats shows all six metrics when the run has them', (
+    tester,
+  ) async {
+    await pumpStats(tester, _data);
+    for (final label in [
+      'DISTANCE',
+      'TIME',
+      'PACE',
+      'ELEV GAIN',
+      'CALORIES',
+      'AVG HR',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(find.text('158 bpm'), findsOneWidget);
+  });
+
+  testWidgets('verticalStats leaves out metrics the run does not have', (
+    tester,
+  ) async {
+    await pumpStats(
+      tester,
+      ShareRunData(
+        distanceKm: 5,
+        averagePace: '5:00',
+        durationSeconds: 1500,
+        date: DateTime(2026, 11, 21),
+        workoutType: 'easy',
+        gpsPoints: const [],
+        useMiles: false,
+        calories: 380,
+      ),
+    );
+    expect(find.text('CALORIES'), findsOneWidget);
+    expect(find.text('ELEV GAIN'), findsNothing);
+    expect(find.text('AVG HR'), findsNothing);
+  });
+
   testWidgets('splitReceipt renders a run with no recorded splits', (
     tester,
   ) async {

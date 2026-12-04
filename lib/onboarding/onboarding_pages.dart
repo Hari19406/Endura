@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -85,7 +86,8 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return _A11yTap(
+      selected: selected,
       onTap: () {
         HapticFeedback.lightImpact();
         onTap();
@@ -131,7 +133,7 @@ class _Row extends StatelessWidget {
                       child: Text(
                         badge!,
                         style: const TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: EC.teal,
                           letterSpacing: 0.3,
@@ -165,7 +167,11 @@ class _Row extends StatelessWidget {
                 ),
               ),
               child: selected
-                  ? const Icon(PhosphorIconsRegular.check, size: 13, color: EC.black)
+                  ? const Icon(
+                      PhosphorIconsRegular.check,
+                      size: 13,
+                      color: EC.black,
+                    )
                   : null,
             ),
           ],
@@ -241,18 +247,18 @@ class OPageIntro extends StatelessWidget {
                 letterSpacing: -0.5,
               ),
               children: [
-                TextSpan(text: "Meet "),
+                TextSpan(text: "A plan built\naround "),
                 TextSpan(
-                  text: 'Max',
+                  text: 'you',
                   style: TextStyle(color: EC.teal),
                 ),
-                TextSpan(text: ".\nYour personal\nrunning coach."),
+                TextSpan(text: "."),
               ],
             ),
           ),
           const SizedBox(height: 20),
           const Text(
-            "Max learns how you run, adapts every week,\nand builds a plan that actually fits your life.",
+            "We learn how you run, adapt every week,\nand build a plan that actually fits your life.",
             style: TextStyle(
               fontSize: 15,
               color: EC.textSecondary,
@@ -310,11 +316,16 @@ class OPageGoal extends StatelessWidget {
   /// finished (see [suggestedNextGoal]). Null on a first run.
   final GoalOption? suggested;
 
+  /// First run only: opens referral code entry. Null hides the link (re-plans,
+  /// or once a code has been applied).
+  final VoidCallback? onHaveReferralCode;
+
   const OPageGoal({
     super.key,
     required this.selected,
     this.isFirstTimer = false,
     this.suggested,
+    this.onHaveReferralCode,
     required this.onOpenRaceFunnel,
     required this.onSelectFirstTimer,
     this.onSelectGeneralFitness,
@@ -338,21 +349,48 @@ class OPageGoal extends StatelessWidget {
             "Pick a starting point — we'll fine-tune the details with a few quick questions.",
           ),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: EC.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: EC.border, width: ET.borderWidth),
-            ),
-            child: const Text(
-              '~1 min setup',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: EC.textSecondary,
+          // Wraps rather than overflows on small phones and large text sizes.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: EC.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: EC.border, width: ET.borderWidth),
+                ),
+                child: const Text(
+                  '~1 min setup',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: EC.textSecondary,
+                  ),
+                ),
               ),
-            ),
+              if (onHaveReferralCode != null)
+                TextButton(
+                  key: const Key('onboarding-referral-link'),
+                  onPressed: onHaveReferralCode,
+                  style: TextButton.styleFrom(
+                    foregroundColor: EC.teal,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'Have a referral code?',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 20),
           Expanded(child: _buildCategoryList()),
@@ -396,7 +434,8 @@ class OPageGoal extends StatelessWidget {
         const SizedBox(height: 10),
         _firstTimerRow(
           distanceKey: 'half_marathon',
-          icon: PhosphorIconsRegular.crown,
+          icon: PhosphorIconsRegular.flag,
+          glyph: '21',
           iconBg: EC.violetBg,
           iconFg: EC.violet,
           label: 'Train for your first half',
@@ -445,7 +484,11 @@ class OPageGoal extends StatelessWidget {
         const SizedBox(height: 10),
         if (onSelectRunFaster != null)
           _Row(
-            leading: _iconBox(EC.tealBgAlt, PhosphorIconsRegular.lightning, EC.teal),
+            leading: _iconBox(
+              EC.tealBgAlt,
+              PhosphorIconsRegular.lightning,
+              EC.teal,
+            ),
             label: 'Run faster',
             sub:
                 'No race date. A tempo run and an interval session most '
@@ -480,7 +523,11 @@ class OPageGoal extends StatelessWidget {
         const SizedBox(height: 10),
         if (onSelectIntro != null)
           _Row(
-            leading: _iconBox(EC.violetBg, PhosphorIconsRegular.sparkle, EC.violet),
+            leading: _iconBox(
+              EC.violetBg,
+              PhosphorIconsRegular.sparkle,
+              EC.violet,
+            ),
             label: 'Intro to running',
             sub:
                 'A friendly walk/run plan, three sessions a week, building to '
@@ -527,8 +574,30 @@ class OPageGoal extends StatelessWidget {
     required Color iconFg,
     required String label,
     required String sub,
+
+    /// Short text in place of the icon, e.g. "21" (km) for the half.
+    String? glyph,
   }) => _Row(
-    leading: _iconBox(iconBg, icon, iconFg),
+    leading: glyph == null
+        ? _iconBox(iconBg, icon, iconFg)
+        : Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              glyph,
+              style: TextStyle(
+                color: iconFg,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+              ),
+            ),
+          ),
     label: label,
     sub: sub,
     selected: isFirstTimer && selected == distanceKey,
@@ -673,7 +742,7 @@ class _ComingSoonRow extends StatelessWidget {
                 child: const Text(
                   'Coming soon',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: EC.muted,
                   ),
@@ -931,7 +1000,7 @@ class _OPageBestTimeState extends State<OPageBestTime> {
             const _Title('Your current\nbest time'),
             const SizedBox(height: 6),
             const _Sub(
-              'A race or hard effort from the last few months. Max scales '
+              'A race or hard effort from the last few months. We scale '
               'your tempo and interval paces from it, so this one is '
               'required.',
             ),
@@ -940,20 +1009,20 @@ class _OPageBestTimeState extends State<OPageBestTime> {
             const SizedBox(height: 6),
             const _Sub(
               'Any distance, run hard or close to it in the last few months. '
-              "No time? Leave it — Max starts conservatively and learns from "
+              "No time? Leave it — we start conservatively and learn from "
               'your first runs.',
             ),
           ] else if (widget.onNoTime == null) ...[
             const _Title("What's your\ncurrent race time?"),
             const SizedBox(height: 6),
             const _Sub(
-              'Use your most recent time — not your goal. Max needs your current fitness, not your dream.',
+              'Use your most recent time, not your goal. We set your paces from where you are today.',
             ),
           ] else ...[
             const _Title('Your recent\nshorter-race time'),
             const SizedBox(height: 6),
             const _Sub(
-              'A time from the last few months, run hard or close to it. Max sets your paces from it.',
+              'A time from the last few months, run hard or close to it. We set your paces from it.',
             ),
           ],
           if (widget.note != null) ...[
@@ -984,7 +1053,8 @@ class _OPageBestTimeState extends State<OPageBestTime> {
                   padding: const EdgeInsets.only(right: 8),
                   child: Opacity(
                     opacity: taken ? 0.35 : 1,
-                    child: GestureDetector(
+                    child: _A11yTap(
+                      selected: sel,
                       onTap: taken ? null : () => widget.onDistChanged(d),
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 150),
@@ -1102,7 +1172,7 @@ class _TextLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return _A11yTap(
       behavior: HitTestBehavior.opaque,
       onTap: () {
         HapticFeedback.selectionClick();
@@ -1176,7 +1246,7 @@ class OPageRunCapability extends StatelessWidget {
           const _Title('How long can you run\nwithout stopping?'),
           const SizedBox(height: 6),
           const _Sub(
-            'Right now, at an easy pace. Max starts gently and adjusts your paces from your first runs.',
+            'Right now, at an easy pace. We start gently and adjust your paces from your first runs.',
           ),
           const SizedBox(height: 20),
           Expanded(
@@ -1234,7 +1304,7 @@ class OPageDaysCount extends StatelessWidget {
           const _Title('How many days a\nweek can you run?'),
           const SizedBox(height: 6),
           const _Sub(
-            'Keep it realistic. Max will push you within what you can commit to.',
+            'Keep it realistic. We\'ll push you within what you can commit to.',
           ),
           const SizedBox(height: 28),
           Expanded(
@@ -1244,7 +1314,8 @@ class OPageDaysCount extends StatelessWidget {
                 final sel = runsPerWeek == n;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: GestureDetector(
+                  child: _A11yTap(
+                    selected: sel,
                     onTap: () {
                       HapticFeedback.lightImpact();
                       onChanged(n);
@@ -1347,7 +1418,7 @@ class OPageDayPicker extends StatelessWidget {
           const _Title('Which days\nwork for you?'),
           const SizedBox(height: 6),
           const _Sub(
-            'Select every day you\'re free to run. Max picks the best ones.',
+            'Select every day you\'re free to run. We\'ll pick the best ones.',
           ),
           const SizedBox(height: 8),
           AnimatedSwitcher(
@@ -1378,7 +1449,8 @@ class OPageDayPicker extends StatelessWidget {
               separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (_, i) {
                 final sel = selectedDays.contains(i);
-                return GestureDetector(
+                return _A11yTap(
+                  selected: sel,
                   onTap: () {
                     HapticFeedback.selectionClick();
                     _toggle(i);
@@ -1492,7 +1564,8 @@ class OPageLongRunDay extends StatelessWidget {
               itemBuilder: (_, i) {
                 final dayIdx = availableDays[i];
                 final sel = selectedDayIndex == dayIdx;
-                return GestureDetector(
+                return _A11yTap(
+                  selected: sel,
                   onTap: () {
                     HapticFeedback.lightImpact();
                     onSelect(dayIdx);
@@ -1567,15 +1640,11 @@ class OPageIntensity extends StatelessWidget {
           const _Title('How hard do you\nwant to push?'),
           const SizedBox(height: 6),
           const _Sub(
-            'Max builds your plan around this. You can adjust it anytime.',
+            'We build your plan around this. You can adjust it anytime.',
           ),
           const SizedBox(height: 28),
           _Row(
-            leading: _iconBox(
-              EC.tealBg,
-              PhosphorIconsRegular.smiley,
-              EC.teal,
-            ),
+            leading: _iconBox(EC.tealBg, PhosphorIconsRegular.smiley, EC.teal),
             label: 'Finish comfortably',
             sub: 'Cross the line feeling strong',
             selected: selected == 'steady',
@@ -1595,7 +1664,11 @@ class OPageIntensity extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           _Row(
-            leading: _iconBox(EC.orangeBg, PhosphorIconsRegular.lightning, EC.orange),
+            leading: _iconBox(
+              EC.orangeBg,
+              PhosphorIconsRegular.lightning,
+              EC.orange,
+            ),
             label: 'Peak performance',
             sub: 'Push limits and hit a PR',
             selected: selected == 'performance',
@@ -1728,7 +1801,8 @@ class _OPagePlanTimelineState extends State<OPagePlanTimeline> {
                     const SizedBox(width: 8),
                     _startChip('Tomorrow', tomorrow),
                     const SizedBox(width: 8),
-                    GestureDetector(
+                    _A11yTap(
+                      label: 'Pick a start date',
                       onTap: () async {
                         final picked = await showDatePicker(
                           context: context,
@@ -1809,7 +1883,8 @@ class _OPagePlanTimelineState extends State<OPagePlanTimeline> {
             final sel = widget.planWeeks == w && widget.raceDate == null;
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: GestureDetector(
+              child: _A11yTap(
+                selected: sel,
                 onTap: () {
                   HapticFeedback.lightImpact();
                   widget.onWeeksChanged(w);
@@ -1864,7 +1939,7 @@ class _OPagePlanTimelineState extends State<OPagePlanTimeline> {
               ),
             );
           }),
-          GestureDetector(
+          _A11yTap(
             onTap: () {
               HapticFeedback.lightImpact();
               _pickRaceDate();
@@ -1930,7 +2005,7 @@ class _OPagePlanTimelineState extends State<OPagePlanTimeline> {
   Widget _sectionHead(String t) => Text(
     t,
     style: const TextStyle(
-      fontSize: 10,
+      fontSize: 11,
       fontWeight: FontWeight.w700,
       color: EC.muted,
       letterSpacing: 1.2,
@@ -1939,7 +2014,8 @@ class _OPagePlanTimelineState extends State<OPagePlanTimeline> {
 
   Widget _startChip(String label, DateTime date) {
     final sel = _sameDay(widget.startDate, date);
-    return GestureDetector(
+    return _A11yTap(
+      selected: sel,
       onTap: () => widget.onStartChanged(date),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
@@ -2047,7 +2123,7 @@ class _OPageDobState extends State<OPageDob> {
           const _Title('When were\nyou born?'),
           const SizedBox(height: 6),
           const _Sub(
-            'Max uses your age to personalise recovery, load, and intensity. Nothing else.',
+            'We use your age to personalise recovery, load, and intensity. Nothing else.',
           ),
           const SizedBox(height: 40),
           Stack(
@@ -2293,7 +2369,7 @@ class OPageName extends StatelessWidget {
                 text: TextSpan(
                   style: const TextStyle(fontSize: 14, color: EC.textSecondary),
                   children: [
-                    const TextSpan(text: "Max will call you "),
+                    const TextSpan(text: "We'll call you "),
                     TextSpan(
                       text: firstName.trim(),
                       style: const TextStyle(
@@ -2415,7 +2491,8 @@ class OPageRaceDay extends StatelessWidget {
                 final date = monday.add(Duration(days: i));
                 final sel = selectedDayIndex == i;
                 final dateLabel = '${date.day} ${_months[date.month - 1]}';
-                return GestureDetector(
+                return _A11yTap(
+                  selected: sel,
                   onTap: () {
                     HapticFeedback.lightImpact();
                     onSelect(i);
@@ -2471,7 +2548,7 @@ class OPageRaceDay extends StatelessWidget {
                               child: const Text(
                                 'Most common',
                                 style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   color: EC.teal,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -2504,7 +2581,13 @@ class OPageRaceDay extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class OPageBuildPlan extends StatefulWidget {
-  final String firstName, goal;
+  /// "Building your March Half Marathon plan" — see [buildPlanHeadline].
+  final String headline;
+
+  /// The lines to check off, built from the athlete's answers by
+  /// [buildPlanSteps]. The last one is the save: it stays active until
+  /// [onComplete] resolves.
+  final List<String> steps;
 
   /// Runs the save + materialise + persist. Returns `true` once the plan is
   /// safely stored (in the cloud, or locally when there's no account to sync
@@ -2518,8 +2601,8 @@ class OPageBuildPlan extends StatefulWidget {
 
   const OPageBuildPlan({
     super.key,
-    required this.firstName,
-    required this.goal,
+    required this.headline,
+    required this.steps,
     required this.onComplete,
     required this.onContinueAnyway,
   });
@@ -2528,43 +2611,39 @@ class OPageBuildPlan extends StatefulWidget {
   State<OPageBuildPlan> createState() => _OPageBuildPlanState();
 }
 
-class _OPageBuildPlanState extends State<OPageBuildPlan>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _ring;
-  int _stage = 0;
+class _OPageBuildPlanState extends State<OPageBuildPlan> {
+  static const _stepGap = Duration(milliseconds: 750);
 
-  /// The cloud write failed — show the retry affordance instead of hanging at
-  /// 100%.
+  /// While the real save runs, the ring creeps from the last step's share
+  /// toward (never reaching) this — 100% only once the plan is stored.
+  static const _saveCeiling = 0.96;
+  Timer? _creepTimer;
+  double _creep = 0;
+
+  /// Number of steps checked off. The step at this index is the active one.
+  int _done = 0;
+  Timer? _timer;
+
+  /// The cloud write failed — show the retry affordance instead of hanging on
+  /// the save step.
   bool _failed = false;
   bool _saving = false;
 
-  static const _steps = [
-    'Analysing your profile...',
-    'Calculating your zones...',
-    'Building your training plan...',
-    'Locking everything in...',
-  ];
+  int get _saveIndex => widget.steps.length - 1;
 
   @override
   void initState() {
     super.initState();
-    _ring = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 3600),
-    )..forward();
-
-    Future.delayed(const Duration(milliseconds: 700), () {
-      if (mounted) setState(() => _stage = 1);
-    });
-    Future.delayed(const Duration(milliseconds: 1600), () {
-      if (mounted) setState(() => _stage = 2);
-    });
-    Future.delayed(const Duration(milliseconds: 2500), () {
-      if (mounted) setState(() => _stage = 3);
-    });
-    Future.delayed(const Duration(milliseconds: 3400), () {
-      if (mounted) setState(() => _stage = 4);
-      _runSave();
+    // Check off every step before the save one; the save step is checked by
+    // the real save finishing, never by a timer.
+    _timer = Timer.periodic(_stepGap, (t) {
+      if (!mounted) return t.cancel();
+      if (_done >= _saveIndex) {
+        t.cancel();
+        _runSave();
+        return;
+      }
+      setState(() => _done++);
     });
   }
 
@@ -2573,6 +2652,13 @@ class _OPageBuildPlanState extends State<OPageBuildPlan>
     setState(() {
       _saving = true;
       _failed = false;
+      _creep = 0;
+    });
+    _creepTimer?.cancel();
+    _creepTimer = Timer.periodic(const Duration(milliseconds: 120), (t) {
+      if (!mounted || !_saving) return t.cancel();
+      // Eases toward the ceiling: fast at first, slower the longer it takes.
+      setState(() => _creep += (1 - _creep) * 0.06);
     });
     bool ok = false;
     try {
@@ -2582,7 +2668,10 @@ class _OPageBuildPlanState extends State<OPageBuildPlan>
     }
     if (!mounted) return;
     // ok == true means the parent has already navigated away from this screen.
-    if (ok) return;
+    if (ok) {
+      setState(() => _done = widget.steps.length);
+      return;
+    }
     setState(() {
       _saving = false;
       _failed = true;
@@ -2608,94 +2697,101 @@ class _OPageBuildPlanState extends State<OPageBuildPlan>
 
   @override
   void dispose() {
-    _ring.dispose();
+    _timer?.cancel();
+    _creepTimer?.cancel();
     super.dispose();
+  }
+
+  /// 0–1. Each checked step is an equal share; during the save the last share
+  /// fills gradually up to [_saveCeiling]; 1.0 only when the save succeeded.
+  double get _progress {
+    final n = widget.steps.length;
+    if (n == 0) return 0;
+    if (_done >= n) return 1;
+    final base = _done / n;
+    if (_done < _saveIndex || !_saving) return base;
+    return base + (_saveCeiling - base) * _creep;
+  }
+
+  String get _activeLabel {
+    if (_failed) return 'Saved on this device';
+    if (_done >= widget.steps.length) return 'Your plan is ready';
+    return widget.steps[_done.clamp(0, widget.steps.length - 1)];
   }
 
   @override
   Widget build(BuildContext context) {
     // Shrink the hero gap once the retry block is showing so the extra content
     // still fits on shorter screens.
-    final topPad = MediaQuery.of(context).size.height * (_failed ? 0.08 : 0.25);
+    final topPad = MediaQuery.of(context).size.height * (_failed ? 0.04 : 0.08);
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
     return SingleChildScrollView(
       padding: ET.pagePad,
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(height: topPad),
-          SizedBox(
-            width: 110,
-            height: 110,
-            child: AnimatedBuilder(
-              animation: _ring,
-              builder: (_, __) => Stack(
-                alignment: Alignment.center,
-                children: [
-                  CustomPaint(
-                    size: const Size(110, 110),
-                    painter: _RingPainter(_ring.value),
-                  ),
-                  Text(
-                    '${(_ring.value * 100).round()}%',
-                    style: const TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w700,
-                      color: EC.textPrimary,
-                    ),
-                  ),
-                ],
+          Center(
+            child: Text(
+              widget.headline,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                color: EC.textPrimary,
+                height: 1.2,
+                letterSpacing: -0.3,
               ),
             ),
           ),
-          const SizedBox(height: 40),
-          ...List.generate(_steps.length, (i) {
-            final done = _stage > i;
-            final active = _stage == i;
-            return AnimatedOpacity(
-              duration: const Duration(milliseconds: 350),
-              opacity: _stage >= i ? 1.0 : 0.2,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Row(
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 300),
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: done
-                            ? EC.teal
-                            : active
-                            ? EC.surface2
-                            : EC.surface,
-                        border: Border.all(
-                          color: done
-                              ? EC.teal
-                              : active
-                              ? EC.teal.withOpacity(0.5)
-                              : EC.border,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: done
-                          ? const Icon(PhosphorIconsRegular.check, size: 13, color: EC.black)
-                          : null,
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      _steps[i],
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: done ? EC.textPrimary : EC.textSecondary,
-                      ),
-                    ),
-                  ],
+          const SizedBox(height: 6),
+          const Center(
+            child: Text(
+              'Using everything you told us.',
+              style: TextStyle(fontSize: 14, color: EC.textSecondary),
+            ),
+          ),
+          const SizedBox(height: 28),
+          Center(
+            child: _BuildProgressRing(
+              progress: _progress,
+              done: _done >= widget.steps.length,
+              failed: _failed,
+              animate: !reduceMotion,
+            ),
+          ),
+          const SizedBox(height: 18),
+          // The step being worked on, under the ring. A live region, so a
+          // screen reader hears each step as it starts.
+          Center(
+            child: Semantics(
+              liveRegion: true,
+              child: AnimatedSwitcher(
+                duration: Duration(milliseconds: reduceMotion ? 0 : 250),
+                child: Text(
+                  _activeLabel,
+                  key: ValueKey(_activeLabel),
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
+                    color: EC.textPrimary,
+                  ),
                 ),
               ),
-            );
-          }),
+            ),
+          ),
+          const SizedBox(height: 28),
+          for (var i = 0; i < widget.steps.length; i++)
+            _BuildStepRow(
+              text: widget.steps[i],
+              // Future steps keep their space so nothing jumps as they appear.
+              visible: i <= _done,
+              done: i < _done,
+              working: i == _done && !_failed,
+            ),
           if (_failed) ...[
             const SizedBox(height: 24),
             Row(
@@ -2764,37 +2860,81 @@ class _OPageBuildPlanState extends State<OPageBuildPlan>
   }
 }
 
-class _RingPainter extends CustomPainter {
-  final double progress;
-  _RingPainter(this.progress);
+/// One line on the build screen: a spinner while it's the active step, a
+/// check once it's done.
+class _BuildStepRow extends StatelessWidget {
+  final String text;
+  final bool visible, done, working;
+
+  const _BuildStepRow({
+    required this.text,
+    required this.visible,
+    required this.done,
+    required this.working,
+  });
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2 - 6;
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..color = EC.surface2
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 6,
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -pi / 2,
-      2 * pi * progress,
-      false,
-      Paint()
-        ..color = EC.teal
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 6
-        ..strokeCap = StrokeCap.round,
+  Widget build(BuildContext context) {
+    return AnimatedSlide(
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOut,
+      offset: visible ? Offset.zero : const Offset(0, 0.3),
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 350),
+        opacity: visible ? 1.0 : 0.0,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 18),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: done ? EC.teal : EC.surface2,
+                  border: Border.all(
+                    color: done ? EC.teal : EC.teal.withOpacity(0.5),
+                    width: 1.5,
+                  ),
+                ),
+                child: done
+                    ? const Icon(
+                        PhosphorIconsRegular.check,
+                        size: 13,
+                        color: EC.black,
+                      )
+                    : working
+                    ? const Padding(
+                        padding: EdgeInsets.all(5),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.5,
+                          valueColor: AlwaysStoppedAnimation(EC.teal),
+                        ),
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    text,
+                    style: TextStyle(
+                      fontSize: 15,
+                      height: 1.35,
+                      color: done ? EC.textPrimary : EC.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
-
-  @override
-  bool shouldRepaint(covariant _RingPainter old) => old.progress != progress;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2883,12 +3023,11 @@ class _OPageWeeklyMileageState extends State<OPageWeeklyMileage> {
       return 'Below the recommended base for a $raceName with ${widget.runsPerWeek} days';
     }
     if (km > _range.max * 0.9)
-      return 'High volume — Max will manage load carefully';
-    if (km <= 25)
-      return 'Just getting started — Max will build you up gradually';
+      return 'High volume — we\'ll manage load carefully';
+    if (km <= 25) return 'Just getting started — we\'ll build you up gradually';
     if (km <= 40) return 'Building a base — good foundation to work from';
-    if (km <= 60) return 'Solid volume — Max can push with real structure';
-    return 'High mileage — Max will train you seriously';
+    if (km <= 60) return 'Solid volume — we can push with real structure';
+    return 'High mileage — we\'ll train you seriously';
   }
 
   bool get _isBelowMin => widget.weeklyKm > 0 && widget.weeklyKm < _range.min;
@@ -3069,7 +3208,8 @@ class _StepButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
-    return GestureDetector(
+    return _A11yTap(
+      label: icon == PhosphorIconsRegular.minus ? 'Decrease' : 'Increase',
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
@@ -3207,6 +3347,10 @@ class OPageWelcome extends StatelessWidget {
   OpenGoal? get _openGoal =>
       openGoal ?? (isGeneralFitness ? OpenGoal.fitness : null);
 
+  /// First run only: a last chance to enter a referral code before the app
+  /// opens. Null hides the link (re-plans, or once a code has been applied).
+  final VoidCallback? onHaveReferralCode;
+
   static const _distanceKeys = ['5k', '10k', 'half_marathon', 'marathon'];
   static const _distanceLabels = ['5K', '10K', 'Half', 'Marathon'];
   static const _distanceColors = [EC.teal, EC.violet, EC.orange, EC.red];
@@ -3229,6 +3373,7 @@ class OPageWelcome extends StatelessWidget {
     this.fitnessSummary,
     this.isGeneralFitness = false,
     this.openGoal,
+    this.onHaveReferralCode,
   });
 
   String get _goalLabel => switch (goal) {
@@ -3301,7 +3446,7 @@ class OPageWelcome extends StatelessWidget {
     const Text(
       'YOUR GOAL',
       style: TextStyle(
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: FontWeight.w700,
         color: EC.muted,
         letterSpacing: 1.1,
@@ -3331,7 +3476,7 @@ class OPageWelcome extends StatelessWidget {
     const Text(
       'YOUR GOAL',
       style: TextStyle(
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: FontWeight.w700,
         color: EC.muted,
         letterSpacing: 1.1,
@@ -3483,7 +3628,7 @@ class OPageWelcome extends StatelessWidget {
                           'PROJECTED FINISH',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
                             color: EC.muted,
                             letterSpacing: 1.1,
@@ -3548,7 +3693,10 @@ class OPageWelcome extends StatelessWidget {
                   runSpacing: 8,
                   children: [
                     if (raceDate != null)
-                      _infoChip(PhosphorIconsRegular.calendarBlank, _dLabel(raceDate!)),
+                      _infoChip(
+                        PhosphorIconsRegular.calendarBlank,
+                        _dLabel(raceDate!),
+                      ),
                     _infoChip(
                       PhosphorIconsRegular.calendar,
                       '$planWeeks weeks',
@@ -3593,7 +3741,7 @@ class OPageWelcome extends StatelessWidget {
                   const Text(
                     'ALSO WITHIN REACH',
                     style: TextStyle(
-                      fontSize: 10,
+                      fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: EC.muted,
                       letterSpacing: 1.1,
@@ -3647,6 +3795,20 @@ class OPageWelcome extends StatelessWidget {
               ),
             ),
           ),
+          if (onHaveReferralCode != null) ...[
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton(
+                key: const Key('welcome-referral-link'),
+                onPressed: onHaveReferralCode,
+                style: TextButton.styleFrom(foregroundColor: EC.teal),
+                child: const Text(
+                  'Have a referral code?',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 32),
         ],
       ),
@@ -3803,7 +3965,7 @@ class _OPageRaceDetailsState extends State<OPageRaceDetails> {
     t,
     style: const TextStyle(
       color: EC.muted,
-      fontSize: 10,
+      fontSize: 11,
       fontWeight: FontWeight.w700,
       letterSpacing: 1,
     ),
@@ -3861,7 +4023,7 @@ class _OPageRaceDetailsState extends State<OPageRaceDetails> {
         // ── Date ──────────────────────────────────────────────────────────
         _fieldLabel('RACE DATE'),
         const SizedBox(height: 10),
-        GestureDetector(
+        _A11yTap(
           onTap: goal == null
               ? null
               : () {
@@ -3995,7 +4157,8 @@ class _DistanceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return _A11yTap(
+      selected: selected,
       onTap: () {
         HapticFeedback.selectionClick();
         onTap();
@@ -4150,7 +4313,8 @@ class OPageWeeklyVolume extends StatelessWidget {
               itemBuilder: (_, i) {
                 final (key, label, persona, km) = _visibleTiers[i];
                 final sel = selectedKey == key;
-                return GestureDetector(
+                return _A11yTap(
+                  selected: sel,
                   onTap: () {
                     HapticFeedback.lightImpact();
                     onSelect(key, km);
@@ -4528,7 +4692,7 @@ class _WheelCard extends StatelessWidget {
                       child: Text(
                         c.label,
                         style: const TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: EC.muted,
                           letterSpacing: 1,
@@ -4643,24 +4807,24 @@ class OPageRunsPerWeek extends StatelessWidget {
           'safest way to build up to your first race.';
     }
     return switch (goal) {
-    'fitness' =>
-      '$days days keeps you consistent without making every day a training '
-          'day — fitness comes from steady, repeatable weeks.',
-    'run_faster' =>
-      '$days days fits your speed sessions with easy runs between them, so '
-          'you arrive fresh for the hard days.',
-    'marathon' =>
-      '$days days leaves room for a weekly long run and enough easy '
-          'mileage, with recovery days to absorb it.',
-    'half_marathon' =>
-      '$days days fits a long run and a quality session each week without '
-          'overloading your legs.',
-    '10k' =>
-      '$days days builds your aerobic base and speed while keeping rest '
-          'days to recover.',
-    _ =>
-      '$days days is enough to build fitness steadily, with rest between '
-          'runs so you improve without burning out.',
+      'fitness' =>
+        '$days days keeps you consistent without making every day a training '
+            'day — fitness comes from steady, repeatable weeks.',
+      'run_faster' =>
+        '$days days fits your speed sessions with easy runs between them, so '
+            'you arrive fresh for the hard days.',
+      'marathon' =>
+        '$days days leaves room for a weekly long run and enough easy '
+            'mileage, with recovery days to absorb it.',
+      'half_marathon' =>
+        '$days days fits a long run and a quality session each week without '
+            'overloading your legs.',
+      '10k' =>
+        '$days days builds your aerobic base and speed while keeping rest '
+            'days to recover.',
+      _ =>
+        '$days days is enough to build fitness steadily, with rest between '
+            'runs so you improve without burning out.',
     };
   }
 
@@ -4676,14 +4840,14 @@ class OPageRunsPerWeek extends StatelessWidget {
     if (baselineWeeklyKm <= 0) {
       return isRecommended
           ? 'Based on your goal and experience — a gentle place to start.'
-          : 'Max recommends $recommended days for your goal and experience.';
+          : 'We recommend $recommended days for your goal and experience.';
     }
     final base =
         '~${UnitUtils.displayDistance(baselineWeeklyKm, useMiles).round()} '
         '${UnitUtils.unitLabel(useMiles)} a week';
     return isRecommended
         ? 'Based on your $base now, $recommended days steps you up gently.'
-        : 'Max recommends $recommended days for your $base.';
+        : 'We recommend $recommended days for your $base.';
   }
 
   /// Coaching feedback for the frequency the athlete has currently picked.
@@ -4794,7 +4958,7 @@ class OPageRunsPerWeek extends StatelessWidget {
                             isRecommended ? 'RECOMMENDED' : 'YOUR PICK',
                             style: TextStyle(
                               color: isRecommended ? EC.teal : EC.textSecondary,
-                              fontSize: 10,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.9,
                             ),
@@ -4897,7 +5061,7 @@ class OPageRunsPerWeek extends StatelessWidget {
                 'OR CHOOSE WHAT FITS YOUR WEEK',
                 style: TextStyle(
                   color: EC.muted,
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1.2,
                 ),
@@ -4914,7 +5078,9 @@ class OPageRunsPerWeek extends StatelessWidget {
                   children: [
                     for (final d in options)
                       Expanded(
-                        child: GestureDetector(
+                        child: _A11yTap(
+                          selected: d == runsPerWeek,
+                          label: '$d runs a week',
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
                             HapticFeedback.selectionClick();
@@ -4981,7 +5147,7 @@ class OPageRunsPerWeek extends StatelessWidget {
                       'YOUR PLAN AT A GLANCE',
                       style: TextStyle(
                         color: EC.muted,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 1.2,
                       ),
@@ -5278,7 +5444,8 @@ class OPagePlanStart extends StatelessWidget {
                 (selectedWeeks == null || selectedWeeks == o.weeks);
             return Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: GestureDetector(
+              child: _A11yTap(
+                selected: sel,
                 onTap: () {
                   HapticFeedback.lightImpact();
                   onSelect(o);
@@ -5371,6 +5538,155 @@ class OPagePlanStart extends StatelessWidget {
           ],
           const SizedBox(height: 32),
         ],
+      ),
+    );
+  }
+}
+
+/// The build screen's hero: a ring that fills as steps check off, with the
+/// percentage counting up in the middle. Reaches 100% only once the plan is
+/// actually saved, and stays on 100% when done.
+class _BuildProgressRing extends StatelessWidget {
+  final double progress;
+  final bool done;
+  final bool failed;
+  final bool animate;
+
+  const _BuildProgressRing({
+    required this.progress,
+    required this.done,
+    required this.failed,
+    required this.animate,
+  });
+
+  static const double _size = 168;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: progress.clamp(0.0, 1.0)),
+      duration: Duration(milliseconds: animate ? 600 : 0),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, _) {
+        final pct = (value * 100).round();
+        return Semantics(
+          label: 'Building your plan',
+          value: '$pct percent',
+          excludeSemantics: true,
+          child: SizedBox(
+            key: const Key('build-plan-ring'),
+            width: _size,
+            height: _size,
+            child: CustomPaint(
+              painter: _RingPainter(value: value, failed: failed),
+              // Ends on 100% (no check mark), per the design.
+              child: Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      '$pct',
+                      style: const TextStyle(
+                        fontSize: 46,
+                        fontWeight: FontWeight.w800,
+                        color: EC.textPrimary,
+                        letterSpacing: -1.5,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const Text(
+                      '%',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: EC.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  final double value;
+  final bool failed;
+  const _RingPainter({required this.value, required this.failed});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 10.0;
+    final rect = Offset.zero & size;
+    final arcRect = rect.deflate(stroke / 2);
+    final track = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..color = EC.surface2;
+    canvas.drawArc(arcRect, 0, 6.283185307179586, false, track);
+    if (value <= 0) return;
+    final sweep = 6.283185307179586 * value;
+    final arc = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round
+      ..shader = failed
+          ? null
+          : SweepGradient(
+              startAngle: -1.5707963267948966,
+              endAngle: -1.5707963267948966 + 6.283185307179586,
+              colors: const [EC.violet, EC.teal, EC.teal],
+              stops: const [0.0, 0.6, 1.0],
+              transform: const GradientRotation(-1.5707963267948966),
+            ).createShader(rect);
+    if (failed) arc.color = EC.amber;
+    canvas.drawArc(arcRect, -1.5707963267948966, sweep, false, arc);
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.value != value || old.failed != failed;
+}
+
+/// Answer rows, chips and steppers: a real button for screen readers
+/// (announced with its text and whether it's picked), at least 44px tall.
+class _A11yTap extends StatelessWidget {
+  final VoidCallback? onTap;
+  final Widget child;
+  final bool? selected;
+  final String? label;
+  final HitTestBehavior? behavior;
+
+  const _A11yTap({
+    this.onTap,
+    required this.child,
+    this.selected,
+    this.label,
+    this.behavior,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        enabled: onTap != null,
+        selected: selected,
+        label: label,
+        child: GestureDetector(
+          behavior: behavior ?? HitTestBehavior.opaque,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: child,
+          ),
+        ),
       ),
     );
   }

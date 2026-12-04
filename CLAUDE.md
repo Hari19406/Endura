@@ -27,7 +27,7 @@ After completing any code change (feature, bug fix, refactor, cleanup), always:
 ## Project context
 
 - Flutter app for running coaching (iOS/Android)
-- Coach is called "Max"
+- No named coach persona: user-facing copy speaks as "we / us / our" (Endura), never "Max" or first-person "I"
 - Dark theme throughout (EC color tokens, not ThemeData)
 - Analytics via `AnalyticsService` (PostHog)
 - Onboarding lives in `lib/onboarding/` (not `lib/screens/`)

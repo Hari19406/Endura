@@ -193,6 +193,52 @@ class ProfileService {
   SupabaseClient get _client => Supabase.instance.client;
   String? get _userId => _client.auth.currentUser?.id;
 
+  // ── Signed-in user's avatar (bottom-nav You tab) ──────────────────────────
+
+  /// The signed-in user's avatar URL, or null when they have none. Kept in
+  /// step by [fetchAthleteProfile], [uploadAvatar] and [updateAthleteFields];
+  /// [refreshMyAvatar] seeds it from the device cache, then the server.
+  final ValueNotifier<String?> myAvatarUrl = ValueNotifier<String?>(null);
+  String? _avatarOwnerId;
+
+  static String _avatarPrefsKey(String uid) => 'my_avatar_url_$uid';
+
+  void _setMyAvatar(String? url) {
+    final uid = _userId;
+    if (uid == null) return;
+    _avatarOwnerId = uid;
+    final clean = (url != null && url.trim().isNotEmpty) ? url : null;
+    myAvatarUrl.value = clean;
+    SharedPreferences.getInstance()
+        .then((prefs) => clean == null
+            ? prefs.remove(_avatarPrefsKey(uid))
+            : prefs.setString(_avatarPrefsKey(uid), clean))
+        .ignore();
+  }
+
+  /// Shows the last-known avatar straight away (no flash of the fallback
+  /// icon on launch, works offline), then confirms it with the server.
+  /// Clears a previous account's avatar first. Never throws.
+  Future<void> refreshMyAvatar() async {
+    final uid = _userId;
+    if (uid == null) {
+      _avatarOwnerId = null;
+      myAvatarUrl.value = null;
+      return;
+    }
+    try {
+      if (_avatarOwnerId != uid) {
+        _avatarOwnerId = uid;
+        final prefs = await SharedPreferences.getInstance();
+        if (_userId != uid) return;
+        myAvatarUrl.value = prefs.getString(_avatarPrefsKey(uid));
+      }
+      await fetchAthleteProfile(); // updates myAvatarUrl on success
+    } catch (e) {
+      debugPrint('[ProfileService] refreshMyAvatar error: $e');
+    }
+  }
+
   // ── Save (upsert) — call at end of onboarding ─────────────────────────────
 
   Future<bool> saveProfile(UserProfile profile) async {
@@ -383,6 +429,7 @@ class ProfileService {
           .maybeSingle();
       if (row == null) return null;
       final profile = AthleteProfile.fromMap(row);
+      _setMyAvatar(profile.avatarUrl);
       if (profile.displayName?.trim().isNotEmpty ?? false) return profile;
       // No display name saved yet: show the same name the Home greeting
       // uses (Google full name, else first name) rather than "Runner".
@@ -412,6 +459,7 @@ class ProfileService {
           .from('profiles')
           .update(profile.toUpdateMap())
           .eq('id', _userId!);
+      _setMyAvatar(profile.avatarUrl);
       return true;
     } catch (e) {
       debugPrint('[ProfileService] updateAthleteFields error: $e');
@@ -492,6 +540,7 @@ class ProfileService {
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           })
           .eq('id', uid);
+      _setMyAvatar(url);
       return url;
     } catch (e) {
       debugPrint('[ProfileService] uploadAvatar error: $e');
@@ -505,6 +554,7 @@ class ProfileService {
     if (_userId == null) return false;
     try {
       await _client.from('profiles').delete().eq('id', _userId!);
+      _setMyAvatar(null);
       debugPrint('[ProfileService] profile deleted');
       return true;
     } catch (e) {

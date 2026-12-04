@@ -56,6 +56,13 @@ class ShareRunData {
   /// True when this run set a best effort (Max's PB line).
   final bool isPersonalBest;
 
+  /// Calories for the run, as the run's own screen shows them (Vertical
+  /// Stats). Null when unknown.
+  final int? calories;
+
+  /// Average heart rate in bpm, only when the run had an HR source.
+  final int? avgHeartRate;
+
   const ShareRunData({
     required this.distanceKm,
     required this.averagePace,
@@ -70,6 +77,8 @@ class ShareRunData {
     this.elevationProfileM = const [],
     this.rpe,
     this.isPersonalBest = false,
+    this.calories,
+    this.avgHeartRate,
   });
 }
 
@@ -131,6 +140,7 @@ enum ShareCardTemplate {
   overlayDuo,
   overlayTrio,
   verticalMetrics,
+  verticalStats,
   verticalRoute,
   splitStrips,
   splitColumns,
@@ -141,7 +151,7 @@ enum ShareCardTemplate {
 String _labelOf(ShareCardTemplate t) => switch (t) {
   ShareCardTemplate.splitReceipt => 'Split Receipt',
   ShareCardTemplate.highlighter => 'Highlighter',
-  ShareCardTemplate.maxSays => 'Max Says',
+  ShareCardTemplate.maxSays => 'Coach Says',
   ShareCardTemplate.planProgress => 'Plan Progress',
   ShareCardTemplate.elevationStrip => 'Elevation Strip',
   ShareCardTemplate.dayStamp => 'Day Stamp',
@@ -154,6 +164,7 @@ String _labelOf(ShareCardTemplate t) => switch (t) {
   ShareCardTemplate.overlayDuo => 'Overlay Duo',
   ShareCardTemplate.overlayTrio => 'Overlay Trio',
   ShareCardTemplate.verticalMetrics => 'Vertical Stack',
+  ShareCardTemplate.verticalStats => 'Vertical Stats',
   ShareCardTemplate.verticalRoute => 'Vertical Route',
   ShareCardTemplate.splitStrips => 'Split Strips',
   ShareCardTemplate.splitColumns => 'Split Columns',
@@ -1332,6 +1343,7 @@ class RunShareCard extends StatelessWidget {
       ShareCardTemplate.overlayDuo => _buildOverlayDuoContent(),
       ShareCardTemplate.overlayTrio => _buildOverlayTrioContent(),
       ShareCardTemplate.verticalMetrics => _buildVerticalMetricsContent(),
+      ShareCardTemplate.verticalStats => _buildVerticalStatsContent(),
       ShareCardTemplate.verticalRoute => _buildVerticalRouteContent(),
       ShareCardTemplate.splitStrips => _buildSplitStripsContent(),
       ShareCardTemplate.splitColumns => _buildSplitColumnsContent(),
@@ -2915,7 +2927,61 @@ class RunShareCard extends StatelessWidget {
     return '${m}m ${s}s';
   }
 
-  Widget _buildVerticalMetric(String label, String value) {
+  // ── Vertical Stats — Vertical Stack plus elevation, calories, avg HR ────
+
+  /// Distance / Time / Pace, then Elev Gain, Calories and Avg HR — each extra
+  /// only when the run has it (never "0 bpm"). Type and gaps shrink as rows
+  /// are added so six metrics still fit the story frame.
+  Widget _buildVerticalStatsContent() {
+    final elev = data.elevationGainM;
+    final cal = data.calories;
+    final hr = data.avgHeartRate;
+    final metrics = <(String, String)>[
+      ('DISTANCE', _distanceText),
+      ('TIME', _formatDurationWords(data.durationSeconds)),
+      ('PACE', _paceText),
+      if (elev != null)
+        (
+          'ELEV GAIN',
+          _miles ? '${(elev * 3.28084).round()} ft' : '${elev.round()} m',
+        ),
+      if (cal != null && cal > 0) ('CALORIES', '$cal kcal'),
+      if (hr != null && hr > 0) ('AVG HR', '$hr bpm'),
+    ];
+    final (valueSize, gap) = switch (metrics.length) {
+      <= 3 => (44.0, 28.0),
+      4 => (40.0, 22.0),
+      5 => (36.0, 18.0),
+      _ => (32.0, 14.0),
+    };
+
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < metrics.length; i++) ...[
+              if (i > 0) SizedBox(height: gap),
+              _buildVerticalMetric(
+                metrics[i].$1,
+                metrics[i].$2,
+                valueSize: valueSize,
+              ),
+            ],
+            SizedBox(height: gap + 8),
+            Text('ENDURA', style: _brandMarkStyle),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVerticalMetric(
+    String label,
+    String value, {
+    double valueSize = 44,
+  }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2924,7 +2990,7 @@ class RunShareCard extends StatelessWidget {
         Text(
           value,
           style: _mapMetricValueStyle.copyWith(
-            fontSize: 44,
+            fontSize: valueSize,
             color: _accentOr(Colors.white),
           ),
         ),

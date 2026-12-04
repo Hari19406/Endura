@@ -294,7 +294,7 @@ class _WeekHeroCardState extends State<WeekHeroCard> {
         if (pct != 0) ...[
           Text(
             pct > 0 ? '▲' : '▼',
-            style: TextStyle(fontSize: 10, color: pct > 0 ? p.chart : p.label),
+            style: TextStyle(fontSize: 11, color: pct > 0 ? p.chart : p.label),
           ),
           const SizedBox(width: 6),
         ],

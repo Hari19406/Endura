@@ -138,7 +138,7 @@ class _ObservedPerformanceCardState extends State<ObservedPerformanceCard> {
   /// Predicted = dashed outline (an estimate); Your best = solid (measured).
   TableRow _legendRow(AppColors c, StatsPalette p) {
     final style = TextStyle(
-      fontSize: 10,
+      fontSize: 11,
       fontWeight: FontWeight.w600,
       letterSpacing: 0.8,
       color: p.label,

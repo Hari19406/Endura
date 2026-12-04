@@ -10,12 +10,14 @@
 //   2  Record — dedicated live GPS workout tracker
 //   3  You    — athlete identity, career stats, history, shoe locker
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../services/coach_message_builder.dart' as message;
 import '../models/scheduled_workout_context.dart';
 import '../services/crash_breadcrumbs.dart';
+import '../services/profile_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/refreshable.dart';
 import '../widgets/glass_surface.dart';
@@ -58,6 +60,13 @@ class _MainScreenState extends State<MainScreen> {
 
   final GlobalKey<_HomeScreenWrapperState> _homeKey = GlobalKey();
   final GlobalKey<_YouScreenWrapperState> _youKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    // The You tab shows the user's profile photo.
+    ProfileService.instance.refreshMyAvatar();
+  }
 
   @override
   void dispose() {
@@ -277,7 +286,15 @@ class _NavItem {
   final IconData icon;
   final IconData activeIcon;
   final String label;
-  const _NavItem(this.icon, this.activeIcon, this.label);
+
+  /// Draws the signed-in user's photo instead of the icon when they have one.
+  final bool showsAvatar;
+  const _NavItem(
+    this.icon,
+    this.activeIcon,
+    this.label, {
+    this.showsAvatar = false,
+  });
 }
 
 class _FloatingNavBar extends StatelessWidget {
@@ -294,32 +311,66 @@ class _FloatingNavBar extends StatelessWidget {
       PhosphorIconsRegular.userCircle,
       PhosphorIconsFill.userCircle,
       'You',
+      showsAvatar: true,
     ),
   ];
 
+  // Compact, icon-only capsule (Instagram-style) on liquid glass.
+  static const _barHeight = 60.0;
+  static const _inset = 6.0;
+
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final n = _items.length;
+    // -1 … 1 across the slots, so the lens lands centred on the active tab.
+    final lensX = n == 1 ? 0.0 : -1 + 2 * currentIndex / (n - 1);
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: 12),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: GlassSurface(
-          borderRadius: BorderRadius.circular(32),
+          borderRadius: BorderRadius.circular(_barHeight / 2),
+          blurSigma: 24,
+          // Charcoal glass like Instagram's bar, rather than the lighter
+          // white-wash glass used elsewhere: icons stay crisp over busy cards.
+          tint: isDark
+              ? c.background.withValues(alpha: 0.62)
+              : c.surface.withValues(alpha: 0.72),
           child: SizedBox(
-            height: 64,
+            height: _barHeight,
             child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Row(
+              padding: const EdgeInsets.all(_inset),
+              child: Stack(
                 children: [
-                  for (var i = 0; i < _items.length; i++)
-                    Expanded(
-                      child: _NavButton(
-                        item: _items[i],
-                        selected: i == currentIndex,
-                        onTap: () => onTap(i),
-                      ),
+                  // Sliding glass lens behind the active icon.
+                  AnimatedAlign(
+                    alignment: Alignment(lensX, 0),
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 320),
+                    curve: Curves.easeOutCubic,
+                    child: FractionallySizedBox(
+                      widthFactor: 1 / n,
+                      heightFactor: 1,
+                      child: const _GlassLens(),
                     ),
+                  ),
+                  Row(
+                    children: [
+                      for (var i = 0; i < n; i++)
+                        Expanded(
+                          child: _NavButton(
+                            item: _items[i],
+                            selected: i == currentIndex,
+                            onTap: () => onTap(i),
+                          ),
+                        ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -330,6 +381,24 @@ class _FloatingNavBar extends StatelessWidget {
   }
 }
 
+/// The active-tab highlight: a flat, slightly lighter rounded pill that
+/// fills the slot (Instagram-style). No rim or sheen of its own, so the bar
+/// stays the only glass layer.
+class _GlassLens extends StatelessWidget {
+  const _GlassLens();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        color: c.textPrimary.withValues(alpha: isDark ? 0.09 : 0.06),
+      ),
+    );
+  }
+}
 class _NavButton extends StatelessWidget {
   final _NavItem item;
   final bool selected;
@@ -344,8 +413,7 @@ class _NavButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final color = selected ? c.textPrimary : c.textTertiary;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       button: true,
       selected: selected,
@@ -354,43 +422,78 @@ class _NavButton extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-          decoration: BoxDecoration(
-            // Raised inner pill marks the active tab.
-            color: selected
-                ? (isDark ? c.textPrimary.withValues(alpha: 0.12) : c.surface)
-                : c.surface.withValues(alpha: 0),
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(
-              color: selected
-                  ? c.glassBorder
-                  : c.glassBorder.withValues(alpha: 0),
-            ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                selected ? item.activeIcon : item.icon,
-                size: 22,
-                color: color,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                item.label,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: color,
-                ),
-              ),
-            ],
-          ),
+        child: Center(
+          child: item.showsAvatar
+              ? _NavAvatar(
+                  selected: selected,
+                  fallback: _icon(c, reduceMotion),
+                )
+              : _icon(c, reduceMotion),
         ),
       ),
+    );
+  }
+
+  Widget _icon(AppColors c, bool reduceMotion) => AnimatedSwitcher(
+    duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
+    child: Icon(
+      selected ? item.activeIcon : item.icon,
+      key: ValueKey(selected),
+      size: 28,
+      // Every icon stays bright (as on Instagram); the pill and the filled
+      // glyph mark the active tab, so state isn't carried by colour alone.
+      color: c.textPrimary,
+    ),
+  );
+}
+
+/// The user's profile photo as a tab icon (Instagram-style). The active
+/// state adds a ring with a small gap, so selection isn't shown by the lens
+/// alone. No photo, or one that fails to load -> [fallback] icon.
+class _NavAvatar extends StatelessWidget {
+  final bool selected;
+  final Widget fallback;
+
+  const _NavAvatar({required this.selected, required this.fallback});
+
+  static const _size = 30.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return ValueListenableBuilder<String?>(
+      valueListenable: ProfileService.instance.myAvatarUrl,
+      builder: (context, url, _) {
+        if (url == null) return fallback;
+        return AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: selected
+                  ? c.textPrimary
+                  : c.textPrimary.withValues(alpha: 0),
+              width: 1.5,
+            ),
+          ),
+          child: ClipOval(
+            child: CachedNetworkImage(
+              imageUrl: url,
+              width: _size,
+              height: _size,
+              fit: BoxFit.cover,
+              memCacheWidth: (_size * dpr).round(),
+              fadeInDuration: const Duration(milliseconds: 150),
+              placeholder: (_, _) => ColoredBox(color: c.surfaceAlt),
+              errorWidget: (_, _, _) => fallback,
+            ),
+          ),
+        );
+      },
     );
   }
 }

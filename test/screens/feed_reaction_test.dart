@@ -49,19 +49,19 @@ void main() {
       );
 
       expect(find.byIcon(PhosphorIconsRegular.heart), findsOneWidget);
-      expect(find.text('Be the first to react'), findsOneWidget);
+      expect(find.text('Be the first to cheer'), findsOneWidget);
 
       await tester.tap(find.byIcon(PhosphorIconsRegular.heart));
       await tester.pump(); // optimistic frame; the toggle call is still open
 
       expect(find.byIcon(PhosphorIconsFill.heart), findsOneWidget);
-      expect(find.text('You reacted'), findsOneWidget);
+      expect(find.text('You cheered'), findsOneWidget);
 
       gate.complete(true); // persist succeeds
       await tester.pumpAndSettle();
 
       expect(find.byIcon(PhosphorIconsFill.heart), findsOneWidget);
-      expect(find.text('You reacted'), findsOneWidget);
+      expect(find.text('You cheered'), findsOneWidget);
     },
   );
 
@@ -81,7 +81,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byIcon(PhosphorIconsRegular.heart), findsOneWidget);
-    expect(find.text('Be the first to react'), findsOneWidget);
+    expect(find.text('Be the first to cheer'), findsOneWidget);
     expect(
       find.textContaining("Couldn't update your reaction"),
       findsOneWidget,
@@ -99,17 +99,17 @@ void main() {
       ),
     );
 
-    expect(find.text('You + 3 reacted'), findsOneWidget);
+    expect(find.text('You and 3 others cheered'), findsOneWidget);
 
     await tester.tap(find.byIcon(PhosphorIconsFill.heart));
     await tester.pump();
-    expect(find.text('3 reacted'), findsOneWidget); // optimistic un-react
+    expect(find.text('3 people cheered'), findsOneWidget); // optimistic un-react
 
     gate.complete(null); // persist failed
     await tester.pumpAndSettle();
 
     // Rolled back to the original reacted state and count.
-    expect(find.text('You + 3 reacted'), findsOneWidget);
+    expect(find.text('You and 3 others cheered'), findsOneWidget);
   });
 
   testWidgets(

@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -7,20 +10,27 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../utils/legal_links.dart';
 import '../services/offering_result.dart';
 import '../services/revenue_cat_service.dart';
 import '../services/user_name_service.dart';
 import '../services/analytics_service.dart';
 import '../theme/app_colors.dart';
+import '../utils/trial_period.dart';
+import '../engines/plan/materialized_plan.dart';
+import '../engines/plan/plan_store.dart';
+import '../utils/plan_access.dart';
+import '../utils/plan_calendar.dart';
+import '../utils/unit_utils.dart';
+import 'plan_overview_screen.dart' show MaterializedWeekStrip;
 import '../widgets/ambient_scaffold.dart';
 
 // Cards on this page: 10px radius, 1px border (Night Ultra). The primary CTA
 // is the one deliberate exception — a 28px pill.
 const double _kCardRadius = 10;
 const double _kCtaRadius = 28;
-const _kTermsUrl =
-    'https://laced-drill-6ab.notion.site/Terms-of-Service-for-Endura-3862582d8c2d80358fcfcc0442194dc7';
-const _kPrivacyUrl = 'https://sites.google.com/view/enduraprivacypolicy';
+const _kTermsUrl = kTermsOfServiceUrl;
+const _kPrivacyUrl = kPrivacyPolicyUrl;
 const _kTimeoutMessage =
     'This is taking longer than expected. Check your connection and try again.';
 
@@ -85,6 +95,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
     Analytics.paywallViewed(source: widget.source);
     _loadOffering();
     _loadUserName();
+    _loadPlanPreview();
   }
 
   Future<void> _loadUserName() async {
@@ -262,49 +273,10 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
   // ---- Trial helpers (driven off the selected package) -------------------
 
-  IntroductoryPrice? _introOf(Package? pkg) {
-    final intro = pkg?.storeProduct.introductoryPrice;
-    if (intro == null || intro.price > 0) return null;
-    return intro;
-  }
+  // Shared with the free-trial page — see lib/utils/trial_period.dart.
+  IntroductoryPrice? _introOf(Package? pkg) => freeTrialOf(pkg);
 
-  /// Best-effort trial length in days. Prefers RevenueCat's structured
-  /// period fields; falls back to parsing the ISO 8601 duration string
-  /// ("P14D", "P2W", "P1M"). Returns null when neither yields a sane
-  /// positive number — callers then show a generic "free trial" string.
-  int? _trialDays(IntroductoryPrice intro) {
-    final n = intro.periodNumberOfUnits;
-    if (n > 0) {
-      switch (intro.periodUnit) {
-        case PeriodUnit.day:
-          return n;
-        case PeriodUnit.week:
-          return n * 7;
-        case PeriodUnit.month:
-          return n * 30;
-        case PeriodUnit.year:
-          return n * 365;
-        default:
-          break;
-      }
-    }
-    return _trialDaysFromIso(intro.period);
-  }
-
-  /// Parse an ISO 8601 duration like "P14D" / "P2W" / "P1M" into a day count.
-  int? _trialDaysFromIso(String? period) {
-    if (period == null || period.isEmpty) return null;
-    final m = RegExp(
-      r'^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?$',
-    ).firstMatch(period.trim());
-    if (m == null) return null;
-    final years = int.tryParse(m.group(1) ?? '') ?? 0;
-    final months = int.tryParse(m.group(2) ?? '') ?? 0;
-    final weeks = int.tryParse(m.group(3) ?? '') ?? 0;
-    final days = int.tryParse(m.group(4) ?? '') ?? 0;
-    final total = years * 365 + months * 30 + weeks * 7 + days;
-    return total > 0 ? total : null;
-  }
+  int? _trialDays(IntroductoryPrice intro) => trialDaysOf(intro);
 
   /// Effective monthly cost of an annual plan. Prefers the store-provided
   /// `pricePerMonthString` (already localized and rounded by the store);
@@ -333,6 +305,29 @@ class _PaywallScreenState extends State<PaywallScreen> {
     if (monthlyPrice <= 0) return null;
     final pct = ((1.0 - (annualPrice / (monthlyPrice * 12.0))) * 100).round();
     return pct > 0 ? pct : null;
+  }
+
+  static String get _storeName => defaultTargetPlatform == TargetPlatform.iOS
+      ? 'the App Store'
+      : 'Google Play';
+
+  /// The athlete's own week 3 (first paid week) for the locked preview; null
+  /// without a plan or when the plan is two weeks or shorter.
+  MaterializedWeek? _previewWeek;
+  DateTime? _previewMonday;
+
+  Future<void> _loadPlanPreview() async {
+    try {
+      final plan = await PlanStore.instance.load();
+      final week = plan?.weekByNumber(kFreePlanWeeks + 1);
+      if (plan == null || week == null || !mounted) return;
+      setState(() {
+        _previewWeek = week;
+        _previewMonday = PlanCalendar.dateFor(plan.builtAt, week.weekNumber, 0);
+      });
+    } catch (e) {
+      debugPrint('[Paywall] plan preview unavailable: $e');
+    }
   }
 
   bool get _selectedIsAnnual =>
@@ -371,6 +366,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
                     child: Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: IconButton(
+                        key: const Key('paywall-close'),
+                        tooltip: 'Close',
                         icon: Icon(
                           PhosphorIconsRegular.x,
                           color: c.textTertiary,
@@ -441,10 +438,16 @@ class _PaywallScreenState extends State<PaywallScreen> {
                           const SizedBox(height: 24),
                           const _TrainingProofRow(),
                           const SizedBox(height: 36),
-                          const _RouteMarker(3, 'OUR COMMITMENT'),
+                          const _RouteMarker(3, 'WHAT YOU UNLOCK'),
                           const SizedBox(height: 16),
-                          _GuaranteeCard(colors: c),
-                          const SizedBox(height: 20),
+                          if (_previewWeek != null &&
+                              _previewMonday != null) ...[
+                            _PlanPreviewCard(
+                              week: _previewWeek!,
+                              weekMonday: _previewMonday!,
+                            ),
+                            const SizedBox(height: 20),
+                          ],
                           _TrustRow(colors: c),
                         ],
                       ),
@@ -558,10 +561,12 @@ class _PaywallScreenState extends State<PaywallScreen> {
                               ),
                             ),
                             const SizedBox(height: 8),
+                            // The one "cancel anytime" on the page, next to
+                            // the button, naming this phone's store.
                             Text(
                               hasTrial
-                                  ? 'No commitment. Cancel anytime in Google Play before your trial ends.'
-                                  : 'Auto-renews. Cancel anytime in Google Play.',
+                                  ? 'No commitment. Cancel anytime in $_storeName before your trial ends.'
+                                  : 'Auto-renews. Cancel anytime in $_storeName.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: c.textTertiary,
@@ -851,7 +856,7 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
         ),
         const SizedBox(height: 10),
         Text(
-          'A plan built around your goal race, with Max adjusting every week to keep you on track.',
+          'A plan built around your goal race, adjusted every week to keep you on track.',
           textAlign: TextAlign.center,
           style: TextStyle(color: c.textSecondary, fontSize: 14, height: 1.4),
         ),
@@ -900,7 +905,7 @@ class _InlinePlanSelector extends StatelessWidget {
             priceCaption: monthlyEquivalent != null
                 ? '${annual!.storeProduct.priceString}/year'
                 : null,
-            subtitle: 'Billed annually · cancel anytime',
+            subtitle: 'Billed annually',
             highlight: 'Best for staying on track to race day',
             badge: savingsPercent != null
                 ? 'SAVE $savingsPercent%'
@@ -915,7 +920,7 @@ class _InlinePlanSelector extends StatelessWidget {
             colors: c,
             title: 'Monthly',
             price: '${monthly!.storeProduct.priceString}/month',
-            subtitle: 'Billed monthly · cancel anytime',
+            subtitle: 'Billed monthly',
             badge: null,
             trialTag: _trialTag(monthly),
             isSelected: selected == monthly,
@@ -989,7 +994,7 @@ class _PlanCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      PhosphorIconsRegular.crown,
+                      PhosphorIconsFill.sparkle,
                       color: c.goldAccent,
                       size: 12,
                     ),
@@ -998,7 +1003,7 @@ class _PlanCard extends StatelessWidget {
                       badge!,
                       style: TextStyle(
                         color: c.goldAccent,
-                        fontSize: 10,
+                        fontSize: 12,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 0.3,
                       ),
@@ -1087,7 +1092,7 @@ class _PlanCard extends StatelessWidget {
               Row(
                 children: [
                   Icon(
-                    PhosphorIconsRegular.crown,
+                    PhosphorIconsFill.sparkle,
                     color: c.goldAccent,
                     size: 14,
                   ),
@@ -1219,15 +1224,19 @@ class _OfferingUnavailableCard extends StatelessWidget {
 
 class _FeatureRow {
   final String label;
-  const _FeatureRow(this.label);
+  final bool free;
+  const _FeatureRow(this.label, {required this.free});
 }
 
+/// What each tier really gets. Pro's only gate is plan access from week 3
+/// ([isPlanWeekLocked]); everything else is free and listed as such.
 const _kFeatureRows = [
-  _FeatureRow('Personalized training plans'),
-  _FeatureRow('Coaching from Max, every session'),
-  _FeatureRow('Plan adapts as your fitness evolves'),
-  _FeatureRow('Race-day target pacing'),
-  _FeatureRow('Full multi-week plan, unlocked'),
+  _FeatureRow('Run tracking, GPS and splits', free: true),
+  _FeatureRow('Friends feed, cheers and comments', free: true),
+  _FeatureRow('Voice coaching', free: true),
+  _FeatureRow('Your plan, weeks 1–2', free: true),
+  _FeatureRow('Your plan, week 3 to race day', free: false),
+  _FeatureRow('Guided workouts after week 2', free: false),
 ];
 
 class _FeatureTable extends StatelessWidget {
@@ -1259,15 +1268,40 @@ class _FeatureTable extends StatelessWidget {
                     ),
                   ),
                 ),
-                Icon(PhosphorIconsRegular.crown, color: c.goldAccent, size: 14),
-                const SizedBox(width: 4),
-                Text(
-                  'ENDURA PRO',
-                  style: TextStyle(
-                    color: c.goldAccent,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.4,
+                SizedBox(
+                  width: 48,
+                  child: Text(
+                    'FREE',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: c.textTertiary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 56,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        PhosphorIconsFill.sparkle,
+                        color: c.goldAccent,
+                        size: 13,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        'PRO',
+                        style: TextStyle(
+                          color: c.goldAccent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -1275,22 +1309,46 @@ class _FeatureTable extends StatelessWidget {
           ),
           Divider(height: 1, color: c.divider),
           for (int i = 0; i < _kFeatureRows.length; i++) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _kFeatureRows[i].label,
-                      style: TextStyle(color: c.textPrimary, fontSize: 14),
+            Semantics(
+              label:
+                  '${_kFeatureRows[i].label}: '
+                  '${_kFeatureRows[i].free ? 'free and Pro' : 'Pro only'}',
+              excludeSemantics: true,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _kFeatureRows[i].label,
+                        style: TextStyle(color: c.textPrimary, fontSize: 14),
+                      ),
                     ),
-                  ),
-                  Icon(
-                    PhosphorIconsFill.checkCircle,
-                    color: c.goldAccent,
-                    size: 20,
-                  ),
-                ],
+                    SizedBox(
+                      width: 48,
+                      // ✓ / ✗ — shape, not just colour, says included.
+                      child: _kFeatureRows[i].free
+                          ? Icon(
+                              PhosphorIconsBold.check,
+                              color: c.textSecondary,
+                              size: 18,
+                            )
+                          : Icon(
+                              PhosphorIconsBold.x,
+                              color: c.textFaint,
+                              size: 16,
+                            ),
+                    ),
+                    SizedBox(
+                      width: 56,
+                      child: Icon(
+                        PhosphorIconsBold.check,
+                        color: c.goldAccent,
+                        size: 18,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (i != _kFeatureRows.length - 1)
@@ -1317,19 +1375,19 @@ class _TrainingPillar {
 
 const _kTrainingPillars = [
   _TrainingPillar(
+    PhosphorIconsRegular.flagCheckered,
+    'Full plan',
+    'Every week to race day',
+  ),
+  _TrainingPillar(
+    PhosphorIconsRegular.personSimpleRun,
+    'Guided runs',
+    'Step-by-step paces',
+  ),
+  _TrainingPillar(
     PhosphorIconsRegular.lightning,
     'Adaptive',
-    'VDOT pace matching',
-  ),
-  _TrainingPillar(
-    PhosphorIconsRegular.speakerHigh,
-    'Audio Cues',
-    'Live pace coaching',
-  ),
-  _TrainingPillar(
-    PhosphorIconsRegular.lockOpen,
-    'No Lock-in',
-    'Cancel anytime',
+    'Paces matched to your fitness',
   ),
 ];
 
@@ -1393,7 +1451,7 @@ class _TrainingProofRow extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: c.textTertiary,
-                        fontSize: 11,
+                        fontSize: 12,
                         height: 1.3,
                       ),
                     ),
@@ -1402,68 +1460,6 @@ class _TrainingProofRow extends StatelessWidget {
               ),
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-// ---- Guarantee card (truthful — store-managed cancellation, no fake refund
-// promise we don't actually offer) ------------------------------------------
-
-class _GuaranteeCard extends StatelessWidget {
-  final AppColors colors;
-  const _GuaranteeCard({required this.colors});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = colors;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(_kCardRadius),
-        border: Border.all(color: c.border),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  c.goldAccent.withValues(alpha: 0.22),
-                  c.heroGradientStart.withValues(alpha: 0.14),
-                ],
-              ),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              PhosphorIconsRegular.shieldCheck,
-              color: c.goldAccent,
-              size: 22,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Cancel anytime, no lock-in',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: c.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Manage or cancel your subscription anytime from your account settings — no calls, no fine print.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: c.textSecondary, fontSize: 13, height: 1.4),
-          ),
         ],
       ),
     );
@@ -1481,7 +1477,7 @@ class _TrustChip {
 const _kTrustChips = [
   _TrustChip(PhosphorIconsRegular.slidersHorizontal, 'No generic templates'),
   _TrustChip(PhosphorIconsRegular.arrowsClockwise, 'Adapts every week'),
-  _TrustChip(PhosphorIconsRegular.calendarX, 'Cancel anytime'),
+  _TrustChip(PhosphorIconsRegular.flagCheckered, 'Built for your race'),
 ];
 
 class _TrustRow extends StatelessWidget {
@@ -1504,7 +1500,7 @@ class _TrustRow extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: c.textSecondary,
-                      fontSize: 11,
+                      fontSize: 12,
                       height: 1.3,
                     ),
                   ),
@@ -1575,6 +1571,77 @@ class _LegalLink extends StatelessWidget {
           fontSize: 11,
           decoration: TextDecoration.underline,
           decorationColor: color,
+        ),
+      ),
+    );
+  }
+}
+
+// ---- Locked preview of the athlete's own week 3 ---------------------------
+
+/// Their real week 3 (first paid week), blurred behind a lock — so it's clear
+/// what the subscription unlocks.
+class _PlanPreviewCard extends StatelessWidget {
+  final MaterializedWeek week;
+  final DateTime weekMonday;
+
+  const _PlanPreviewCard({required this.week, required this.weekMonday});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      label:
+          'Preview of your week ${week.weekNumber}, locked. '
+          'Endura Pro unlocks it.',
+      excludeSemantics: true,
+      child: Container(
+        key: const Key('paywall-plan-preview'),
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(_kCardRadius),
+          border: Border.all(color: c.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(PhosphorIconsRegular.lock, size: 16, color: c.goldAccent),
+                const SizedBox(width: 6),
+                Text(
+                  'Your week ${week.weekNumber} is ready',
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Built from your plan. Pro unlocks every workout from here to race day.',
+              style: TextStyle(color: c.textSecondary, fontSize: 13),
+            ),
+            const SizedBox(height: 14),
+            IgnorePointer(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+                child: Opacity(
+                  opacity: 0.7,
+                  child: MaterializedWeekStrip(
+                    week: week,
+                    weekMonday: weekMonday,
+                    now: weekMonday.subtract(const Duration(days: 1)),
+                    useMiles: UnitUtils.useMilesNotifier.value,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

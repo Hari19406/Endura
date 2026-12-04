@@ -17,11 +17,15 @@ class GlassHeaderAction {
   final VoidCallback onPressed;
   final Key? key;
 
+  /// Unread count shown as a dot badge on the icon; 0 = no badge.
+  final int badgeCount;
+
   const GlassHeaderAction({
     required this.icon,
     required this.tooltip,
     required this.onPressed,
     this.key,
+    this.badgeCount = 0,
   });
 }
 
@@ -61,11 +65,14 @@ class GlassHeaderActions extends StatelessWidget {
   }
 
   Widget _slot(AppColors c, GlassHeaderAction a, {required double width}) {
+    final label = a.badgeCount > 0
+        ? '${a.tooltip}, ${a.badgeCount} new'
+        : a.tooltip;
     return Tooltip(
       message: a.tooltip,
       child: Semantics(
         button: true,
-        label: a.tooltip,
+        label: label,
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
@@ -78,7 +85,27 @@ class GlassHeaderActions extends StatelessWidget {
             child: SizedBox(
               width: width,
               height: height,
-              child: Icon(a.icon, size: 20, color: c.textPrimary),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Icon(a.icon, size: 20, color: c.textPrimary),
+                  if (a.badgeCount > 0)
+                    Positioned(
+                      // Top-right of the 20px icon.
+                      top: height / 2 - 12,
+                      right: width / 2 - 12,
+                      child: Container(
+                        key: const Key('header-action-badge'),
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: c.danger,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

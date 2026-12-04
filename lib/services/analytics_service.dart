@@ -370,7 +370,15 @@ class Analytics {
   static Future<void> healthRunImportFailed({required String reason}) =>
       capture('health_run_import_failed', properties: {'reason': reason});
 
+  // ── Stats ──────────────────────────────────────────────────────────────────
+  static Future<void> statsHeatmapDayTapped({required bool hasRun}) =>
+      capture('stats_heatmap_day_tapped', properties: {'has_run': hasRun});
+
   // ── Errors ─────────────────────────────────────────────────────────────────
   static Future<void> runSaveFailed(String reason) =>
       capture('run_save_failed', properties: {'reason': reason});
+
+  /// The run-finish celebration was shown. [kind]: 'plan' or 'free'.
+  static Future<void> runCelebrationShown({required String kind}) =>
+      capture('run_celebration_shown', properties: {'kind': kind});
 }

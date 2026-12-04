@@ -105,7 +105,7 @@ class PlanCompleteCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              "That's a serious commitment. Max noticed.",
+              "That's a serious commitment. We noticed.",
               style: TextStyle(
                 fontSize: 13,
                 color: c.textSecondary,
@@ -178,11 +178,15 @@ class PlanCompleteCard extends StatelessWidget {
 
             // ── Secondary link ─────────────────────────────────────────────
             Center(
-              child: GestureDetector(
-                onTap: () {
+              child: TextButton(
+                onPressed: () {
                   HapticFeedback.lightImpact();
                   onRemindLater();
                 },
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  foregroundColor: c.textTertiary,
+                ),
                 child: Text(
                   'I need a break — remind me in 2 weeks',
                   style: TextStyle(

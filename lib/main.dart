@@ -18,12 +18,14 @@ import 'services/best_efforts_rebuild_service.dart';
 import 'services/elevation_gain_backfill_service.dart';
 import 'services/profile_service.dart';
 import 'services/push_notification_service.dart';
+import 'services/referral_service.dart';
 import 'services/hydration_service.dart';
 import 'services/theme_service.dart';
 import 'theme/app_theme.dart';
 import 'theme/app_colors.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'services/push_router.dart';
+import 'utils/temperature_unit.dart';
 import 'utils/unit_utils.dart';
 
 Future<T?> safeSupabaseCall<T>(Future<T> Function() call) async {
@@ -107,6 +109,7 @@ void main() async {
   // Load the saved theme preference before first frame to avoid a flash.
   await ThemeController.instance.load();
   await UnitUtils.init();
+  await TemperatureUnit.init();
 
   runApp(const MyApp());
 }
@@ -129,7 +132,11 @@ class _StartupErrorApp extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(PhosphorIconsRegular.warningCircle, size: 48, color: Colors.red),
+                const Icon(
+                  PhosphorIconsRegular.warningCircle,
+                  size: 48,
+                  color: Colors.red,
+                ),
                 const SizedBox(height: 16),
                 Text(
                   displayMessage,
@@ -154,6 +161,9 @@ class MyApp extends StatelessWidget {
       valueListenable: ThemeController.instance,
       builder: (context, mode, _) {
         return MaterialApp(
+          // App-wide handles so a tapped push can open a screen.
+          navigatorKey: appNavigatorKey,
+          scaffoldMessengerKey: appMessengerKey,
           title: 'Endura',
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
@@ -187,15 +197,10 @@ class _AppInitializerState extends State<AppInitializer> {
     _listenPushMessages();
   }
 
+  /// Foreground banner, background tap and cold-start tap all route through
+  /// [PushRouter] (cheer/comment → the run, follow → the profile).
   void _listenPushMessages() {
-    // Foreground messages — app is open
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-      debugPrint('[FCM] Foreground message: ${message.notification?.title}');
-    });
-    // User tapped a notification while app was in background
-    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-      debugPrint('[FCM] Notification tapped: ${message.notification?.title}');
-    });
+    PushRouter.start();
   }
 
   Future<void> _initialize() async {
@@ -294,6 +299,9 @@ class _AppInitializerState extends State<AppInitializer> {
           } catch (e) {
             debugPrint('[Auth] WARNING: RevenueCat init failed: $e');
           }
+          // A referral reward may have been granted while the app was closed.
+          // Best-effort and never throws, so it can't hold up sign-in.
+          unawaited(ReferralService.instance.syncEntitlementIfNeeded());
           await Analytics.identify(user.id);
           FirebaseCrashlytics.instance.setUserIdentifier(user.id);
           // Pull the account's saved theme preference (new-device restore).
@@ -326,8 +334,22 @@ class _AppInitializerState extends State<AppInitializer> {
     super.dispose();
   }
 
+  /// Fades between stages (sign-in → onboarding → app) instead of a hard
+  /// cut — onboarding is always dark, so a light-mode Home would otherwise
+  /// flash in.
   @override
   Widget build(BuildContext context) {
+    final stage = _buildStage(context);
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    return AnimatedSwitcher(
+      duration: Duration(milliseconds: reduceMotion ? 0 : 450),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      child: KeyedSubtree(key: ValueKey(stage.runtimeType), child: stage),
+    );
+  }
+
+  Widget _buildStage(BuildContext context) {
     // Still initializing
     if (!_initDone && !_initError) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
@@ -340,7 +362,11 @@ class _AppInitializerState extends State<AppInitializer> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(PhosphorIconsRegular.warningCircle, size: 48, color: context.colors.danger),
+              Icon(
+                PhosphorIconsRegular.warningCircle,
+                size: 48,
+                color: context.colors.danger,
+              ),
               const SizedBox(height: 16),
               Text(
                 'Failed to initialize app',

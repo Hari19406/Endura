@@ -88,7 +88,11 @@ void main() {
 
   /// Opens Edit Activity from a launcher page and returns a holder for its
   /// pop result.
-  Future<List<Object?>> open(WidgetTester t, int id) async {
+  Future<List<Object?>> open(
+    WidgetTester t,
+    int id, {
+    bool pushOk = true,
+  }) async {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
@@ -109,7 +113,7 @@ void main() {
                           showPhotos: false,
                           pushToCloud: (id, d, notes) async {
                             pushes.add((id, d, notes));
-                            return true;
+                            return pushOk;
                           },
                         ),
                       ),
@@ -137,6 +141,43 @@ void main() {
   }
 
   group('Edit Activity', () {
+    testWidgets('a cloud sync that fails still saves, and says so', (t) async {
+      final id = await insert(t, _record(title: 'Warm up'));
+      final results = await open(t, id, pushOk: false);
+      await t.enterText(
+        find.byKey(const Key('edit-activity-title')),
+        'Hill reps',
+      );
+      await t.pump();
+      await tapSave(t);
+      // The DB write runs in real time: give it room before checking.
+      await _drain(t);
+      await t.pump(const Duration(milliseconds: 400));
+      expect(results, [true]);
+      expect((await reload(t, id)).title, 'Hill reps');
+      expect(
+        find.text(
+          "Saved on this phone. We'll sync it when you're back online.",
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a cloud sync that works shows no message', (t) async {
+      final id = await insert(t, _record(title: 'Warm up'));
+      await open(t, id);
+      await t.enterText(
+        find.byKey(const Key('edit-activity-title')),
+        'Hill reps',
+      );
+      await t.pump();
+      await tapSave(t);
+      await _drain(t);
+      await t.pump(const Duration(milliseconds: 400));
+      expect(pushes, hasLength(1));
+      expect(find.textContaining('Saved on this phone'), findsNothing);
+    });
+
     testWidgets('loads the run, with no sport-type picker', (t) async {
       final id = await insert(
         t,
@@ -202,6 +243,9 @@ void main() {
       await t.pump();
 
       await tapSave(t);
+      // The DB write runs in real time: give it room before checking.
+      await _drain(t);
+      await t.pump(const Duration(milliseconds: 400));
       expect(results, [true]);
 
       final run = await reload(t, id);
@@ -312,12 +356,16 @@ void main() {
 
   group('Activity screen', () {
     setUp(() {
-      final view = TestWidgetsFlutterBinding.instance.platformDispatcher.views.first;
+      final view =
+          TestWidgetsFlutterBinding.instance.platformDispatcher.views.first;
       // Wide enough for the test font in the social pills.
       view.physicalSize = const Size(1800, 2400);
       view.devicePixelRatio = 3;
     });
-    tearDown(() => TestWidgetsFlutterBinding.instance.platformDispatcher.views.first.reset());
+    tearDown(
+      () => TestWidgetsFlutterBinding.instance.platformDispatcher.views.first
+          .reset(),
+    );
 
     Widget host(ActivityDetail a, {VoidCallback? onEdited}) => MaterialApp(
       theme: ThemeData(extensions: const [AppColors.dark]),
@@ -330,8 +378,10 @@ void main() {
       final id = await insert(t, _record(title: 'Warm up'));
       final rec = await reload(t, id);
       await t.pumpWidget(
-        host(ActivityDetail.fromRunRecord(rec, runnerName: 'Hari'),
-            onEdited: () {}),
+        host(
+          ActivityDetail.fromRunRecord(rec, runnerName: 'Hari'),
+          onEdited: () {},
+        ),
       );
       await t.pump();
       expect(find.byKey(const Key('edit-activity-button')), findsOneWidget);
@@ -361,8 +411,10 @@ void main() {
       );
       final rec = await reload(t, id);
       await t.pumpWidget(
-        host(ActivityDetail.fromRunRecord(rec, runnerName: 'Hari'),
-            onEdited: () {}),
+        host(
+          ActivityDetail.fromRunRecord(rec, runnerName: 'Hari'),
+          onEdited: () {},
+        ),
       );
       await t.pump();
       expect(find.text('Easy legs'), findsOneWidget);
@@ -388,8 +440,10 @@ void main() {
       final rec = await reload(t, id);
       var edited = 0;
       await t.pumpWidget(
-        host(ActivityDetail.fromRunRecord(rec, runnerName: 'Hari'),
-            onEdited: () => edited++),
+        host(
+          ActivityDetail.fromRunRecord(rec, runnerName: 'Hari'),
+          onEdited: () => edited++,
+        ),
       );
       await _settle(t, find.byKey(const Key('activity-title')));
 

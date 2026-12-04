@@ -21,11 +21,13 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'theme/app_theme.dart';
 import 'theme/app_colors.dart';
 import 'services/theme_service.dart';
+import 'utils/temperature_unit.dart';
 import 'utils/unit_utils.dart';
 
 import 'engines/config/archetype_table.dart' show ExperienceLevel;
 import 'models/activity_telemetry.dart';
 import 'models/plan_config_state.dart';
+import 'onboarding/free_trial_page.dart';
 import 'onboarding/onboarding_screen.dart';
 import 'onboarding/plan_reveal_data.dart';
 import 'onboarding/plan_reveal_page.dart';
@@ -36,7 +38,9 @@ import 'screens/run_screen.dart';
 import 'screens/you_screen.dart';
 import 'screens/paywall_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/invite_friends_screen.dart';
 import 'screens/notifications_screen.dart';
+import 'services/referral_service.dart';
 import 'screens/manage_plan_screen.dart';
 import 'screens/feedback_screen.dart';
 import 'screens/milestones_screen.dart';
@@ -45,7 +49,43 @@ import 'screens/device_pairing_screen.dart';
 
 import 'dev/feed_previews.dart';
 import 'widgets/rpe_input_widget.dart';
+import 'widgets/run_photos_section.dart';
+import 'screens/run_celebration_screen.dart';
+import 'services/best_efforts_service.dart';
+import 'services/user_name_service.dart';
+import 'services/cloud_sync_service.dart';
+import 'utils/database_service.dart';
 import 'widgets/target_pace_indicator.dart';
+
+/// A real 18-week half marathon from the plan engine, so the free trial
+/// previews draw the shape an actual plan has rather than invented numbers.
+final PlanProjection _trialPreviewPlan = PlanProjection.build(
+  OnboardingAnswers(
+    goal: 'half_marathon',
+    raceName: 'March Half Marathon',
+    raceDate: DateTime.now().add(const Duration(days: 18 * 7)),
+    experienceRaw: 'regular',
+    experienceBridged: 'intermediate',
+    raceGoalRaw: 'finish',
+    baselineWeeklyKm: 30,
+    runsPerWeek: 4,
+    selectedDays: const [0, 2, 4, 5],
+    longRunDayIndex: 5, // Saturday
+    paceDistance: 'half',
+    paceDistanceKm: 21.0975,
+    currentTimeSec: 6600,
+    startDate: DateTime.now(),
+    planWeeks: 18,
+    vdot: 44,
+    vdotProvisional: false,
+  ),
+);
+final List<double> _trialPreviewWeeklyKm = [
+  for (final w in _trialPreviewPlan.weeks) w.effectiveKm,
+];
+final String _trialPreviewSummary =
+    '4 runs a week · peaks at ${_trialPreviewPlan.peakWeeklyKm.round()} km · '
+    'long runs Saturdays';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -76,6 +116,7 @@ Future<void> main() async {
   }
   try {
     await UnitUtils.init();
+    await TemperatureUnit.init();
   } catch (e) {
     debugPrint('[DevLauncher] UnitUtils.init failed: $e');
   }
@@ -116,11 +157,108 @@ class _DevEntry {
   const _DevEntry(this.title, this.builder, {this.subtitle});
 }
 
+/// A celebration preview; tapping through returns to the launcher.
+Widget _celebration(
+  BuildContext ctx, {
+  required double km,
+  required int seconds,
+  required String pace,
+  required String type,
+  bool plan = false,
+  CelebrationExtras extras = CelebrationExtras.empty,
+}) => RunCelebrationScreen(
+  distanceKm: km,
+  durationSeconds: seconds,
+  averagePace: pace,
+  workoutType: type,
+  isPlanWorkout: plan,
+  weekNumber: plan ? 3 : null,
+  todayWeekday: plan ? 4 : null,
+  firstName: UserNameService.nameNotifier.value,
+  extras: Future.value(extras),
+  onContinue: () => Navigator.of(ctx).pop(),
+);
+
 class _DevSection {
   final String header;
   final List<_DevEntry> entries;
 
   const _DevSection(this.header, this.entries);
+}
+
+ReferralService _sampleReferralService() {
+  String inDays(int days) =>
+      DateTime.now().add(Duration(days: days)).toUtc().toIso8601String();
+  final codes = <Map<String, dynamic>>[
+    {'code': 'END-K7X92P', 'status': 'active', 'expires_at': inDays(30)},
+    {'code': 'END-W6D31G', 'status': 'active', 'expires_at': inDays(12)},
+    {'code': 'END-F2J75S', 'status': 'active', 'expires_at': inDays(4)},
+    {
+      'code': 'END-M4T82Q',
+      'status': 'redeemed',
+      'friend_status': 'awaiting_payment',
+    },
+    {
+      'code': 'END-P9W51X',
+      'status': 'redeemed',
+      'friend_status': 'qualified',
+      'reward_status': 'pending',
+      'reward_available_at': inDays(9),
+    },
+    {
+      'code': 'END-H3R62N',
+      'status': 'redeemed',
+      'friend_status': 'qualified',
+      'reward_status': 'granted',
+    },
+    {'code': 'END-Z8C47L', 'status': 'expired'},
+    {'code': 'END-B5V93K', 'status': 'disabled'},
+  ];
+  return ReferralService(
+    currentUserId: () => null,
+    refreshEntitlements: () async {},
+    rpc: (function, {params}) async => switch (function) {
+      'generate_referral_code' => () {
+        final code = 'END-N${codes.length}Q84T';
+        codes.insert(0, {
+          'code': code,
+          'status': 'active',
+          'expires_at': inDays(30),
+        });
+        return {'ok': true, 'code': code};
+      }(),
+      'redeem_referral_code' => {
+        'ok': false,
+        'reason': params?['p_code'] == 'END-OWN123'
+            ? 'own_code'
+            : 'invalid_code',
+      },
+      _ => {
+        'ok': true,
+        'enabled': true,
+        'reward_days': 30,
+        'hold_days': 14,
+        'code_expiry_days': 30,
+        'yearly_limit': 20,
+        'used_this_year': 3,
+        'max_active_codes': 10,
+        'can_redeem': true,
+        'successful_referrals': 1,
+        'days_earned': 30,
+        'codes': codes,
+        'rewards': [
+          {
+            'role': 'referrer',
+            'reward_days': 30,
+            'reward_status': 'granted',
+            'expires_at': inDays(21),
+          },
+          {'role': 'referrer', 'reward_days': 30, 'reward_status': 'pending'},
+          {'role': 'friend', 'reward_days': 30, 'reward_status': 'cancelled'},
+        ],
+      },
+    },
+  );
 }
 
 final List<_DevSection> _menu = [
@@ -201,10 +339,61 @@ final List<_DevSection> _menu = [
           'impact, km splits, scrubbable pace/elevation/HR-zones/cadence charts',
     ),
     _DevEntry('Paywall', (_) => const PaywallScreen()),
+    _DevEntry(
+      'Free trial page',
+      (_) => FreeTrialPage(
+        title: '18 weeks to the March Half Marathon',
+        summary: _trialPreviewSummary,
+        weeklyKm: _trialPreviewWeeklyKm,
+        options: const [
+          TrialPlanOption(
+            label: 'Yearly',
+            price: '₹3,650',
+            period: 'year',
+            perMonth: '₹304/mo',
+            fullPrice: '₹5,988',
+            badge: 'SAVE 39%',
+            trialDays: 7,
+          ),
+          TrialPlanOption(
+            label: 'Monthly',
+            price: '₹499',
+            period: 'month',
+            trialDays: 7,
+          ),
+        ],
+        // Preview only: no store here, so starting just waits a beat.
+        onStart: (_) => Future.delayed(const Duration(seconds: 1)),
+      ),
+      subtitle:
+          'Hidden until launch (kFreeTrialPageEnabled) — sample prices; the '
+          'live FreeTrialScreen loads them from RevenueCat',
+    ),
+    _DevEntry(
+      'Free trial page (live store)',
+      (_) => FreeTrialScreen(
+        title: '18 weeks to the March Half Marathon',
+        summary: _trialPreviewSummary,
+        weeklyKm: _trialPreviewWeeklyKm,
+        source: 'dev_launcher',
+      ),
+      subtitle: 'Real RevenueCat offering + purchase (needs Play Billing)',
+    ),
     _DevEntry('Settings', (_) => const SettingsScreen()),
     _DevEntry('Notifications', (_) => const NotificationsScreen()),
+    _DevEntry(
+      'Invite Friends (sample data)',
+      (_) => InviteFriendsScreen(service: _sampleReferralService()),
+      subtitle:
+          'Older codes, every friend status and reward, no backend needed',
+    ),
     _DevEntry('Manage plan', (_) => const ManagePlanScreen()),
     _DevEntry('Feedback', (_) => const FeedbackScreen()),
+    _DevEntry(
+      'Run photos (latest run)',
+      (_) => const _LatestRunPhotos(),
+      subtitle: 'Photos card on your newest saved run: add, edit, view',
+    ),
     _DevEntry(
       'Milestones',
       (_) => const MilestonesScreen(achievements: []),
@@ -218,6 +407,70 @@ final List<_DevSection> _menu = [
     _DevEntry(
       'Device pairing — cadence',
       (_) => const DevicePairingScreen(deviceType: DeviceType.cadence),
+    ),
+  ]),
+  _DevSection('Run finish celebration', [
+    _DevEntry(
+      'Plan workout (Tempo)',
+      (ctx) => _celebration(
+        ctx,
+        km: 6.0,
+        seconds: 1920,
+        pace: '5:20',
+        type: 'tempo',
+        plan: true,
+        extras: const CelebrationExtras(
+          week: [
+            CelebrationDay.done,
+            CelebrationDay.rest,
+            CelebrationDay.done,
+            CelebrationDay.rest,
+            CelebrationDay.done,
+            CelebrationDay.open,
+            CelebrationDay.rest,
+          ],
+        ),
+      ),
+      subtitle: "Week dots, today's dot ticks green",
+    ),
+    _DevEntry(
+      'New best (5K)',
+      (ctx) => _celebration(
+        ctx,
+        km: 5.02,
+        seconds: 1450,
+        pace: '4:49',
+        type: 'free',
+        extras: const CelebrationExtras(
+          newBest: RunBestEffort(
+            category: DistanceCategory.k5,
+            elapsedSeconds: 1450,
+            rank: 1,
+            totalEfforts: 6,
+            bestSeconds: 1450,
+          ),
+        ),
+      ),
+    ),
+    _DevEntry(
+      'Free run',
+      (ctx) => _celebration(
+        ctx,
+        km: 8.04,
+        seconds: 2551,
+        pace: '5:17',
+        type: 'free',
+      ),
+    ),
+    _DevEntry(
+      'Treadmill (no route, no pace)',
+      (ctx) => _celebration(
+        ctx,
+        km: 5.0,
+        seconds: 1724,
+        pace: '--:--',
+        type: 'free',
+      ),
     ),
   ]),
   _DevSection('Components', [
@@ -275,7 +528,10 @@ class DevLauncherScreen extends StatelessWidget {
                     entry.subtitle!,
                     style: TextStyle(color: c.textTertiary, fontSize: 12),
                   ),
-            trailing: Icon(PhosphorIconsRegular.caretRight, color: c.textTertiary),
+            trailing: Icon(
+              PhosphorIconsRegular.caretRight,
+              color: c.textTertiary,
+            ),
             onTap: () => _open(context, entry),
           ),
         );
@@ -573,6 +829,41 @@ class _ComponentStage extends StatelessWidget {
       body: Center(
         child: Padding(padding: const EdgeInsets.all(24), child: child),
       ),
+    );
+  }
+}
+
+/// Dev preview: the PHOTOS card for the newest run on this device.
+class _LatestRunPhotos extends StatelessWidget {
+  const _LatestRunPhotos();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<RunRecord>>(
+      future: DatabaseService.instance.getRecentRuns(limit: 1),
+      builder: (context, snap) {
+        if (!snap.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final run = snap.data!.isEmpty ? null : snap.data!.first;
+        if (run?.id == null) {
+          return const Center(child: Text('No saved runs on this device'));
+        }
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            RunPhotosSection(
+              localRunId: run!.id,
+              cloudRunId: () => CloudSyncService.instance.cloudIdForLocalRun(
+                run.id!,
+                date: run.date,
+                distanceKm: run.distanceKm,
+              ),
+              source: 'dev',
+            ),
+          ],
+        );
+      },
     );
   }
 }

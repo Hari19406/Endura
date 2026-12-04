@@ -566,7 +566,7 @@ class _DayCell extends StatelessWidget {
         Text(
           letter,
           style: const TextStyle(
-            fontSize: 10,
+            fontSize: 11,
             fontWeight: FontWeight.w600,
             color: EC.muted,
           ),
@@ -585,7 +585,7 @@ class _DayCell extends StatelessWidget {
         Text(
           slotShortLabel(slot),
           style: const TextStyle(
-            fontSize: 8,
+            fontSize: 11,
             fontWeight: FontWeight.w600,
             color: EC.textSecondary,
             letterSpacing: 0.2,
@@ -596,7 +596,7 @@ class _DayCell extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           isRest ? '—' : (km == null ? '—' : _km(km, useMiles)),
-          style: const TextStyle(fontSize: 9, color: EC.muted),
+          style: const TextStyle(fontSize: 11, color: EC.muted),
         ),
       ],
     );
@@ -705,7 +705,7 @@ class _VolumeCurveCard extends StatelessWidget {
                           child: Text(
                             'W${i + 1}',
                             style: const TextStyle(
-                              fontSize: 9.5,
+                              fontSize: 11,
                               color: EC.muted,
                             ),
                           ),
@@ -1020,7 +1020,7 @@ class _PreviewPill extends StatelessWidget {
         Text(
           letter,
           style: const TextStyle(
-            fontSize: 10,
+            fontSize: 11,
             fontWeight: FontWeight.w600,
             color: EC.muted,
           ),
@@ -1038,7 +1038,7 @@ class _PreviewPill extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           isRest ? '—' : (km == null ? '—' : _km(km, useMiles)),
-          style: const TextStyle(fontSize: 9.5, color: EC.textSecondary),
+          style: const TextStyle(fontSize: 11, color: EC.textSecondary),
         ),
       ],
     );
@@ -1563,7 +1563,7 @@ class _PaceSourcesCard extends StatelessWidget {
                   Text(
                     before,
                     style: const TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       color: EC.muted,
                       decoration: TextDecoration.lineThrough,
                     ),
@@ -1664,7 +1664,7 @@ class _CardLabel extends StatelessWidget {
     return Text(
       text,
       style: const TextStyle(
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: FontWeight.w700,
         color: EC.muted,
         letterSpacing: 1.2,

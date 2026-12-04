@@ -329,6 +329,62 @@ class PlanStore {
     return true;
   }
 
+  /// Undo for [markDaySkipped]: removes the skip so the day reads as
+  /// upcoming/missed again. Returns true when a skipped day was cleared.
+  Future<bool> clearDaySkipped({
+    required int weekNumber,
+    required int weekday,
+  }) async {
+    final plan = await load();
+    if (plan == null) return false;
+
+    final wi = plan.weeks.indexWhere((w) => w.weekNumber == weekNumber);
+    if (wi < 0) return false;
+    final week = plan.weeks[wi];
+
+    final di = week.days.indexWhere((d) => d.weekday == weekday);
+    if (di < 0) return false;
+    if (!week.days[di].isSkipped) return false;
+
+    final updatedDay = week.days[di].copyWith(clearSkippedAt: true);
+    final days = List<MaterializedDay>.of(week.days)..[di] = updatedDay;
+    final weeks = List<MaterializedWeek>.of(plan.weeks)
+      ..[wi] = week.copyWith(days: days);
+
+    await saveAndSync(plan.copyWith(weeks: weeks));
+    return true;
+  }
+
+  /// The day at [weekNumber] / [weekday], or null when there is no plan or
+  /// no such slot — lets a caller say *why* a write was refused.
+  Future<MaterializedDay?> dayAt({
+    required int weekNumber,
+    required int weekday,
+  }) async {
+    final plan = await load();
+    if (plan == null) return null;
+    for (final w in plan.weeks) {
+      if (w.weekNumber != weekNumber) continue;
+      for (final d in w.days) {
+        if (d.weekday == weekday) return d;
+      }
+    }
+    return null;
+  }
+
+  /// One week of the on-device plan copy, without the Supabase round trip
+  /// [load] makes. The run-finish celebration reads this right after
+  /// [markDayCompleted] (which writes the local copy first). Null when there
+  /// is no local plan or it has no such week.
+  Future<MaterializedWeek?> localWeek(int weekNumber) async {
+    final (plan, _) = await _loadLocal();
+    if (plan == null) return null;
+    for (final w in plan.weeks) {
+      if (w.weekNumber == weekNumber) return w;
+    }
+    return null;
+  }
+
   // ── Clear ────────────────────────────────────────────────────────────────
 
   /// Drop the cached plan (e.g. plan ended, or user signed out). Remote rows

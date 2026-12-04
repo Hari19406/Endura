@@ -1,17 +1,19 @@
 // lib/screens/feed_screen.dart
 //
-// Tab 0 — the friends activity feed. Runs by athletes the signed-in user
-// follows, newest first, with pull-to-refresh and keyset (cursor) pagination.
+// Tab 0 — the activity feed. Runs by athletes the signed-in user follows plus
+// their own, newest first, with pull-to-refresh and keyset (cursor) pagination.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../models/activity_telemetry.dart';
 import '../models/athlete_profile.dart';
 import '../models/feed_run.dart';
+import '../services/analytics_service.dart';
+import '../services/run_photo_service.dart';
 import '../services/social_service.dart';
+import '../services/notifications_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/date_format_utils.dart';
 import '../utils/unit_utils.dart';
@@ -19,13 +21,18 @@ import '../widgets/ambient_scaffold.dart';
 import '../widgets/feed_media_carousel.dart';
 import '../widgets/route_trace_painter.dart';
 import '../widgets/run_comments_sheet.dart';
+import '../widgets/run_photos_section.dart' show resolveRunPhotoImages;
+import '../widgets/run_share_card.dart' show showRunShareSheet;
 import '../widgets/stats/stats_card.dart' show StatsPalette;
 import 'activity_detail_screen.dart';
+import 'run_photo_viewer_screen.dart';
 import 'athlete_discovery_screen.dart';
 import 'athlete_list_screen.dart' show AthleteAvatar;
 import 'athlete_profile_screen.dart';
 import 'notifications_screen.dart';
+import '../widgets/cheer_summary.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/report_run_sheet.dart';
 import '../widgets/glass_header_actions.dart';
 
 class FeedScreen extends StatefulWidget {
@@ -42,7 +49,23 @@ class FeedScreen extends StatefulWidget {
   final Future<bool?> Function(int runId, {required bool currentlyReacted})?
   reactionToggler;
 
-  const FeedScreen({super.key, this.feedLoader, this.reactionToggler});
+  /// Test seam: how many follow requests are waiting (the bell's badge).
+  /// Defaults to [SocialService.followRequests].
+  @visibleForTesting
+  final Future<int> Function()? pendingRequestsLoader;
+
+  /// Test seam: the signed-in user's id, to tell own runs from friends'.
+  /// Defaults to [SocialService.currentUserId].
+  @visibleForTesting
+  final String? Function()? currentUserId;
+
+  const FeedScreen({
+    super.key,
+    this.feedLoader,
+    this.reactionToggler,
+    this.pendingRequestsLoader,
+    this.currentUserId,
+  });
 
   @override
   State<FeedScreen> createState() => _FeedScreenState();
@@ -64,15 +87,48 @@ class _FeedScreenState extends State<FeedScreen>
   @override
   bool get wantKeepAlive => true;
 
+  /// Follow requests waiting — drives the dot on the bell.
+  int _pendingRequests = 0;
+
+  String? get _myId =>
+      (widget.currentUserId ?? () => SocialService.instance.currentUserId)();
+
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
     _load(refresh: true);
+    _loadPendingRequests();
+    NotificationsService.instance.seenTick.addListener(_loadPendingRequests);
+  }
+
+  Future<void> _loadPendingRequests() async {
+    try {
+      final count = widget.pendingRequestsLoader != null
+          ? await widget.pendingRequestsLoader!()
+          // Requests + cheers/comments/followers since Notifications was
+          // last opened.
+          : await NotificationsService.instance.unreadCount();
+      if (mounted && count != _pendingRequests) {
+        setState(() => _pendingRequests = count);
+      }
+    } catch (_) {
+      // Badge is best-effort; a failed lookup just shows no dot.
+    }
+  }
+
+  Future<void> _openNotifications() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+    );
+    // Requests may have been answered in there.
+    _loadPendingRequests();
   }
 
   @override
   void dispose() {
+    NotificationsService.instance.seenTick.removeListener(_loadPendingRequests);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
@@ -102,28 +158,37 @@ class _FeedScreenState extends State<FeedScreen>
       final load = widget.feedLoader ?? SocialService.instance.fetchFriendsFeed;
       final page = await load(before: before, limit: _pageSize);
       if (!mounted) return;
-      // fetchFriendsFeed returns [] on failure as well as on a genuinely
-      // empty feed, so an empty *refresh* over cards already on screen keeps
-      // them (an offline pull must not wipe the feed). The empty state is
-      // only ever shown when nothing has loaded yet.
-      final keepExisting = refresh && page.isEmpty && _runs.isNotEmpty;
       setState(() {
-        if (!keepExisting) {
-          if (refresh) _runs.clear();
-          _runs.addAll(page);
-          _hasMore = page.length == _pageSize;
-        }
+        if (refresh) _runs.clear();
+        _runs.addAll(page);
+        _hasMore = page.length == _pageSize;
         _loading = false;
         _loadingMore = false;
         _error = null;
       });
     } catch (e) {
       if (!mounted) return;
+      // A failed load throws (it never comes back as an empty page), so the
+      // cards already on screen are kept: an offline pull never wipes them.
+      final hadRuns = _runs.isNotEmpty;
       setState(() {
         _loading = false;
         _loadingMore = false;
-        if (refresh && _runs.isEmpty) _error = e;
+        if (!hadRuns) _error = e;
       });
+      if (hadRuns) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                refresh
+                    ? "Couldn't refresh the feed. Check your connection."
+                    : "Couldn't load more runs. Check your connection.",
+              ),
+            ),
+          );
+      }
     }
   }
 
@@ -169,12 +234,8 @@ class _FeedScreenState extends State<FeedScreen>
               GlassHeaderAction(
                 icon: PhosphorIconsRegular.bell,
                 tooltip: 'Notifications',
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const NotificationsScreen(),
-                  ),
-                ),
+                badgeCount: _pendingRequests,
+                onPressed: _openNotifications,
               ),
             ],
           ),
@@ -189,7 +250,10 @@ class _FeedScreenState extends State<FeedScreen>
         ),
         child: RefreshIndicator(
           color: c.accent,
-          onRefresh: () => _load(refresh: true),
+          onRefresh: () async {
+            _loadPendingRequests();
+            await _load(refresh: true);
+          },
           child: _buildBody(),
         ),
       ),
@@ -202,7 +266,8 @@ class _FeedScreenState extends State<FeedScreen>
       return _FeedMessage(
         icon: PhosphorIconsRegular.wifiSlash,
         title: "Couldn't load the feed",
-        body: 'Check your connection and pull to refresh.',
+        body: 'Check your connection and try again.',
+        onRetry: () => _load(refresh: true),
       );
     }
     if (_runs.isEmpty) {
@@ -251,6 +316,7 @@ class _FeedScreenState extends State<FeedScreen>
           padding: const EdgeInsets.only(bottom: 12),
           child: RunFeedCard(
             run: _runs[i],
+            isOwn: _myId != null && _runs[i].athleteId == _myId,
             reactionToggler: widget.reactionToggler,
             onTapAthlete: () {
               HapticFeedback.lightImpact();
@@ -279,6 +345,15 @@ class RunFeedCard extends StatefulWidget {
   final FeedRun run;
   final VoidCallback onTapAthlete;
 
+  /// The signed-in athlete's own run: no "Report activity", and photos open
+  /// without the report option.
+  final bool isOwn;
+
+  /// Test seam: overrides the report call. Defaults to
+  /// [SocialService.reportRun].
+  @visibleForTesting
+  final Future<ReportResult> Function(int runId, ReportReason reason)? reporter;
+
   /// Test seam: overrides the persistence call [_toggleReaction] awaits, so a
   /// widget test can control exactly when it resolves (and with what) to
   /// deterministically observe the optimistic-then-settled sequence. Defaults
@@ -291,7 +366,9 @@ class RunFeedCard extends StatefulWidget {
     super.key,
     required this.run,
     required this.onTapAthlete,
+    this.isOwn = false,
     this.reactionToggler,
+    this.reporter,
   });
 
   @override
@@ -375,17 +452,67 @@ class _RunFeedCardState extends State<RunFeedCard> {
     if (mounted && count != _comments) setState(() => _comments = count);
   }
 
+  /// The same branded image card Activity detail shares (map, stats, splits).
   Future<void> _share() async {
     HapticFeedback.lightImpact();
-    final useMiles = UnitUtils.useMilesNotifier.value;
-    final dist =
-        '${UnitUtils.displayDistance(run.distanceKm, useMiles).toStringAsFixed(2)} '
-        '${UnitUtils.unitLabel(useMiles)}';
-    final text =
-        "Check out ${run.displayName}'s $dist run on Endura! "
-        'Time: ${_fmtDuration(run.durationSeconds)}, '
-        'Pace: ${UnitUtils.formatPaceString(run.averagePace, useMiles)}.';
-    await SharePlus.instance.share(ShareParams(text: text));
+    await showRunShareSheet(
+      context,
+      shareRunDataFor(
+        ActivityDetail.fromFeedRun(run),
+        useMiles: UnitUtils.useMilesNotifier.value,
+      ),
+      source: 'feed',
+    );
+  }
+
+  /// Double-tap on the media: react if not reacted yet (never un-reacts, so a
+  /// stray double-tap can't take a reaction back).
+  void _doubleTapReact() {
+    if (!_kudosed) _toggleReaction();
+  }
+
+  /// Full-screen photo viewer, starting at [index].
+  Future<void> _openPhoto(int index) async {
+    HapticFeedback.lightImpact();
+    Analytics.runPhotoOpened(own: widget.isOwn);
+    final service = RunPhotoService.instance;
+    final images = await resolveRunPhotoImages(service, run.photos);
+    if (!mounted || images.isEmpty) return;
+    await Navigator.of(context).push(
+      PageRouteBuilder(
+        pageBuilder: (_, _, _) => RunPhotoViewerScreen(
+          images: images,
+          initialIndex: index.clamp(0, images.length - 1),
+          allowReport: !widget.isOwn,
+          service: service,
+        ),
+        transitionsBuilder: (_, anim, _, child) =>
+            FadeTransition(opacity: anim, child: child),
+      ),
+    );
+  }
+
+  /// ⋯ → Report activity: pick a reason, file a real report.
+  Future<void> _report() async {
+    final reason = await showReportRunSheet(
+      context,
+      keyPrefix: 'feed-report-reason',
+    );
+    if (reason == null || !mounted) return;
+    final report = widget.reporter ?? SocialService.instance.reportRun;
+    final result = await report(run.runId, reason);
+    if (!mounted) return;
+    if (result != ReportResult.failed) {
+      Analytics.capture(
+        'feed_run_reported',
+        properties: {'reason': reason.code},
+      );
+    }
+    _snack(switch (result) {
+      ReportResult.reported => "Thanks. We'll review this activity.",
+      ReportResult.alreadyReported => "You've already reported this activity.",
+      ReportResult.failed => "Couldn't send the report. Try again.",
+    });
   }
 
   @override
@@ -458,9 +585,13 @@ class _RunFeedCardState extends State<RunFeedCard> {
                             mapSlide: points.length > 1
                                 ? _map(points, height: null)
                                 : null,
+                            onPhotoTap: _openPhoto,
+                            onDoubleTap: _doubleTapReact,
                           ),
                         ] else if (points.length > 1) ...[
                           const SizedBox(height: 12),
+                          // No double-tap here: it would make every single
+                          // tap on the map (→ open activity) wait ~300 ms.
                           _map(points),
                         ],
                         const SizedBox(height: 8),
@@ -589,7 +720,7 @@ class _RunFeedCardState extends State<RunFeedCard> {
             if (v == 'profile') {
               widget.onTapAthlete();
             } else if (v == 'report') {
-              _snack('Thanks — we\'ll take a look.');
+              _report();
             }
           },
           itemBuilder: (_) => [
@@ -600,13 +731,14 @@ class _RunFeedCardState extends State<RunFeedCard> {
                 style: TextStyle(color: c.textPrimary),
               ),
             ),
-            PopupMenuItem(
-              value: 'report',
-              child: Text(
-                'Report activity',
-                style: TextStyle(color: c.textPrimary),
+            if (!widget.isOwn)
+              PopupMenuItem(
+                value: 'report',
+                child: Text(
+                  'Report activity',
+                  style: TextStyle(color: c.textPrimary),
+                ),
               ),
-            ),
           ],
         ),
       ],
@@ -736,7 +868,7 @@ class _RunFeedCardState extends State<RunFeedCard> {
       children: [
         IconButton(
           key: const Key('feed-card-react'),
-          tooltip: _kudosed ? 'Remove reaction' : 'React',
+          tooltip: _kudosed ? 'Remove cheer' : 'Cheer',
           isSelected: _kudosed,
           icon: Icon(
             _kudosed ? PhosphorIconsFill.heart : PhosphorIconsRegular.heart,
@@ -745,18 +877,13 @@ class _RunFeedCardState extends State<RunFeedCard> {
           ),
           onPressed: _toggleReaction,
         ),
+        // Faces + "You and 2 others cheered"; tap → who cheered.
         Expanded(
-          child: Text(
-            _kudosed
-                ? (_reactionCount > 1
-                      ? 'You + ${_reactionCount - 1} reacted'
-                      : 'You reacted')
-                : (_reactionCount > 0
-                      ? '$_reactionCount reacted'
-                      : 'Be the first to react'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12, color: c.textSecondary),
+          child: CheerSummary(
+            count: _reactionCount,
+            viewerCheered: _kudosed,
+            others: run.recentReactors,
+            onTap: () => showCheersSheet(context, run.runId),
           ),
         ),
         Semantics(
@@ -840,7 +967,7 @@ class _StatCell extends StatelessWidget {
   });
 
   TextStyle get _labelStyle => TextStyle(
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: FontWeight.w600,
     letterSpacing: 0.7,
     color: palette.label,
@@ -875,7 +1002,10 @@ class _StatCell extends StatelessWidget {
     final labelW = measure(label.toUpperCase(), _labelStyle);
     var valueW = measure(value, _valueStyle(const Color(0xFF000000)));
     if (unit != null) valueW += _unitGap + measure(unit!, _unitStyle);
-    return (labelW > valueW ? labelW : valueW).ceilToDouble();
+    // +2: measuring value and unit separately comes out a fraction of a
+    // pixel narrower than the laid-out baseline Row on some devices
+    // ("15.1 km" overflowed by 0.39 px). The slack keeps it from spilling.
+    return (labelW > valueW ? labelW : valueW).ceilToDouble() + 2;
   }
 
   @override
@@ -1150,10 +1280,12 @@ class _FeedMessage extends StatelessWidget {
   final IconData icon;
   final String title;
   final String body;
+  final VoidCallback? onRetry;
   const _FeedMessage({
     required this.icon,
     required this.title,
     required this.body,
+    this.onRetry,
   });
 
   @override
@@ -1185,6 +1317,27 @@ class _FeedMessage extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 13, color: c.textSecondary, height: 1.4),
         ),
+        if (onRetry != null) ...[
+          const SizedBox(height: 20),
+          Center(
+            child: OutlinedButton(
+              key: const Key('feed-retry'),
+              onPressed: onRetry,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(140, 48),
+                foregroundColor: c.textPrimary,
+                side: BorderSide(color: c.border),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(28),
+                ),
+              ),
+              child: const Text(
+                'Try again',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

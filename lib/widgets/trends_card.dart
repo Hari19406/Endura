@@ -286,7 +286,7 @@ class _TrendsCardState extends State<TrendsCard> {
               child: Text(
                 title.toUpperCase(),
                 style: TextStyle(
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 1.2,
                   color: p.label,
@@ -315,7 +315,11 @@ class _TrendsCardState extends State<TrendsCard> {
                         ),
                       ),
                       if (m == _metric)
-                        Icon(PhosphorIconsRegular.check, size: 18, color: p.chart),
+                        Icon(
+                          PhosphorIconsRegular.check,
+                          size: 18,
+                          color: p.chart,
+                        ),
                     ],
                   ),
                 ),
@@ -575,7 +579,7 @@ class _TrendsCardState extends State<TrendsCard> {
             ? '${_months[month - 1]}\n’${(start.year % 100).toString().padLeft(2, '0')}'
             : _months[month - 1],
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 10, color: p.label, height: 1.2),
+        style: TextStyle(fontSize: 11, color: p.label, height: 1.2),
       ),
     );
   }
@@ -639,7 +643,7 @@ class _TrendsCardState extends State<TrendsCard> {
                     child: Text(
                       e.value,
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         color: p.label,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -713,7 +717,7 @@ class _TrendsCardState extends State<TrendsCard> {
                     show: true,
                     alignment: Alignment.topLeft,
                     padding: const EdgeInsets.only(bottom: 2),
-                    style: TextStyle(fontSize: 10, color: p.label),
+                    style: TextStyle(fontSize: 11, color: p.label),
                     labelResolver: (_) => 'avg ${axis(avg)}',
                   ),
                 ),
@@ -996,7 +1000,7 @@ class _TrendsCardState extends State<TrendsCard> {
               padding: const EdgeInsets.only(top: 6),
               child: Text(
                 '${d.day} ${_months[d.month - 1]}',
-                style: TextStyle(fontSize: 10, color: p.label),
+                style: TextStyle(fontSize: 11, color: p.label),
               ),
             );
           }, interval: _atLeast((maxX - minX) / 3, 1)),

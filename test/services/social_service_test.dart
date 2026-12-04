@@ -159,6 +159,16 @@ class ProfileFailingFeedStore extends InMemoryFeedStore {
   ) async => throw Exception('PGRST205: relation public_profiles not found');
 }
 
+/// A feed store whose runs query fails (offline / server error).
+class RunsFailingFeedStore extends InMemoryFeedStore {
+  @override
+  Future<List<Map<String, dynamic>>> runsForUsers(
+    List<String> userIds, {
+    DateTime? before,
+    required int limit,
+  }) async => throw Exception('SocketException: offline');
+}
+
 /// In-memory [PeopleStore]: follow edges + profile rows, with the
 /// `public_profiles` view's row rule (public, or the caller's own row) applied
 /// server-side like the real view. Set [fail] to simulate a request failure.
@@ -314,10 +324,41 @@ void main() {
       );
     });
 
-    test('follows nobody → empty, never queries runs', () async {
+    test('follows nobody and no runs of my own → empty', () async {
       final result = await svc.fetchFriendsFeed();
       expect(result, isEmpty);
-      expect(feed.runsForUsersCalls, 0);
+    });
+
+    test('my own runs are in the feed, even when I follow nobody', () async {
+      feed.runs.add(_runRow(me, DateTime.utc(2026, 9, 1, 12), km: 6));
+      final result = await svc.fetchFriendsFeed();
+      expect(result, hasLength(1));
+      expect(result.single.athleteId, me);
+    });
+
+    test('my runs and followed runs interleave newest first', () async {
+      feed.follows.add(const FollowEdge(me, other));
+      final t = DateTime.utc(2026, 9, 1, 12);
+      feed.runs.addAll([
+        _runRow(me, t),
+        _runRow(other, t.add(const Duration(hours: 1))),
+      ]);
+      final result = await svc.fetchFriendsFeed();
+      expect(result.map((r) => r.athleteId), [other, me]);
+    });
+
+    test('a failed load throws instead of looking like an empty feed',
+        () async {
+      final failing = RunsFailingFeedStore();
+      final svc = SocialService.forTest(
+        store: InMemoryFollowStore(),
+        uid: me,
+        feedStore: failing,
+      );
+      await expectLater(
+        svc.fetchFriendsFeed(),
+        throwsA(isA<SocialLoadException>()),
+      );
     });
 
     test('only surfaces runs by athletes I follow', () async {

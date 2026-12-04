@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:run_app/screens/athlete_discovery_screen.dart';
 import 'package:run_app/services/social_service.dart';
 import 'package:run_app/theme/app_colors.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/discovery_fakes.dart';
 
@@ -33,6 +34,7 @@ void main() {
   late FakeDiscoveryStore discovery;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     world = DiscoveryWorld()
       ..addProfile(me, 'Me Myself', runs: 99)
       ..addProfile('a', 'Arun', runs: 50)
@@ -60,20 +62,22 @@ void main() {
 
   Finder followButton(String id) => find.byKey(ValueKey('follow-$id'));
 
-  testWidgets('shows a spinner, then suggested runners with Follow buttons',
-      (t) async {
-    await t.pumpWidget(screen());
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+  testWidgets(
+    'shows placeholders, then suggested runners with Follow buttons',
+    (t) async {
+      await t.pumpWidget(screen());
+      expect(find.byKey(const Key('discovery-skeleton')), findsOneWidget);
 
-    await t.pumpAndSettle();
-    expect(find.text('SUGGESTED'), findsOneWidget);
-    expect(find.text('Arun'), findsOneWidget);
-    expect(find.text('Bala'), findsOneWidget);
-    expect(find.text('Me Myself'), findsNothing);
-    expect(followButton('a'), findsOneWidget);
-    // One relationship query for the whole list, not one per row.
-    expect(discovery.edgeCalls, 1);
-  });
+      await t.pumpAndSettle();
+      expect(find.text('ACTIVE RUNNERS'), findsOneWidget);
+      expect(find.text('Arun'), findsOneWidget);
+      expect(find.text('Bala'), findsOneWidget);
+      expect(find.text('Me Myself'), findsNothing);
+      expect(followButton('a'), findsOneWidget);
+      // One relationship query for the whole list, not one per row.
+      expect(discovery.edgeCalls, 1);
+    },
+  );
 
   testWidgets('already-followed athletes are not suggested', (t) async {
     world.follow(me, 'a');
@@ -95,28 +99,29 @@ void main() {
     await t.pumpWidget(screen());
     await t.pumpAndSettle();
     expect(find.textContaining('No suggestions right now'), findsOneWidget);
-    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Try again'), findsNothing);
   });
 
   testWidgets('suggestion failure → error + Retry, which reloads', (t) async {
     discovery.failSuggest = true;
     await t.pumpWidget(screen());
     await t.pumpAndSettle();
-    expect(find.text("Couldn't load suggested runners."), findsOneWidget);
-    expect(find.text('SUGGESTED'), findsNothing);
+    expect(find.text("Couldn't load suggestions."), findsOneWidget);
+    expect(find.text('ACTIVE RUNNERS'), findsNothing);
 
     discovery.failSuggest = false;
-    await t.tap(find.text('Retry'));
+    await t.tap(find.text('Try again'));
     await t.pumpAndSettle();
     expect(find.text('Arun'), findsOneWidget);
   });
 
-  testWidgets('relationship lookup failure is an error, not "Follow"',
-      (t) async {
+  testWidgets('relationship lookup failure is an error, not "Follow"', (
+    t,
+  ) async {
     discovery.failEdges = true;
     await t.pumpWidget(screen());
     await t.pumpAndSettle();
-    expect(find.text("Couldn't load suggested runners."), findsOneWidget);
+    expect(find.text("Couldn't load suggestions."), findsOneWidget);
     expect(find.text('Follow'), findsNothing);
   });
 
@@ -127,14 +132,15 @@ void main() {
     await search(t, 'bal');
     expect(find.text('Bala'), findsOneWidget);
     expect(find.text('Arun'), findsNothing);
-    expect(find.text('SUGGESTED'), findsNothing);
+    expect(find.text('ACTIVE RUNNERS'), findsNothing);
 
     await search(t, 'zzz');
     expect(find.text("No runners found matching 'zzz'."), findsOneWidget);
   });
 
-  testWidgets('search failure → error + Retry, which re-runs the search',
-      (t) async {
+  testWidgets('search failure → error + Retry, which re-runs the search', (
+    t,
+  ) async {
     await t.pumpWidget(screen());
     await t.pumpAndSettle();
 
@@ -144,7 +150,7 @@ void main() {
     expect(find.textContaining('No runners found'), findsNothing);
 
     discovery.failSearch = false;
-    await t.tap(find.text('Retry'));
+    await t.tap(find.text('Try again'));
     await t.pumpAndSettle();
     expect(find.text('Arun'), findsOneWidget);
   });

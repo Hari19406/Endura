@@ -42,6 +42,8 @@ import '../widgets/route_endpoint_markers.dart';
 import 'route_map_fullscreen_screen.dart';
 import '../widgets/stats/stats_card.dart' show StatsPalette;
 import '../widgets/glass_card.dart';
+import '../widgets/ambient_scaffold.dart';
+import '../utils/calorie_estimate.dart';
 
 class RunSummaryScreen extends StatefulWidget {
   final double distanceKm;
@@ -73,6 +75,15 @@ class RunSummaryScreen extends StatefulWidget {
   /// day for a free run) when the caller doesn't have one.
   final String? initialTitle;
 
+  /// Local row id of this run when its save succeeded. Discard, title, effort
+  /// and photos act on this id only — never on "the newest run".
+  final int? savedRunId;
+
+  /// Set when the run should have been saved but the save failed: the
+  /// summary shows a "Not saved" banner whose Retry calls this (same run
+  /// data). Returns the new row id, or null if it failed again.
+  final Future<int?> Function()? onRetrySave;
+
   const RunSummaryScreen({
     super.key,
     required this.distanceKm,
@@ -90,6 +101,8 @@ class RunSummaryScreen extends StatefulWidget {
     this.scheduledWeekNumber,
     this.scheduledContext,
     this.initialTitle,
+    this.savedRunId,
+    this.onRetrySave,
   });
 
   @override
@@ -103,8 +116,20 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
   late final TextEditingController _titleController;
 
   /// SQLite id of this run once its save is confirmed — enables the photos
-  /// card. Null for runs too short to be saved.
+  /// card. Null for runs too short to be saved, or whose save failed.
   int? _savedRunId;
+
+  /// A Retry of a failed save is in flight.
+  bool _retrying = false;
+
+  /// Done is finishing (title / effort / plan engine) — blocks a second tap.
+  bool _finishing = false;
+
+  /// The runner chose to finish without rating effort.
+  bool _rpeSkipped = false;
+
+  /// The run should have been saved but isn't (yet).
+  bool get _saveFailed => widget.onRetrySave != null && _savedRunId == null;
   late Future<_SummaryData> _summaryFuture;
   bool _useMiles = UnitUtils.useMilesNotifier.value;
 
@@ -165,9 +190,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
               widget.scheduledContext?.weekNumber ?? widget.scheduledWeekNumber,
         );
     _titleController = TextEditingController(text: _defaultTitle);
-    _savedRunRecord().then((r) {
-      if (mounted && r?.id != null) setState(() => _savedRunId = r!.id);
-    });
+    _savedRunId = widget.savedRunId;
     _summaryFuture = _buildSummaryData();
     UnitUtils.useMilesNotifier.addListener(_onUnitPrefChanged);
   }
@@ -229,18 +252,25 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
     );
     if (confirmed != true) return;
 
-    // Only delete from DB if it was long enough to have been saved
-    if (widget.distanceKm >= 0.1) {
+    // Only this run is deleted — and only if it was actually saved. A run
+    // that never saved (too short, or its save failed) has nothing to delete.
+    final id = _savedRunId;
+    if (id != null) {
       try {
-        final runs = await DatabaseService.instance.getRecentRuns(limit: 1);
-        if (runs.isNotEmpty && runs.first.id != null) {
-          await CloudSyncService.instance.deleteRun(runs.first.id!);
-          // This run was already counted in the public aggregates when it was
-          // saved; refresh so a PR it set doesn't linger.
-          ProfileService.instance.refreshRunAggregates();
-        }
+        await CloudSyncService.instance.deleteRun(id);
+        // This run was already counted in the public aggregates when it was
+        // saved; refresh so a PR it set doesn't linger.
+        ProfileService.instance.refreshRunAggregates();
       } catch (e) {
         debugPrint('Error discarding run: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("Couldn't discard this run. Please try again."),
+            ),
+          );
+        }
+        return;
       }
     }
 
@@ -254,64 +284,259 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
   Future<void> _persistTitle() async {
     final title = RunTitle.normalize(_titleController.text) ?? _defaultTitle;
     try {
-      final runs = await DatabaseService.instance.getRecentRuns(limit: 1);
-      if (runs.isEmpty || runs.first.id == null) return;
-      if (runs.first.title == title) return;
-      await DatabaseService.instance.updateRunTitle(runs.first.id!, title);
-      await CloudSyncService.instance.updateRunTitle(runs.first.id!, title);
+      final run = await _savedRunRecord();
+      if (run == null || run.id == null) return;
+      if (run.title == title) return;
+      await DatabaseService.instance.updateRunTitle(run.id!, title);
+      await CloudSyncService.instance.updateRunTitle(run.id!, title);
     } catch (e) {
       debugPrint('Error saving run title: $e');
     }
   }
 
-  /// The saved record of the run this summary belongs to, or null when the
-  /// newest saved run isn't this one (same timestamp check as below).
+  /// The saved record of the run this summary belongs to (looked up by its
+  /// own row id), or null when it wasn't saved.
   Future<RunRecord?> _savedRunRecord() async {
+    final id = _savedRunId;
+    if (id == null) return null;
     try {
-      final runs = await DatabaseService.instance.getRecentRuns(limit: 1);
-      if (runs.isEmpty) return null;
-      final gap = runs.first.date.difference(widget.runDate).abs();
-      return gap < const Duration(seconds: 5) ? runs.first : null;
+      return await DatabaseService.instance.getRunById(id);
     } catch (e) {
       debugPrint('[RunSummaryScreen] saved run lookup failed: $e');
       return null;
     }
   }
 
-  /// The track samples of the run this summary belongs to, or empty when they
-  /// can't be found. The newest saved run is only trusted if it is this one
-  /// (same timestamp) — if the save failed it would be an older run whose
-  /// samples must not leak into this run's calibration.
+  /// The track samples of the run this summary belongs to, or empty when it
+  /// wasn't saved — another run's samples must never leak into this run's
+  /// calibration.
   Future<List<Map<String, dynamic>>> _savedRunTrackSamples() async {
-    try {
-      final runs = await DatabaseService.instance.getRecentRuns(limit: 1);
-      if (runs.isEmpty) return const [];
-      final gap = runs.first.date.difference(widget.runDate).abs();
-      return gap < const Duration(seconds: 5)
-          ? runs.first.trackSamples
-          : const [];
-    } catch (e) {
-      debugPrint('Error loading track samples for calibration: $e');
-      return const [];
-    }
+    final run = await _savedRunRecord();
+    return run?.trackSamples ?? const [];
   }
 
-  Future<void> _finaliseRun(int rpe) async {
+  /// Retry a failed save with the same run data.
+  Future<void> _retrySave() async {
+    final retry = widget.onRetrySave;
+    if (retry == null || _retrying) return;
+    HapticFeedback.lightImpact();
+    setState(() => _retrying = true);
+    int? id;
+    try {
+      id = await retry();
+    } catch (e) {
+      debugPrint('[RunSummaryScreen] retry save failed: $e');
+    }
+    if (!mounted) return;
+    setState(() {
+      _retrying = false;
+      _savedRunId = id;
+      // "This week" etc. now include the run.
+      if (id != null) _summaryFuture = _buildSummaryData();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          id != null
+              ? 'Run saved.'
+              : "Still couldn't save. Check your storage and try again.",
+        ),
+      ),
+    );
+  }
+
+  /// Done while the run is unsaved: offer one more retry before leaving,
+  /// since leaving loses the run. True = go ahead and leave.
+  Future<bool> _confirmLeaveUnsaved() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'This run isn\'t saved',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'If you leave now, this run will be lost.',
+          style: TextStyle(fontSize: 14, color: context.colors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'leave'),
+            child: Text(
+              'Leave without saving',
+              style: TextStyle(
+                color: context.colors.danger,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'retry'),
+            child: Text(
+              'Try again',
+              style: TextStyle(
+                color: context.colors.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (choice == 'retry') {
+      await _retrySave();
+      return false;
+    }
+    return choice == 'leave';
+  }
+
+  /// Done is allowed once effort is rated or skipped (free runs never ask).
+  bool get _canFinish => widget.isFreeRun || _rpe != null || _rpeSkipped;
+
+  Future<void> _onDoneTapped() async {
+    if (_finishing) return;
+    HapticFeedback.mediumImpact();
+    if (_saveFailed && !await _confirmLeaveUnsaved()) return;
+    if (!mounted) return;
+    setState(() => _finishing = true);
+    try {
+      await _finaliseRun(widget.isFreeRun ? null : _rpe);
+    } catch (e) {
+      debugPrint('[RunSummaryScreen] finalise failed: $e');
+    }
+    await Future.delayed(const Duration(milliseconds: 200));
+    widget.onDone();
+  }
+
+  /// System back / swipe acts like Done, so effort, title and the plan update
+  /// are never skipped by accident. Unrated effort asks first.
+  Future<void> _onBackPressed() async {
+    if (_finishing) return;
+    if (!_canFinish) {
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text(
+            'Leave without rating?',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
+          content: Text(
+            'Your run is kept. We just won\'t have an effort score for it.',
+            style: TextStyle(fontSize: 14, color: context.colors.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              key: const Key('summary-back-leave'),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(
+                'Leave',
+                style: TextStyle(
+                  color: context.colors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            TextButton(
+              key: const Key('summary-back-rate'),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(
+                'Rate effort',
+                style: TextStyle(
+                  color: context.colors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (leave != true || !mounted) return;
+      setState(() => _rpeSkipped = true);
+    }
+    await _onDoneTapped();
+  }
+
+  Widget _buildNotSavedBanner(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      key: const Key('summary-not-saved-banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: c.danger.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.danger.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(PhosphorIconsRegular.warningCircle, size: 18, color: c.danger),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Not saved',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'We couldn\'t save this run. Your data is still here.',
+                  style: TextStyle(fontSize: 12, color: c.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            height: 40,
+            child: TextButton(
+              key: const Key('summary-retry-save'),
+              onPressed: _retrying ? null : _retrySave,
+              child: _retrying
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(
+                      'Retry',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// [rpe] is null for free runs and when the runner skipped the rating.
+  Future<void> _finaliseRun(int? rpe) async {
     if (_engineProcessed) return;
     _engineProcessed = true;
 
+    // The athlete chose to leave an unsaved run: nothing was stored and the
+    // plan day wasn't marked, so the plan engine mustn't count it either.
+    if (_saveFailed) return;
+
     await _persistTitle();
 
-    // Free runs never show the RPE picker, so there's no real rating to save —
+    // Free runs never show the RPE picker, and a skipped rating has no value —
     // writing 0 here would falsely show as "RPE 0/10" in history and drag down
     // the Training Status average, which both treat 0 as a valid low rating.
-    if (!widget.isFreeRun) {
+    final id = _savedRunId;
+    if (rpe != null && id != null) {
       try {
-        final runs = await DatabaseService.instance.getRecentRuns(limit: 1);
-        if (runs.isNotEmpty && runs.first.id != null) {
-          await DatabaseService.instance.updateRunRpe(runs.first.id!, rpe);
-          await CloudSyncService.instance.updateRunRpe(runs.first.id!, rpe);
-        }
+        await DatabaseService.instance.updateRunRpe(id, rpe);
+        await CloudSyncService.instance.updateRunRpe(id, rpe);
       } catch (e) {
         debugPrint('Error saving RPE: $e');
       }
@@ -321,7 +546,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
 
     // markDayCompleted stamped the plan day before RPE existed — attach it now.
     final sched = widget.scheduledContext;
-    if (sched != null) {
+    if (sched != null && rpe != null) {
       try {
         await PlanStore.instance.recordDayRpe(
           weekNumber: sched.weekNumber,
@@ -378,6 +603,13 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
     );
   }
 
+  /// Same MET estimate the run's detail screens show; null when it can't
+  /// be worked out.
+  int? get _shareCalories {
+    final c = estimateRunCalories(widget.distanceKm, widget.durationSeconds);
+    return c > 0 ? c : null;
+  }
+
   Future<void> _shareRun() async {
     HapticFeedback.lightImpact();
     final workoutType = widget.isFreeRun
@@ -412,6 +644,8 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
             ? const []
             : ShareSplit.elevationFromTrackSamples(record.trackSamples),
         rpe: _rpe,
+        calories: _shareCalories,
+        avgHeartRate: record?.avgHeartRate,
       ),
       source: 'run_summary',
       loadRunPhotos: record?.id == null
@@ -469,19 +703,19 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
     return FutureBuilder<_SummaryData>(
       future: _summaryFuture,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return Scaffold(
-            backgroundColor: context.colors.background,
-            body: const Center(child: CircularProgressIndicator()),
-          );
-        }
-
+        // While the summary data loads, the map, title and this run's own
+        // stats show straight away; only the data-driven cards wait, as
+        // placeholder boxes.
+        final loading = snapshot.connectionState == ConnectionState.waiting;
         final data = snapshot.data ?? _SummaryData.empty();
 
-        return Scaffold(
-          backgroundColor: context.colors.background,
-          body: SafeArea(
-            child: Column(
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _onBackPressed();
+          },
+          child: AmbientScaffold(
+            body: Column(
               children: [
                 Expanded(
                   child: SingleChildScrollView(
@@ -544,7 +778,12 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                                   ],
                                 ),
                               ),
-                              if (widget.scheduledWorkoutLinked) ...[
+                              if (_saveFailed) ...[
+                                _buildNotSavedBanner(context),
+                                const SizedBox(height: 12),
+                              ],
+                              if (widget.scheduledWorkoutLinked &&
+                                  !_saveFailed) ...[
                                 _buildScheduledLinkChip(context),
                                 const SizedBox(height: 12),
                               ],
@@ -563,11 +802,15 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                                 _buildRpeCard(),
                                 if (_rpe != null) ...[
                                   const SizedBox(height: 12),
-                                  _buildCoachFeedbackCard(data),
+                                  loading
+                                      ? _buildSkeletonCard(height: 96)
+                                      : _buildCoachFeedbackCard(data),
                                 ],
                               ],
                               const SizedBox(height: 12),
-                              _buildNextWorkoutCard(data),
+                              loading
+                                  ? _buildSkeletonCard(height: 120)
+                                  : _buildNextWorkoutCard(data),
                               const SizedBox(height: 12),
                             ],
                           ),
@@ -578,41 +821,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: ElevatedButton(
-                      onPressed: (widget.isFreeRun || _rpe != null)
-                          ? () async {
-                              HapticFeedback.mediumImpact();
-                              await _finaliseRun(widget.isFreeRun ? 0 : _rpe!);
-                              await Future.delayed(
-                                const Duration(milliseconds: 200),
-                              );
-                              widget.onDone();
-                            }
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: context.colors.accent,
-                        foregroundColor: context.colors.onAccent,
-                        disabledBackgroundColor: context.colors.divider,
-                        disabledForegroundColor: context.colors.textFaint,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: Text(
-                        (widget.isFreeRun || _rpe != null)
-                            ? 'Done'
-                            : 'Rate your effort to continue',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
+                  child: _buildDoneButton(),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
@@ -636,6 +845,93 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
           ),
         );
       },
+    );
+  }
+
+  /// Primary CTA: the app's 28px gradient pill. Greyed until effort is rated
+  /// or skipped; shows a spinner while finishing.
+  Widget _buildDoneButton() {
+    final c = context.colors;
+    final enabled = _canFinish && !_finishing;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: _canFinish ? c.heroGradient : null,
+        color: _canFinish ? null : c.divider,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: SizedBox(
+        width: double.infinity,
+        height: 56,
+        child: ElevatedButton(
+          key: const Key('summary-done'),
+          onPressed: enabled ? _onDoneTapped : null,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            disabledBackgroundColor: Colors.transparent,
+            shadowColor: Colors.transparent,
+            foregroundColor: c.onAccent,
+            disabledForegroundColor: _canFinish ? c.onAccent : c.textFaint,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(28),
+            ),
+          ),
+          child: _finishing
+              ? SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: c.onAccent,
+                  ),
+                )
+              : Text(
+                  _canFinish ? 'Done' : 'Rate your effort to continue',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
+  /// Grey placeholder for a card whose data is still loading.
+  Widget _buildSkeletonCard({required double height}) {
+    final c = context.colors;
+    return Semantics(
+      label: 'Loading',
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: c.surface.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: c.divider),
+        ),
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _skeletonBar(width: 90, height: 12),
+            const SizedBox(height: 12),
+            _skeletonBar(width: double.infinity, height: 14),
+            const SizedBox(height: 8),
+            _skeletonBar(width: 180, height: 14),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _skeletonBar({required double width, required double height}) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: context.colors.divider,
+        borderRadius: BorderRadius.circular(4),
+      ),
     );
   }
 
@@ -714,7 +1010,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 12,
                 color: context.colors.textTertiary,
               ),
             ),
@@ -734,7 +1030,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                     TextSpan(
                       text: ' $unit',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w400,
                         color: context.colors.textTertiary,
                       ),
@@ -758,7 +1054,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 12,
                 color: context.colors.textTertiary,
               ),
             ),
@@ -862,7 +1158,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                       Text(
                         'Average pace',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 12,
                           color: context.colors.textTertiary,
                         ),
                       ),
@@ -909,7 +1205,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                         child: Text(
                           badgeLabel,
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: badgeText,
                           ),
@@ -927,7 +1223,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                         Text(
                           'Target range',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 12,
                             color: context.colors.textTertiary,
                           ),
                         ),
@@ -1091,39 +1387,42 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                 Text(
                   'HOW DID IT FEEL?',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: context.colors.textTertiary,
                     letterSpacing: 1.1,
                   ),
                 ),
-                const SizedBox(width: 7),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: context.colors.accent,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    'REQUIRED',
-                    style: TextStyle(
-                      fontSize: 8,
-                      fontWeight: FontWeight.w700,
-                      color: context.colors.onAccent,
-                      letterSpacing: 0.8,
+                const Spacer(),
+                // Tired runners can finish without rating; the plan just
+                // doesn't use an effort score for this run.
+                if (selected == null && !_rpeSkipped)
+                  TextButton(
+                    key: const Key('summary-rpe-skip'),
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _rpeSkipped = true);
+                    },
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    child: Text(
+                      'Skip',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: context.colors.textSecondary,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
             const SizedBox(height: 5),
             Text(
-              'Max uses this to decide your next workout.',
+              'We use this to decide your next workout.',
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 color: context.colors.textTertiary,
               ),
             ),
@@ -1134,7 +1433,10 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
               textBaseline: TextBaseline.alphabetic,
               children: [
                 Text(
-                  level?.name ?? 'Tap to rate your effort',
+                  level?.name ??
+                      (_rpeSkipped
+                          ? 'Skipped. Tap a number to rate after all.'
+                          : 'Tap to rate your effort'),
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -1159,7 +1461,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
               Text(
                 level.desc,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12,
                   color: context.colors.textTertiary,
                   height: 1.4,
                 ),
@@ -1184,53 +1486,79 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 11),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: List.generate(_rpeLevels.length, (i) {
-                final lvl = _rpeLevels[i];
-                final isSelected = selected == lvl.value;
-                final isPast = selected != null && lvl.value <= selected;
-                return GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _rpe = lvl.value);
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    width: 27,
-                    height: 27,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isPast
-                          ? lvl.color.withOpacity(0.15)
-                          : context.colors.divider,
-                      border: Border.all(
-                        color: isSelected ? lvl.color : Colors.transparent,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Center(
-                      child: Text(
-                        '${lvl.value}',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: isPast ? lvl.color : context.colors.textFaint,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            ),
+            const SizedBox(height: 12),
+            // Two rows of five 44px targets — ten in one row won't fit a phone.
+            for (final row in [
+              _rpeLevels.sublist(0, 5),
+              _rpeLevels.sublist(5),
+            ]) ...[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [for (final lvl in row) _buildRpeOption(lvl)],
+              ),
+              if (row.first.value == 1) const SizedBox(height: 8),
+            ],
           ],
         ),
       ),
     );
   }
 
-  // ── Coach feedback card — Max reacts to your run ─────────────────────────
+  Widget _buildRpeOption(_RpeLevel lvl) {
+    final selected = _rpe;
+    final isSelected = selected == lvl.value;
+    final isPast = selected != null && lvl.value <= selected;
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: 'Effort ${lvl.value}, ${lvl.name}',
+      excludeSemantics: true,
+      child: InkResponse(
+        key: Key('summary-rpe-${lvl.value}'),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() {
+            _rpe = lvl.value;
+            _rpeSkipped = false;
+          });
+        },
+        radius: 26,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isPast
+                    ? lvl.color.withValues(alpha: 0.15)
+                    : context.colors.divider,
+                border: Border.all(
+                  color: isSelected ? lvl.color : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: Center(
+                child: Text(
+                  '${lvl.value}',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: isPast ? lvl.color : context.colors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Coach feedback card — reacts to your run ─────────────────────────
 
   Widget _buildCoachFeedbackCard(_SummaryData data) {
     final intent = widget.activeCoachMessage?.workoutIntent;
@@ -1306,7 +1634,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                         child: Text(
                           'MAX',
                           style: TextStyle(
-                            fontSize: 9,
+                            fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: context.colors.chartAccent,
                             letterSpacing: 0.8,
@@ -1403,7 +1731,7 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                         Text(
                           data.nextWorkoutSubtext,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             color: context.colors.textTertiary,
                             height: 1.4,
                           ),

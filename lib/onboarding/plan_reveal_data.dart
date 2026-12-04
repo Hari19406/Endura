@@ -272,9 +272,15 @@ class PlanProjection {
 
     final points = <PlanWeekPoint>[];
     final resolutions = <int, WeekResolution>{};
+    var taperWeekCount = 0;
 
     for (final week in racePlan.weeks) {
       final isCutback = week.week % 4 == 0;
+      // Each taper week drops further, as in PlanMaterializer, so the curve
+      // lands on the same race-week volume the athlete will actually get.
+      final taperWeekNumber = week.phase == TrainingPhase.taper
+          ? ++taperWeekCount
+          : 1;
       final resolution = _resolver.resolve(
         weekTarget: week,
         trainingDayIndices: days,
@@ -286,7 +292,7 @@ class PlanProjection {
         longRunDayIndex: a.longRunDayIndex,
         weekNumber: week.week,
         isCutbackWeek: isCutback,
-        taperWeekNumber: 1,
+        taperWeekNumber: taperWeekNumber,
       );
       resolutions[week.week] = resolution;
       points.add(

@@ -69,6 +69,45 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   group('PaywallScreen — populated offering', () {
+    testWidgets('honest copy: Free vs Pro table, one "cancel anytime", '
+        'labelled close', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(420, 3000);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        _host(
+          PaywallScreen(
+            debugOffering: (
+              annual: _annualPackage(),
+              monthly: _monthlyPackage(),
+            ),
+          ),
+        ),
+      );
+      await _pumpSettled(tester);
+
+      expect(find.text('FREE'), findsOneWidget);
+      expect(find.text('PRO'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Voice coaching: free and Pro'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('Your plan, week 3 to race day: Pro only'),
+        findsOneWidget,
+      );
+      // Voice coaching is free, so it's no longer sold as a Pro reason.
+      expect(find.text('Audio Cues'), findsNothing);
+      expect(find.textContaining('VDOT'), findsNothing);
+      // "Cancel anytime" only once, next to the button.
+      expect(
+        find.textContaining(RegExp('cancel anytime', caseSensitive: false)),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Close'), findsOneWidget);
+    });
+
     testWidgets('renders both plans with their mapped product prices', (
       tester,
     ) async {

@@ -13,8 +13,8 @@ Widget _host({
 }) => MaterialApp(
   home: Scaffold(
     body: OPageBuildPlan(
-      firstName: 'you',
-      goal: '10k',
+      headline: 'Building your plan',
+      steps: const ['Step one', 'Step two', 'Step three', 'Saving your plan'],
       onComplete: onComplete,
       onContinueAnyway: onContinueAnyway,
     ),
@@ -46,6 +46,8 @@ void main() {
     expect(find.text('Try again'), findsOneWidget);
     expect(find.text('Continue anyway'), findsOneWidget);
 
+    // The progress ring makes the page taller: scroll the button into view.
+    await tester.ensureVisible(find.text('Try again'));
     await tester.tap(find.text('Try again'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -70,6 +72,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Continue anyway'), findsOneWidget);
+    await tester.ensureVisible(find.text('Continue anyway'));
     await tester.tap(find.text('Continue anyway'));
     await tester.pump();
 

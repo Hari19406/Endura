@@ -27,12 +27,16 @@ import '../widgets/observed_performance_card.dart';
 import '../widgets/shoe_edit_sheet.dart';
 import '../widgets/shoe_locker_view.dart';
 import '../widgets/trends_card.dart';
+import '../widgets/stats/consistency_card.dart';
 import '../widgets/stats/records_card.dart';
 import '../widgets/stats/stats_card.dart';
 import '../widgets/stats/week_hero_card.dart';
 import '../widgets/weather_performance_card.dart';
 import '../utils/weather_analytics.dart';
 import '../utils/trend_analytics.dart';
+import '../utils/activity_heatmap.dart';
+import '../services/analytics_service.dart';
+import '../services/consistency_service.dart';
 import 'milestones_screen.dart';
 import 'history_tab.dart';
 import '../services/athlete_pace_zones.dart';
@@ -40,6 +44,8 @@ import '../services/athlete_physiology.dart';
 import 'athlete_list_screen.dart';
 import 'athlete_discovery_screen.dart';
 import 'edit_athlete_profile_screen.dart';
+import 'invite_friends_screen.dart';
+import '../services/referral_service.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/glass_header_actions.dart';
 
@@ -63,10 +69,15 @@ class _YouScreenState extends State<YouScreen>
   List<String> _newAchievements = [];
   List<dynamic> _runHistory = [];
   List<dynamic> _runRecords = [];
+  ActivityHeatmapData? _heatmap;
   List<TrendRun> _trendRuns = [];
   List<WeatherRun> _weatherRuns = [];
 
   bool _isLoading = true;
+
+  /// After the first load, refreshes keep the stats on screen (no blanking
+  /// spinner); a failed refresh is a snackbar, not the error page.
+  bool _hasLoadedOnce = false;
   String _errorMessage = '';
   late TabController _tabController;
   DateTime _selectedWeekStart = DateTime.now();
@@ -131,7 +142,7 @@ class _YouScreenState extends State<YouScreen>
   @override
   Future<void> loadData() async {
     setState(() {
-      _isLoading = true;
+      if (!_hasLoadedOnce) _isLoading = true;
       _errorMessage = '';
     });
 
@@ -141,6 +152,7 @@ class _YouScreenState extends State<YouScreen>
       final trendRuns = await DatabaseService.instance.getTrendRuns();
       final weatherRuns = await DatabaseService.instance.getWeatherRuns();
       final bestEfforts = await DatabaseService.instance.getAllCategoryPRs();
+      final weeklyTarget = await ConsistencyService.weeklyTarget();
 
       // ── Athlete identity header ──────────────────────────────────────────
       // Isolated: a Supabase hiccup here must not abort the whole load and
@@ -225,6 +237,7 @@ class _YouScreenState extends State<YouScreen>
           _achievements = achievements;
           _newAchievements = newlyUnlocked;
           _runRecords = records;
+          _heatmap = _buildHeatmap(records, weeklyTarget);
           _trendRuns = trendRuns;
           _weatherRuns = weatherRuns;
           _runHistory = runs;
@@ -234,15 +247,27 @@ class _YouScreenState extends State<YouScreen>
           _shoeStats = shoeStats;
           _activityCount = records.length;
           _isLoading = false;
+          _hasLoadedOnce = true;
         });
       }
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = 'Error loading data: $e';
-          _isLoading = false;
-        });
+      debugPrint('[YouScreen] load failed: $e');
+      if (!mounted) return;
+      if (_hasLoadedOnce) {
+        // Stats already on screen: keep them, just say the refresh failed.
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text("Couldn't refresh your stats. Try again."),
+            ),
+          );
+        return;
       }
+      setState(() {
+        _errorMessage = "Couldn't load your stats.";
+        _isLoading = false;
+      });
     }
   }
 
@@ -291,6 +316,16 @@ class _YouScreenState extends State<YouScreen>
     final records = await DatabaseService.instance.getAllRuns();
     if (mounted) setState(() => _runRecords = records);
   }
+
+  ActivityHeatmapData _buildHeatmap(List<RunRecord> records, int target) =>
+      ActivityHeatmapData.build(
+        runs: [
+          for (final r in records)
+            HeatmapRun(date: r.date, km: r.distanceKm, runId: r.id),
+        ],
+        now: DateTime.now(),
+        weeklyTarget: target,
+      );
 
   void _navigateToSettings() {
     Navigator.push(
@@ -450,6 +485,17 @@ class _YouScreenState extends State<YouScreen>
                   ),
                 ),
               ),
+              if (referralsAvailableOnThisPlatform)
+                GlassHeaderAction(
+                  icon: PhosphorIconsRegular.gift,
+                  tooltip: 'Invite friends',
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const InviteFriendsScreen(),
+                    ),
+                  ),
+                ),
               GlassHeaderAction(
                 icon: PhosphorIconsRegular.gear,
                 tooltip: 'Settings',
@@ -466,7 +512,7 @@ class _YouScreenState extends State<YouScreen>
           top: MediaQuery.of(context).padding.top + kToolbarHeight,
         ),
         child: _isLoading
-            ? const Center(child: CircularProgressIndicator())
+            ? const _YouLoadingSkeleton()
             : _errorMessage.isNotEmpty
             ? Center(
                 child: Column(
@@ -484,7 +530,13 @@ class _YouScreenState extends State<YouScreen>
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
-                    TextButton(onPressed: loadData, child: const Text('Retry')),
+                    TextButton(
+                      onPressed: loadData,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(88, 48),
+                      ),
+                      child: const Text('Try again'),
+                    ),
                   ],
                 ),
               )
@@ -570,10 +622,24 @@ class _YouScreenState extends State<YouScreen>
             const SizedBox(height: 12),
           ],
           // ① THIS WEEK — the hero
+          _sectionLabel('OVERVIEW'),
           _buildWeekHero(),
           const SizedBox(height: 12),
 
-          // ② TRENDS
+          // ② CONSISTENCY — weekly streak + 12-month heatmap
+          if (_heatmap != null) ...[
+            ConsistencyCard(
+              data: _heatmap!,
+              useMiles: _useMiles,
+              onDayTapped: (hasRun) =>
+                  Analytics.statsHeatmapDayTapped(hasRun: hasRun),
+              onOpenRun: _openHeatmapRun,
+            ),
+            const SizedBox(height: 12),
+          ],
+
+          // ③ TRENDS
+          _sectionLabel('PROGRESS'),
           TrendsCard(
             runs: _trendRuns,
             loadBestEfforts: DatabaseService.instance.getBestEffortSeries,
@@ -581,7 +647,7 @@ class _YouScreenState extends State<YouScreen>
           ),
           const SizedBox(height: 12),
 
-          // ③ RECORDS (Personal Records + Best Efforts preview, merged)
+          // ④ RECORDS (Personal Records + Best Efforts preview, merged)
           if (_prResults != null &&
               (_runHistory.isNotEmpty || _bestEfforts.isNotEmpty)) ...[
             RecordsCard(
@@ -594,7 +660,7 @@ class _YouScreenState extends State<YouScreen>
             const SizedBox(height: 12),
           ],
 
-          // ④ CURRENT PERFORMANCE (observed predictions + race history)
+          // ⑤ CURRENT PERFORMANCE (observed predictions + race history)
           if (_runHistory.isNotEmpty) ...[
             ObservedPerformanceCard(
               key: ValueKey(
@@ -610,21 +676,53 @@ class _YouScreenState extends State<YouScreen>
             const SizedBox(height: 12),
           ],
 
-          // ⑤ WEATHER PERFORMANCE (collapsed by default)
+          // ⑥ WEATHER PERFORMANCE (collapsed by default)
+          _sectionLabel('MORE'),
           WeatherPerformanceCard(runs: _weatherRuns, useMiles: _useMiles),
           const SizedBox(height: 12),
 
-          // ⑥ MILESTONES
+          // ⑦ MILESTONES
           if (_achievements.isNotEmpty) ...[
             _buildMilestonesCard(),
             const SizedBox(height: 4),
           ],
 
-          // ⑦ FEEDBACK — a quiet link, not a card
+          // ⑧ FEEDBACK — a quiet link, not a card
           _buildFeedbackLink(),
         ],
       ),
     );
+  }
+
+  /// Groups the long Stats tab: OVERVIEW · PROGRESS · MORE.
+  Widget _sectionLabel(String text) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+      child: Semantics(
+        header: true,
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: c.textSecondary,
+            letterSpacing: 1.4,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Heatmap "Open run": the tapped day's run, in the same Activity detail
+  /// the History tab opens.
+  void _openHeatmapRun(HeatmapRun run) {
+    for (final r in _runRecords.cast<RunRecord>()) {
+      if (r.id == run.runId) {
+        _openRunDetail(r);
+        return;
+      }
+    }
   }
 
   Widget _buildFeedbackLink() {
@@ -884,6 +982,51 @@ class _SegmentedTabBar extends StatelessWidget implements PreferredSizeWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// First-load placeholder: profile header, tab pill and card shapes instead
+/// of a blank screen with a spinner.
+class _YouLoadingSkeleton extends StatelessWidget {
+  const _YouLoadingSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    Widget block(double h) => Container(
+      height: h,
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: c.textPrimary.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.divider),
+      ),
+    );
+    return Semantics(
+      label: 'Loading your stats',
+      excludeSemantics: true,
+      child: SingleChildScrollView(
+        key: const Key('you-loading-skeleton'),
+        physics: const NeverScrollableScrollPhysics(),
+        child: Column(
+          children: [
+            const _ProfileHeaderSkeleton(),
+            Container(
+              height: 36,
+              margin: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              decoration: BoxDecoration(
+                color: c.divider,
+                borderRadius: BorderRadius.circular(18),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(children: [block(150), block(180), block(120)]),
+            ),
+          ],
+        ),
       ),
     );
   }

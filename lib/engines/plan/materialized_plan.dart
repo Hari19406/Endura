@@ -100,6 +100,9 @@ class MaterializedDay {
     ResolvedWorkout? workout,
     DayCompletion? completion,
     DateTime? skippedAt,
+
+    /// Drops [skippedAt] (Undo on "Workout skipped").
+    bool clearSkippedAt = false,
   }) => MaterializedDay(
     weekday: weekday,
     slot: slot ?? this.slot,
@@ -108,7 +111,7 @@ class MaterializedDay {
     progressionStep: progressionStep ?? this.progressionStep,
     workout: workout ?? this.workout,
     completion: completion ?? this.completion,
-    skippedAt: skippedAt ?? this.skippedAt,
+    skippedAt: clearSkippedAt ? null : (skippedAt ?? this.skippedAt),
   );
 
   Map<String, dynamic> toJson() => {

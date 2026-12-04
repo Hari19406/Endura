@@ -11,6 +11,7 @@ import '../theme/app_colors.dart';
 import '../utils/database_service.dart' show ShoeRunStats;
 import '../utils/unit_utils.dart';
 import 'glass_card.dart';
+import 'tappable.dart';
 
 class ShoeLockerView extends StatelessWidget {
   final List<Shoe> shoes;
@@ -126,69 +127,71 @@ class _ShoeCard extends StatelessWidget {
         ? c.textTertiary
         : (shoe.isPastTarget ? c.danger : c.chartAccent);
 
-    return GestureDetector(
+    final status = shoe.isRetired
+        ? ', retired'
+        : (shoe.isDefault ? ', default' : '');
+    return Tappable(
+      key: Key('shoe-tile-${shoe.id}'),
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(16),
-        decoration: glassCardDecoration(
-          c,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    shoe.label,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: shoe.isRetired ? c.textTertiary : c.textPrimary,
-                    ),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      borderRadius: BorderRadius.circular(12),
+      decoration: glassCardDecoration(
+        c,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      semanticLabel:
+          '${shoe.label}$status, ${dist.toStringAsFixed(0)} of '
+          '${max.toStringAsFixed(0)} $unit$runsLabel',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  shoe.label,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: shoe.isRetired ? c.textTertiary : c.textPrimary,
                   ),
                 ),
-                if (shoe.isDefault && !shoe.isRetired)
-                  _Badge(text: 'DEFAULT', color: c.accent, fg: c.onAccent),
-                if (shoe.isRetired)
-                  _Badge(
-                    text: 'RETIRED',
-                    color: c.divider,
-                    fg: c.textSecondary,
-                  ),
-              ],
-            ),
-            if (shoe.nickname != null && shoe.nickname!.trim().isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(
-                '${shoe.brand} ${shoe.model}',
-                style: TextStyle(fontSize: 12, color: c.textTertiary),
               ),
+              if (shoe.isDefault && !shoe.isRetired)
+                _Badge(text: 'DEFAULT', color: c.accent, fg: c.onAccent),
+              if (shoe.isRetired)
+                _Badge(text: 'RETIRED', color: c.divider, fg: c.textSecondary),
             ],
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: shoe.wearFraction,
-                minHeight: 6,
-                backgroundColor: c.divider,
-                valueColor: AlwaysStoppedAnimation<Color>(barColor),
-              ),
-            ),
-            const SizedBox(height: 6),
+          ),
+          if (shoe.nickname != null && shoe.nickname!.trim().isNotEmpty) ...[
+            const SizedBox(height: 2),
             Text(
-              '${dist.toStringAsFixed(0)} / ${max.toStringAsFixed(0)} $unit'
-              '$runsLabel',
-              style: TextStyle(
-                fontSize: 12,
-                color: c.textSecondary,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+              '${shoe.brand} ${shoe.model}',
+              style: TextStyle(fontSize: 12, color: c.textTertiary),
             ),
           ],
-        ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: shoe.wearFraction,
+              minHeight: 6,
+              backgroundColor: c.divider,
+              valueColor: AlwaysStoppedAnimation<Color>(barColor),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${dist.toStringAsFixed(0)} / ${max.toStringAsFixed(0)} $unit'
+            '$runsLabel',
+            style: TextStyle(
+              fontSize: 12,
+              color: c.textSecondary,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -210,7 +213,7 @@ class _Badge extends StatelessWidget {
     child: Text(
       text,
       style: TextStyle(
-        fontSize: 9,
+        fontSize: 11,
         fontWeight: FontWeight.w700,
         color: fg,
         letterSpacing: 0.8,
@@ -226,30 +229,31 @@ class _AddButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return GestureDetector(
+    return Tappable(
+      key: const Key('shoe-add-button'),
       onTap: onAdd == null ? null : () => onAdd!(),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          border: Border.all(color: c.border),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(PhosphorIconsRegular.plus, size: 18, color: c.textPrimary),
-            const SizedBox(width: 8),
-            Text(
-              'Add a shoe',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: c.textPrimary,
-              ),
+      semanticLabel: 'Add a shoe',
+      borderRadius: BorderRadius.circular(12),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        border: Border.all(color: c.border),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(PhosphorIconsRegular.plus, size: 18, color: c.textPrimary),
+          const SizedBox(width: 8),
+          Text(
+            'Add a shoe',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: c.textPrimary,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -5,8 +5,9 @@
 // with the route map as the last slide. Runs without photos keep the plain
 // map, so this widget is only built when there's at least one photo.
 //
-// Taps fall through to the card (which opens the activity); horizontal drags
-// page the carousel.
+// A photo tap calls [onPhotoTap] (full-screen viewer) when set; map-slide taps
+// fall through to the card (which opens the activity). Double-tap on a photo
+// calls [onDoubleTap]; horizontal drags page the carousel.
 
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
@@ -25,12 +26,21 @@ class FeedMediaCarousel extends StatefulWidget {
   final double height;
   final RunPhotoService? service;
 
+  /// Tap on photo [index] (e.g. open it full-screen). Null = taps fall
+  /// through to the card. The map slide always falls through.
+  final ValueChanged<int>? onPhotoTap;
+
+  /// Double-tap on a photo slide (e.g. react to the run).
+  final VoidCallback? onDoubleTap;
+
   const FeedMediaCarousel({
     super.key,
     required this.photos,
     this.mapSlide,
     this.height = 220,
     this.service,
+    this.onPhotoTap,
+    this.onDoubleTap,
   });
 
   @override
@@ -99,11 +109,28 @@ class _FeedMediaCarouselState extends State<FeedMediaCarousel> {
                 _sign();
               },
               itemBuilder: (context, i) {
-                if (i >= widget.photos.length) return widget.mapSlide!;
-                return _PhotoSlide(
-                  photo: widget.photos[i],
-                  urls: _urls,
-                  label: 'Run photo ${i + 1} of ${widget.photos.length}',
+                final isMap = i >= widget.photos.length;
+                final slide = isMap
+                    ? widget.mapSlide!
+                    : _PhotoSlide(
+                        photo: widget.photos[i],
+                        urls: _urls,
+                        label: 'Run photo ${i + 1} of ${widget.photos.length}',
+                      );
+                // The map slide keeps a plain tap-through to the card: a
+                // double-tap handler there would delay every single tap.
+                if (isMap ||
+                    (widget.onPhotoTap == null && widget.onDoubleTap == null)) {
+                  return slide;
+                }
+                return GestureDetector(
+                  key: Key('feed-card-photo-$i'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.onPhotoTap == null
+                      ? null
+                      : () => widget.onPhotoTap!(i),
+                  onDoubleTap: widget.onDoubleTap,
+                  child: slide,
                 );
               },
             ),

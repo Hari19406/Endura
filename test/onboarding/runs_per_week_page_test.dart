@@ -150,9 +150,9 @@ void main() {
         );
     expect(b(20), contains('~20 km a week'));
     expect(b(20), contains('4 days steps you up'));
-    expect(b(20, rec: false), 'Max recommends 4 days for your ~20 km a week.');
+    expect(b(20, rec: false), 'We recommend 4 days for your ~20 km a week.');
     expect(b(0), contains('goal and experience'));
-    expect(b(0, rec: false), contains('Max recommends 4 days'));
+    expect(b(0, rec: false), contains('We recommend 4 days'));
     expect(b(16.1, miles: true), contains('~10 mi a week'));
   });
 

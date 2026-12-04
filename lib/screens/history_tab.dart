@@ -6,6 +6,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../theme/app_colors.dart';
 import '../utils/database_service.dart';
 import '../utils/run_title.dart';
+import '../utils/temperature_unit.dart';
 import '../utils/unit_utils.dart';
 import '../utils/workout_type_style.dart';
 import '../widgets/route_trace_painter.dart';
@@ -564,7 +565,7 @@ class _HistoryTabState extends State<HistoryTab> {
       if (weather != null)
         _metaItem(
           PhosphorIconsRegular.thermometerSimple,
-          '${weather.tempC.round()}°C  ·  ${weather.humidityPercent}% humidity',
+          '${TemperatureUnit.format(weather.tempC)}  ·  ${weather.humidityPercent}% humidity',
         ),
       if (record.avgHeartRate != null)
         _metaItem(PhosphorIconsRegular.heartbeat, '${record.avgHeartRate} bpm'),

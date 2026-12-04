@@ -18,11 +18,16 @@ import '../../engines/core/race_times.dart';
 import '../../engines/core/vdot_calculator.dart';
 import '../../services/profile_service.dart';
 import '../../services/user_name_service.dart';
+import '../../utils/unit_utils.dart';
 import '../../services/analytics_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/ambient_scaffold.dart';
 import 'onboarding_pages.dart';
 import 'plan_reveal_data.dart';
+import '../services/referral_service.dart';
+import '../widgets/redeem_referral_code_sheet.dart';
+import 'build_plan_steps.dart';
+import 'free_trial_page.dart';
 import 'plan_reveal_page.dart';
 import 'general_fitness.dart';
 import 'next_goal.dart';
@@ -437,6 +442,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   /// [_persistMaterializedPlan] can materialise + persist the full plan and
   /// await the result, rather than firing it off unawaited.
   RacePlan? _builtSkeleton;
+
+  /// Weekly km of the plan [_persistMaterializedPlan] saved, for the free-trial
+  /// graph. Null if nothing was materialised.
+  List<double>? _savedPlanWeeklyKm;
 
   // Computed
   int _vdot = 40;
@@ -1043,10 +1052,61 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       // First page: leave the flow if it was pushed as a route (e.g. from
       // Home). During first-run onboarding it is the root, so there's nowhere
       // to go back to.
-      if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+      if (Navigator.of(context).canPop()) _leave();
       return;
     }
     _animateTo(prev);
+  }
+
+  /// True when the flow was pushed on top of the app (re-plan from Home),
+  /// not shown as the first-run root.
+  bool get _isPushed => Navigator.of(context).canPop();
+
+  /// Close / back-from-first-page. After a couple of answers, asks before
+  /// throwing them away.
+  Future<void> _leave() async {
+    if (_current >= 2) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: EC.surface,
+          title: const Text(
+            'Discard your answers?',
+            style: TextStyle(color: EC.textPrimary),
+          ),
+          content: const Text(
+            "Your current plan stays as it is. You'll start these questions "
+            'again next time.',
+            style: TextStyle(color: EC.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              key: const Key('onboarding-keep-going'),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text(
+                'Keep going',
+                style: TextStyle(color: EC.textPrimary),
+              ),
+            ),
+            TextButton(
+              key: const Key('onboarding-discard'),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Discard', style: TextStyle(color: EC.red)),
+            ),
+          ],
+        ),
+      );
+      if (discard != true || !mounted) return;
+    }
+    if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+  }
+
+  /// System back (Android button / iOS swipe): previous question, never
+  /// "close everything". Ignored while the plan is being built and saved.
+  void _onSystemBack(bool didPop, Object? _) {
+    if (didPop) return;
+    if (_currentPage == OPage.buildPlan) return;
+    _prev();
   }
 
   // ── Plan projection ──────────────────────────────────────────────────────
@@ -1101,6 +1161,21 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       raceTimes: _raceTimes,
       isFirstTimer: _isFirstTimeRunner,
       runCapability: _capabilityDrivesVdot ? _runCapability?.key : null,
+    );
+  }
+
+  /// The build screen's checklist, from the same answers + projection the
+  /// reveal showed, with any fine-tune slider values applied on top.
+  List<String> _buildPlanSteps() {
+    final tuned = _isIntro ? null : _tunedConfig;
+    return buildPlanSteps(
+      _buildAnswers(),
+      _projection,
+      useMiles: UnitUtils.useMilesNotifier.value,
+      tunedRunsPerWeek: tuned?.runsPerWeek,
+      tunedMinWeeklyKm: tuned?.weeklyVolumeRange.start,
+      tunedPeakWeeklyKm: tuned?.weeklyVolumeRange.end,
+      gradualStart: tuned?.gradualStart ?? _gradualStart,
     );
   }
 
@@ -1639,6 +1714,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   ///   * [PlanSyncOutcome.savedLocalOnly] — local written, cloud push failed or
   ///     timed out; the build screen surfaces a retry
   Future<PlanSyncOutcome> _persistMaterializedPlan() async {
+    _savedPlanWeeklyKm = null;
     final skeleton = _builtSkeleton;
     if (skeleton == null) return PlanSyncOutcome.savedNoRemote;
 
@@ -1658,6 +1734,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             goalTimeSeconds: _targetFinishSec ?? _timeToBeatSec,
           )
           .timeout(const Duration(seconds: 20));
+      _savedPlanWeeklyKm = [for (final w in result.plan.weeks) w.targetKm];
       final mem = await EngineMemoryService().load();
       // Local only — the engine memory was already cloud-synced by _saveAll;
       // these three fields ride the next natural save.
@@ -1696,61 +1773,73 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   Widget build(BuildContext context) {
     return Theme(
       data: _darkTheme,
-      child: AmbientScaffold(
-        body: Column(
-          // IMPORTANT: the top-bar and bottom-bar slots below are ALWAYS
-          // present as Column children — never `if (...) Widget(...)` in this
-          // list. Column/Flex reconciles children positionally: when an item
-          // is conditionally added or removed, every sibling after it shifts
-          // index, so Flutter compares the WRONG old/new widgets at each
-          // position and — since PageView sits at a different index whenever
-          // the bars toggle — tears down and recreates its Element instead of
-          // updating it in place. That destroys the PageView's ScrollPosition
-          // along with it, silently resetting it to page 0 on the very
-          // transition that's supposed to land on the next question. Keeping
-          // a fixed 3-slot shape (top bar, PageView, bottom bar) and toggling
-          // only each slot's INTERNAL content preserves the PageView's
-          // Element — and therefore _ctrl's scroll position — across every
-          // navigation.
-          children: [
-            _TopBarSlot(
-              visible: _showTopBar,
-              progress: _progress,
-              onBack: () {
-                HapticFeedback.lightImpact();
-                _prev();
-              },
-            ),
-
-            // The bottom bar floats over the pages. Each page reserves its
-            // height so nothing sits behind it, except the ones that scroll
-            // under it (see [_scrollsUnderBottomBar]).
-            Expanded(
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: PageView(
-                      controller: _ctrl,
-                      physics: const NeverScrollableScrollPhysics(),
-                      children: _buildPages(),
-                    ),
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: _BottomBarSlot(
-                      visible: _showBottom,
-                      enabled: _canContinue,
-                      label: _editReturn ? 'Back to plan' : 'Continue',
-                      onPressed: _next,
-                      fadeBehind: _scrollsUnderBottomBar(_currentPage),
-                    ),
-                  ),
-                ],
+      child: PopScope(
+        canPop: !_isPushed && _current == 0 && !_editReturn,
+        onPopInvokedWithResult: _onSystemBack,
+        child: AmbientScaffold(
+          body: Column(
+            // IMPORTANT: the top-bar and bottom-bar slots below are ALWAYS
+            // present as Column children — never `if (...) Widget(...)` in this
+            // list. Column/Flex reconciles children positionally: when an item
+            // is conditionally added or removed, every sibling after it shifts
+            // index, so Flutter compares the WRONG old/new widgets at each
+            // position and — since PageView sits at a different index whenever
+            // the bars toggle — tears down and recreates its Element instead of
+            // updating it in place. That destroys the PageView's ScrollPosition
+            // along with it, silently resetting it to page 0 on the very
+            // transition that's supposed to land on the next question. Keeping
+            // a fixed 3-slot shape (top bar, PageView, bottom bar) and toggling
+            // only each slot's INTERNAL content preserves the PageView's
+            // Element — and therefore _ctrl's scroll position — across every
+            // navigation.
+            children: [
+              _TopBarSlot(
+                visible: _showTopBar,
+                progress: _progress,
+                onBack: () {
+                  HapticFeedback.lightImpact();
+                  _prev();
+                },
+                // ✕ only when re-planning from the app; first-run has nowhere
+                // to close to.
+                onClose: _isPushed
+                    ? () {
+                        HapticFeedback.lightImpact();
+                        _leave();
+                      }
+                    : null,
               ),
-            ),
-          ],
+
+              // The bottom bar floats over the pages. Each page reserves its
+              // height so nothing sits behind it, except the ones that scroll
+              // under it (see [_scrollsUnderBottomBar]).
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: PageView(
+                        controller: _ctrl,
+                        physics: const NeverScrollableScrollPhysics(),
+                        children: _buildPages(),
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _BottomBarSlot(
+                        visible: _showBottom,
+                        enabled: _canContinue,
+                        label: _editReturn ? 'Back to plan' : 'Continue',
+                        onPressed: _next,
+                        fadeBehind: _scrollsUnderBottomBar(_currentPage),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1782,6 +1871,27 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   bool _scrollsUnderBottomBar(OPage page) =>
       page == OPage.currentTime && !_firstTimerCapabilityMode;
 
+  bool _referralApplied = false;
+
+  /// Null hides the link: re-plans, once a code is applied, and off Android.
+  VoidCallback? get _referralLinkAction =>
+      widget.shortenedMode ||
+          _referralApplied ||
+          !referralsAvailableOnThisPlatform
+      ? null
+      : _openReferralCode;
+
+  Future<void> _openReferralCode() async {
+    final redeemed = await showRedeemReferralCodeSheet(context);
+    if (!redeemed || !mounted) return;
+    setState(() => _referralApplied = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("Code applied. Your free Endura Pro is on the way."),
+      ),
+    );
+  }
+
   Widget _buildPage(OPage page, (int, bool) previewVdot) {
     return switch (page) {
       OPage.goal => OPageGoal(
@@ -1804,6 +1914,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         onSelectGeneralFitness: _selectGeneralFitness,
         onSelectRunFaster: _selectRunFaster,
         onSelectIntro: _selectIntro,
+        onHaveReferralCode: _referralLinkAction,
       ),
 
       OPage.raceDetails => OPageRaceDetails(
@@ -1928,9 +2039,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         requireTime: _isRunFaster,
         timeEntered: _paceTouched,
         // Re-plan with an earned VDOT: say so, rather than pretend the wheel
-        // is the only thing Max knows about the athlete.
+        // is the only thing we know about the athlete.
         note: _keepEarnedVdot
-            ? 'Max already has your current fitness from your training '
+            ? 'We already have your current fitness from your training '
                   '(vDOT $_vdot). Only change this if you have raced since.'
             : null,
         distance: _paceDistance,
@@ -1977,8 +2088,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       ),
 
       OPage.buildPlan => OPageBuildPlan(
-        firstName: 'you',
-        goal: _goal ?? '5k',
+        headline: buildPlanHeadline(_buildAnswers()),
+        steps: _buildPlanSteps(),
         onComplete: () async {
           await _saveAll();
           final outcome = await _persistMaterializedPlan();
@@ -2018,9 +2129,43 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         fitnessSummary: _firstTimerFitnessSummary,
         isGeneralFitness: _isFitness,
         openGoal: openGoalFor(_goal),
-        onContinue: widget.onComplete,
+        onContinue: kFreeTrialPageEnabled ? _openFreeTrial : widget.onComplete,
+        onHaveReferralCode: _referralLinkAction,
       ),
     };
+  }
+
+  /// Welcome → free-trial page (pick a plan + buy, or dismiss) → into the
+  /// app. Only reachable while [kFreeTrialPageEnabled] is on.
+  Future<void> _openFreeTrial() async {
+    final weeks = _planDurationWeeks;
+    final raceName = _raceName;
+    // The plan that was actually saved, fine-tune sliders included. The reveal's
+    // projection is only the fallback for a failed materialise.
+    final weeklyKm =
+        _savedPlanWeeklyKm ??
+        [for (final w in _projection?.weeks ?? const []) w.effectiveKm];
+    final useMiles = UnitUtils.useMilesNotifier.value;
+    final summary = [
+      '$_runsPerWeek runs a week',
+      if (weeklyKm.isNotEmpty)
+        'peaks at ${UnitUtils.displayDistance(weeklyKm.reduce(max), useMiles).round()} '
+            '${UnitUtils.unitLabel(useMiles)}',
+      if (_longRunDayIndex != null)
+        'long runs ${fullDayName(_longRunDayIndex!)}s',
+    ].join(' · ');
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => FreeTrialScreen(
+          title: raceName == null
+              ? 'Your $weeks-week plan'
+              : '$weeks weeks to the $raceName',
+          summary: summary,
+          weeklyKm: weeklyKm,
+        ),
+      ),
+    );
+    widget.onComplete();
   }
 }
 
@@ -2037,29 +2182,31 @@ class _TopBarSlot extends StatelessWidget {
   final bool visible;
   final double progress;
   final VoidCallback onBack;
+  final VoidCallback? onClose;
 
   const _TopBarSlot({
     required this.visible,
     required this.progress,
     required this.onBack,
+    this.onClose,
   });
 
   @override
   Widget build(BuildContext context) {
     if (!visible) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 12, 16, 0),
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: onBack,
-            child: const Padding(
-              padding: EdgeInsets.all(8),
-              child: Icon(
-                PhosphorIconsRegular.caretLeft,
-                size: 18,
-                color: EC.textSecondary,
-              ),
+          IconButton(
+            key: const Key('onboarding-back'),
+            tooltip: 'Back',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: onBack,
+            icon: const Icon(
+              PhosphorIconsRegular.caretLeft,
+              size: 20,
+              color: EC.textSecondary,
             ),
           ),
           Expanded(
@@ -2076,7 +2223,22 @@ class _TopBarSlot extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 34),
+          onClose == null
+              ? const SizedBox(width: 48)
+              : IconButton(
+                  key: const Key('onboarding-close'),
+                  tooltip: 'Close',
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  onPressed: onClose,
+                  icon: const Icon(
+                    PhosphorIconsRegular.x,
+                    size: 20,
+                    color: EC.textSecondary,
+                  ),
+                ),
         ],
       ),
     );

@@ -140,7 +140,7 @@ class CoachMessageBuilder {
 
   String _buildReflectionText(CoachContext ctx) {
     if (ctx.isNewUser) {
-      return "First session. Max will start building a picture of your training as you log runs — the more you run, the sharper the coaching gets.";
+      return "First session. We'll start building a picture of your training as you log runs — the more you run, the sharper the coaching gets.";
     }
 
     if (ctx.hasBeenAway) {
@@ -167,7 +167,7 @@ class CoachMessageBuilder {
     }
 
     if (ctx.paceInsufficientData) {
-      return "Max is still reading your rhythm. A few more runs and the coaching will get a lot more specific to you.";
+      return "We're still reading your rhythm. A few more runs and the coaching will get a lot more specific to you.";
     }
 
     return "Consistent training is quietly compounding. You won't feel it day-to-day — but it's there.";
@@ -186,7 +186,7 @@ class CoachMessageBuilder {
         return "Easing back in properly. The goal today isn't fitness — it's re-establishing the habit.";
       }
       if (days >= 7) {
-        return "Max has dialled today back to bring you in gently — no need to make up for lost time.";
+        return "We've dialled today back to bring you in gently — no need to make up for lost time.";
       }
       return "Picking up right where you left off — the gap wasn't long enough to lose anything.";
     }
@@ -208,12 +208,12 @@ class CoachMessageBuilder {
   String _progressOpener(WorkoutIntent intent) {
     return switch (intent) {
       WorkoutIntent.endurance =>
-        "You've earned a longer run. Max is adding a little more distance today.",
+        "You've earned a longer run. We're adding a little more distance today.",
       WorkoutIntent.threshold =>
         "Your aerobic base is holding up well — time to ask a bit more from your threshold work.",
       WorkoutIntent.vo2max =>
         "Intervals have been landing well. One more rep in the set today — you're ready for it.",
-      _ => "The trend is positive — Max is nudging the load forward.",
+      _ => "The trend is positive — we're nudging the load forward.",
     };
   }
 
@@ -395,19 +395,19 @@ class CoachMessageBuilder {
 
     // ── Milestone messages ──────────────────────────────────────────────────
     if (totalRunsCompleted == 1) {
-      return "First one's in the bank. Max has what he needs — come back for the next session and watch the plan take shape.";
+      return "First one's in the bank. We have what we need — come back for the next session and watch the plan take shape.";
     }
     if (totalRunsCompleted == 5) {
       return "Five sessions done. You're past the point where most people quit. The habit is forming — protect it.";
     }
     if (totalRunsCompleted == 10) {
-      return "Ten runs with Max. That's not motivation — that's discipline. The compound interest on this starts now.";
+      return "Ten runs in. That's not motivation — that's discipline. The compound interest on this starts now.";
     }
     if (totalRunsCompleted == 25) {
       return "Twenty-five sessions. The consistency you've built here is worth more than any single workout in your plan.";
     }
     if (totalRunsCompleted == 50) {
-      return "Fifty runs. You've built something real — and the data Max has collected on you backs that up completely.";
+      return "Fifty runs. You've built something real — and the data from your runs backs that up completely.";
     }
 
     // ── Layer 3: Comparative signals ────────────────────────────────────────
@@ -504,9 +504,9 @@ class CoachMessageBuilder {
       ], runs);
     }
     return _pick([
-      "That easy run didn't feel easy. Max has noted the effort — if this keeps happening, the next session will reflect what your body is telling you.",
+      "That easy run didn't feel easy. We've noted the effort — if this keeps happening, the next session will reflect what your body is telling you.",
       "Harder than an easy run should be. Worth paying attention to — are you sleeping well? Eating enough between sessions?",
-      "Your easy pace felt hard today. Could be fatigue, heat, or just a rough day. Max will adjust if the pattern continues.",
+      "Your easy pace felt hard today. Could be fatigue, heat, or just a rough day. We'll adjust if the pattern continues.",
     ], runs);
   }
 
@@ -549,7 +549,7 @@ class CoachMessageBuilder {
       ], runs);
     }
     return _pick([
-      "You went past threshold today. The intensity was there — next time Max will hold the pace back to keep you in the right zone.",
+      "You went past threshold today. The intensity was there — next time we'll hold the pace back to keep you in the right zone.",
       "That was harder than threshold needs to be. The zone is narrow — you pushed past it, but the work still counts.",
       "Maxed out on effort there. Threshold delivers at 7-8 RPE — more doesn't help, it just costs you the next session.",
     ], runs);
@@ -558,7 +558,7 @@ class CoachMessageBuilder {
   String _postRunIntervals(int rpe, int runs) {
     if (rpe <= 6) {
       return _pick([
-        "Intervals felt manageable — which means there was more there. Max will nudge the intensity up next interval session.",
+        "Intervals felt manageable — which means there was more there. We'll nudge the intensity up next interval session.",
         "The reps felt controlled today. Push closer to your limit next time — the zone needs to be genuinely hard to get the adaptation.",
         "You had gas left at the end. Interval sessions should leave you with very little — next time, commit harder on each rep.",
       ], runs);

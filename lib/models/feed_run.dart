@@ -5,6 +5,7 @@
 // SocialService.fetchFriendsFeed from the `runs` + `profiles` tables.
 
 import '../utils/database_service.dart' show decodePolylineToPoints;
+import 'athlete_profile.dart';
 import 'run_photo.dart';
 import 'run_source.dart';
 
@@ -57,6 +58,10 @@ class FeedRun {
   /// they couldn't be loaded — the card then shows the route map as before.
   final List<RunPhoto> photos;
 
+  /// Up to three people (not the viewer) who cheered most recently — the
+  /// faces in "Mira and 2 others cheered". Empty when none / not loaded.
+  final List<AthleteProfile> recentReactors;
+
   const FeedRun({
     required this.runId,
     required this.athleteId,
@@ -82,6 +87,7 @@ class FeedRun {
     this.reactionCount = 0,
     this.viewerReacted = false,
     this.photos = const [],
+    this.recentReactors = const [],
   });
 
   /// Decoded `{lat, lng}` points for the route thumbnail. Empty when there's no
@@ -125,6 +131,7 @@ class FeedRun {
     int reactionCount = 0,
     bool viewerReacted = false,
     List<RunPhoto> photos = const [],
+    List<AthleteProfile> recentReactors = const [],
   }) {
     String? loc;
     if (profileRow != null) {
@@ -171,6 +178,7 @@ class FeedRun {
       reactionCount: reactionCount,
       viewerReacted: viewerReacted,
       photos: photos,
+      recentReactors: recentReactors,
     );
   }
 

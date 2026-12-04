@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_colors.dart';
@@ -46,10 +48,12 @@ import '../screens/paywall_screen.dart';
 import '../screens/plan_overview_screen.dart';
 import '../services/analytics_service.dart';
 import '../services/revenue_cat_service.dart';
+import '../services/notifications_service.dart';
 import '../services/weather_service.dart';
 import '../utils/plan_calendar.dart';
 import '../utils/plan_access.dart';
 import '../utils/plan_goal_copy.dart';
+import '../utils/temperature_unit.dart';
 import '../utils/unit_utils.dart';
 
 // Import the shortened onboarding for post-plan re-onboarding.
@@ -241,8 +245,8 @@ class WorkoutDisplayModel {
       category: WorkoutCategory.rest,
       title: 'Your first run is waiting',
       coachingReason:
-          "Max needs to see you run before building your plan. Head to the Run tab and log your first session.",
-      coachingWhy: "It only takes one run — Max will take it from there.",
+          "We need to see you run before building your plan. Head to the Run tab and log your first session.",
+      coachingWhy: "It only takes one run — we'll take it from there.",
       steps: [],
     );
   }
@@ -263,11 +267,16 @@ class WorkoutCard extends StatelessWidget {
   final VoidCallback? onTap;
   final bool locked;
 
+  /// The button's words. "View Workout" normally; "Open plan" when today's
+  /// details could not be built, so the card is never a dead end.
+  final String actionLabel;
+
   const WorkoutCard({
     super.key,
     required this.workout,
     this.onTap,
     this.locked = false,
+    this.actionLabel = 'View Workout',
   });
 
   WorkoutDisplayStyle get _style {
@@ -314,6 +323,21 @@ class WorkoutCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final card = _buildCard(context);
+    if (onTap == null) return card;
+    // The whole card opens the workout, not just the button.
+    return GestureDetector(
+      key: const Key('home-workout-card'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap!();
+      },
+      child: card,
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     final c = context.colors;
     return Container(
       decoration: glassCardDecoration(c),
@@ -358,32 +382,11 @@ class WorkoutCard extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               if (onTap != null)
-                SizedBox(
-                  width: double.infinity,
-                  child: GestureDetector(
-                    onTap: onTap == null
-                        ? null
-                        : () {
-                            HapticFeedback.mediumImpact();
-                            onTap!();
-                          },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: c.accent,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'Unlock Workout',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: c.onAccent,
-                        ),
-                      ),
-                    ),
-                  ),
+                _pill(
+                  context,
+                  key: const Key('home-unlock-workout'),
+                  label: 'Unlock Workout',
+                  fullWidth: true,
                 ),
             ] else ...[
               Text(
@@ -412,15 +415,20 @@ class WorkoutCard extends StatelessWidget {
                       ),
                     ),
                     if (onTap != null)
-                      GestureDetector(
-                        onTap: () {
+                      TextButton(
+                        key: const Key('home-view-completed'),
+                        onPressed: () {
                           HapticFeedback.selectionClick();
                           onTap!();
                         },
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          foregroundColor: c.textSecondary,
+                        ),
                         child: Text(
                           'View',
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                             color: c.textSecondary,
                           ),
@@ -448,48 +456,69 @@ class WorkoutCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     if (!_isEmpty && onTap != null)
-                      GestureDetector(
-                        onTap: onTap == null
-                            ? null
-                            : () {
-                                HapticFeedback.mediumImpact();
-                                onTap!();
-                              },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: c.heroGradient,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'View Workout',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
-                              const SizedBox(width: 5),
-                              const Icon(
-                                PhosphorIconsRegular.arrowRight,
-                                size: 13,
-                                color: Colors.white,
-                              ),
-                            ],
-                          ),
-                        ),
+                      _pill(
+                        context,
+                        key: const Key('home-view-workout'),
+                        label: actionLabel,
                       ),
                   ],
                 ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+
+  /// The app's primary CTA: a 28px-radius gradient pill, at least 44px tall.
+  Widget _pill(
+    BuildContext context, {
+    required Key key,
+    required String label,
+    bool fullWidth = false,
+  }) {
+    final c = context.colors;
+    return SizedBox(
+      width: fullWidth ? double.infinity : null,
+      height: fullWidth ? 52 : 44,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: c.heroGradient,
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: TextButton(
+          key: key,
+          onPressed: () {
+            HapticFeedback.mediumImpact();
+            onTap!();
+          },
+          style: TextButton.styleFrom(
+            foregroundColor: c.onAccent,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            minimumSize: const Size(44, 44),
+            shape: const StadiumBorder(),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: c.onAccent,
+                ),
+              ),
+              if (!fullWidth) ...[
+                const SizedBox(width: 6),
+                Icon(
+                  PhosphorIconsRegular.arrowRight,
+                  size: 14,
+                  color: c.onAccent,
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -565,6 +594,37 @@ class _HomeScreenState extends State<HomeScreen>
   WorkoutDisplayModel? _workoutModel;
   bool _isLoading = true;
 
+  /// The last load threw before it finished. With no plan on screen Home
+  /// shows "Couldn't load your plan" + Try again — never the "Build your
+  /// plan" hero, which would tell a user with a plan that they have none.
+  bool _loadFailed = false;
+
+  // ── Loading-screen timing (UX guidance: skeleton up to ~10 s, a "still
+  // loading" note once the wait gets long, a real error with retry at the
+  // ~15 s edge — never an endless loader, never an instant error). ────────
+  /// All network steps of one load share this limit, then Home renders from
+  /// what is saved on the phone.
+  static const _networkBudget = Duration(seconds: 10);
+
+  /// When the loading screen shows "Still loading…".
+  static const _slowLoadAfter = Duration(seconds: 8);
+
+  /// When the loading screen gives up and shows the error card.
+  static const _giveUpAfter = Duration(seconds: 15);
+
+  /// Pause between quiet retries while the loading screen is up.
+  static const _retryDelay = Duration(seconds: 2);
+
+  /// When the current loading screen appeared; null when none is showing.
+  DateTime? _loadingScreenSince;
+  Timer? _slowLoadTimer;
+  Timer? _giveUpTimer;
+  Timer? _retryTimer;
+  bool _slowLoad = false;
+
+  /// Pending follow requests — the dot on the bell (same as Feed).
+  int _pendingRequests = 0;
+
   /// Serialises loads: never two at once, and a refresh requested mid-load
   /// (e.g. a run completing) runs once more afterwards instead of being lost.
   late final SerialRefresh _refresh = SerialRefresh(_loadDataOnce);
@@ -591,7 +651,7 @@ class _HomeScreenState extends State<HomeScreen>
     category: WorkoutCategory.easy,
     title: 'Preparing your plan',
     coachingReason:
-        "Max is finishing your training plan. Give it a moment and pull to "
+        "We're finishing your training plan. Give it a moment and pull to "
         "refresh — your first session will appear right here.",
     steps: [],
   );
@@ -677,6 +737,7 @@ class _HomeScreenState extends State<HomeScreen>
     UnitUtils.useMilesNotifier.addListener(_onUnitPrefChanged);
     _userName = UserNameService.nameNotifier.value;
     UserNameService.nameNotifier.addListener(_onNameChanged);
+    NotificationsService.instance.seenTick.addListener(_loadPendingRequests);
   }
 
   void _onNameChanged() {
@@ -704,6 +765,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    _stopLoadingScreenTimers();
+    NotificationsService.instance.seenTick.removeListener(_loadPendingRequests);
     UnitUtils.useMilesNotifier.removeListener(_onUnitPrefChanged);
     UserNameService.nameNotifier.removeListener(_onNameChanged);
     super.dispose();
@@ -750,32 +813,33 @@ class _HomeScreenState extends State<HomeScreen>
     final forceCloudRestore = _forceCloudRestorePending;
     _forceCloudRestorePending = false;
     if (!_hasLoadedOnce) setState(() => _isLoading = true);
+    if (_isLoading) _startLoadingScreenClock();
+    _loadFailed = false;
+    unawaited(_loadPendingRequests());
 
     try {
       await EngineMemoryService().migrateFirstRunDateIfNeeded();
+      // Network steps run side by side under ONE shared limit (was three
+      // 8 s waits in a row — up to ~24 s of loader offline). Each is guarded
+      // on its own: an outage or hung DNS lookup in one never stops the
+      // purely-local logic below (today's workout, the plan, consistency
+      // stats) from rendering from what is saved on the phone. A step that
+      // overruns keeps finishing in the background.
       await Future.wait([
-        _restoreFromCloudIfNeeded(force: forceCloudRestore),
-        _loadSettings(),
+        _withinNetworkBudget(
+          'Cloud run restore',
+          _restoreFromCloudIfNeeded(force: forceCloudRestore),
+        ),
+        _withinNetworkBudget('Settings', _loadSettings()),
+        _withinNetworkBudget(
+          'Cloud coaching state restore',
+          _restoreCloudCoachingState(),
+        ),
+        _withinNetworkBudget(
+          'Profile hydration',
+          _hydrateLocalProfileFromCloud(),
+        ),
       ]);
-      // Each cloud step below is independently guarded — a Supabase
-      // outage or a hung DNS lookup on this one step must not prevent the
-      // purely-local logic further down (today's materialised workout,
-      // the active plan, consistency stats) from still running and
-      // rendering the dashboard from cache.
-      try {
-        await _restoreCloudCoachingState().timeout(const Duration(seconds: 8));
-      } catch (e) {
-        debugPrint(
-          '[HomeScreen] Cloud coaching state restore failed/timed out: $e',
-        );
-      }
-      try {
-        await _hydrateLocalProfileFromCloud().timeout(
-          const Duration(seconds: 8),
-        );
-      } catch (e) {
-        debugPrint('[HomeScreen] Profile hydration failed/timed out: $e');
-      }
       CloudSyncService.instance.syncPendingRuns();
       _syncLocalProfileToCloud();
       _trainingDayIndices = await TrainingDaysService.loadOrDefault(4);
@@ -1025,11 +1089,25 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       _consistencyData = await ConsistencyService.compute();
+      // Reached the end: clears a give-up the 15 s watchdog set while this
+      // load was still running, so the late result replaces the error card.
+      _loadFailed = false;
     } catch (e) {
       debugPrint('Error loading data: $e');
+      _loadFailed = true;
+      // A plan is already on screen: keep it, just say the refresh failed.
+      if (mounted && _engineMemory?.hasRacePlan == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              "Couldn't refresh your plan. Pull down to try again.",
+            ),
+          ),
+        );
+      }
     } finally {
       _hasLoadedOnce = true;
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) _settleLoadingScreen();
     }
 
     // Fire-and-forget — never blocks initial paint, chip just appears late.
@@ -1038,6 +1116,99 @@ class _HomeScreenState extends State<HomeScreen>
     ) {
       if (mounted && weather != null) setState(() => _weather = weather);
     });
+  }
+
+  Future<void> _loadPendingRequests() async {
+    try {
+      // Requests + cheers/comments/followers since Notifications was last
+      // opened.
+      final count = await NotificationsService.instance.unreadCount();
+      if (mounted && count != _pendingRequests) {
+        setState(() => _pendingRequests = count);
+      }
+    } catch (_) {
+      // Best-effort: a failed lookup (offline, signed out) shows no dot.
+    }
+  }
+
+  Future<void> _openNotifications() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+    );
+    // Requests may have been accepted or declined in there.
+    if (mounted) unawaited(_loadPendingRequests());
+  }
+
+  /// "Try again" on the load-error card: back to the loading screen with a
+  /// fresh 15 s clock.
+  Future<void> _retryLoad() async {
+    HapticFeedback.mediumImpact();
+    _stopLoadingScreenTimers();
+    setState(() {
+      _isLoading = true;
+      _loadFailed = false;
+    });
+    await loadData(forceCloudRestore: true);
+  }
+
+  Future<void> _withinNetworkBudget(String step, Future<void> work) async {
+    try {
+      await work.timeout(_networkBudget);
+    } catch (e) {
+      debugPrint('[HomeScreen] $step failed/timed out: $e');
+    }
+  }
+
+  /// Starts the 8 s "Still loading…" and 15 s give-up timers for the loading
+  /// screen, once per loading screen (quiet retries keep the same clock).
+  void _startLoadingScreenClock() {
+    if (_loadingScreenSince != null) return;
+    _loadingScreenSince = DateTime.now();
+    _slowLoad = false;
+    _slowLoadTimer = Timer(_slowLoadAfter, () {
+      if (mounted && _isLoading) setState(() => _slowLoad = true);
+    });
+    // Watchdog: a load that hangs (not just fails) still ends in the error
+    // card. If it finishes later, the plan replaces the card.
+    _giveUpTimer = Timer(_giveUpAfter, () {
+      if (!mounted || !_isLoading) return;
+      _stopLoadingScreenTimers();
+      setState(() {
+        _isLoading = false;
+        _loadFailed = true;
+      });
+    });
+  }
+
+  void _stopLoadingScreenTimers() {
+    _slowLoadTimer?.cancel();
+    _giveUpTimer?.cancel();
+    _retryTimer?.cancel();
+    _slowLoadTimer = _giveUpTimer = _retryTimer = null;
+    _loadingScreenSince = null;
+    _slowLoad = false;
+  }
+
+  /// End of a load. A failure with no plan on screen retries quietly while
+  /// the loading screen is inside its 15 s window; otherwise the screen
+  /// settles on the dashboard (or the error card).
+  void _settleLoadingScreen() {
+    final since = _loadingScreenSince;
+    final noPlanOnScreen = _engineMemory?.hasRacePlan != true;
+    if (_loadFailed &&
+        noPlanOnScreen &&
+        _isLoading &&
+        since != null &&
+        DateTime.now().difference(since) + _retryDelay < _giveUpAfter) {
+      _retryTimer?.cancel();
+      _retryTimer = Timer(_retryDelay, () {
+        if (mounted && _isLoading) loadData();
+      });
+      return;
+    }
+    _stopLoadingScreenTimers();
+    setState(() => _isLoading = false);
   }
 
   // ── Post-plan actions ──────────────────────────────────────────────────────
@@ -1151,6 +1322,7 @@ class _HomeScreenState extends State<HomeScreen>
     final prompt = _adaptationPrompt;
     if (prompt == null) return;
     HapticFeedback.lightImpact();
+    final previousKey = _adaptationHandledKey;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_adaptationHandledKeyPref, prompt.rangeKey);
     _adaptationHandledKey = prompt.rangeKey;
@@ -1163,6 +1335,38 @@ class _HomeScreenState extends State<HomeScreen>
     );
     if (!mounted) return;
     setState(() => _adaptationPrompt = null);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Suggestion dismissed.'),
+          duration: const Duration(seconds: 5),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => _undoDismissAdaptation(prompt, previousKey),
+          ),
+        ),
+      );
+  }
+
+  /// Undo on the "Suggestion dismissed." snackbar: forget the dismissal and
+  /// put the card back.
+  Future<void> _undoDismissAdaptation(
+    AdaptationPrompt prompt,
+    String? previousKey,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (previousKey == null) {
+      await prefs.remove(_adaptationHandledKeyPref);
+    } else {
+      await prefs.setString(_adaptationHandledKeyPref, previousKey);
+    }
+    _adaptationHandledKey = previousKey;
+    Analytics.capture(
+      'plan_adaptation_dismiss_undone',
+      properties: {'window': prompt.missedWindow.name},
+    );
+    if (mounted) setState(() => _adaptationPrompt = prompt);
   }
 
   // ── Cloud / profile helpers (unchanged) ───────────────────────────────────
@@ -1534,12 +1738,8 @@ class _HomeScreenState extends State<HomeScreen>
               GlassHeaderAction(
                 icon: PhosphorIconsRegular.bell,
                 tooltip: 'Notifications',
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const NotificationsScreen(),
-                  ),
-                ),
+                badgeCount: _pendingRequests,
+                onPressed: _openNotifications,
               ),
             ],
           ),
@@ -1550,9 +1750,7 @@ class _HomeScreenState extends State<HomeScreen>
       // space for us — push content below the status bar + app bar manually.
       body: Padding(
         padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top + 76),
-        child: _isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : _buildDashboardContent(),
+        child: _isLoading ? _buildLoadingSkeleton() : _buildDashboardContent(),
       ),
     );
   }
@@ -1577,7 +1775,11 @@ class _HomeScreenState extends State<HomeScreen>
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   _buildSectionLabel("TODAY'S WORKOUT"),
-                  if (_weather != null) _buildWeatherChip(),
+                  if (_weather != null)
+                    ValueListenableBuilder<bool>(
+                      valueListenable: TemperatureUnit.useFahrenheitNotifier,
+                      builder: (_, _, _) => _buildWeatherChip(),
+                    ),
                 ],
               ),
               const SizedBox(height: 10),
@@ -1609,6 +1811,8 @@ class _HomeScreenState extends State<HomeScreen>
                   onStartNextPlan: _onStartNextPlan,
                   onRemindLater: _onRemindLater,
                 )
+              else if (_loadFailed && _engineMemory?.hasRacePlan != true)
+                _buildLoadError()
               else if (_engineMemory?.hasRacePlan != true) ...[
                 BuildPlanHeroCard(onStartPlan: _onStartNewPlan),
                 const SizedBox(height: 12),
@@ -1622,18 +1826,7 @@ class _HomeScreenState extends State<HomeScreen>
                     // Same lock rule as the day-dots and PlanOverviewScreen
                     // (isPlanWeekLocked): weeks 1–2 are free, week 3+ needs
                     // premium. Rest days are never locked — nothing to gate.
-                    final currentWeekNumber = _engineMemory?.racePlan
-                        ?.currentWeekNumber(DateTime.now());
-                    final workoutWeekNumber =
-                        _thisWeekMaterialized?.weekNumber ?? currentWeekNumber;
-                    final isWorkoutLocked =
-                        workoutWeekNumber != null &&
-                        isPlanWeekLocked(
-                          weekNumber: workoutWeekNumber,
-                          isPro: isPro,
-                        ) &&
-                        (_workoutModel != null &&
-                            _workoutModel!.category != WorkoutCategory.rest);
+                    final isWorkoutLocked = _isTodayLocked(isPro);
 
                     return WorkoutCard(
                       workout:
@@ -1655,33 +1848,18 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                               ),
                             )
-                          : (_coachMessage != null
-                                ? () {
-                                    showPreRunCheck(
-                                      context: context,
-                                      coachMessage: _coachMessage!,
-                                      onProceed: (scaled) => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => PreRunBriefingScreen(
-                                            coachMessage: scaled,
-                                            onGoToRun: () =>
-                                                widget.onNavigateToRun?.call(),
-                                            scheduledContext: _scheduledContext,
-                                            // Link Activity / Skip changed the
-                                            // plan — refresh THIS WEEK and
-                                            // Coaching Insights (same as the
-                                            // day-tap path).
-                                            onPlanChanged: () {
-                                              if (mounted) loadData();
-                                            },
-                                          ),
-                                        ),
-                                      ),
-                                      onSkip: _handleSkip,
-                                    );
-                                  }
-                                : null),
+                          : _coachMessage != null
+                          ? _openTodaysWorkout
+                          // No workout details (plan still building, or the
+                          // read failed): open the plan instead of leaving
+                          // the card with no way in. Rest days have nothing
+                          // to open.
+                          : identical(_workoutModel, _planResolvingModel)
+                          ? _openPlanOverview
+                          : null,
+                      actionLabel: _coachMessage != null
+                          ? 'View Workout'
+                          : 'Open plan',
                     );
                   },
                 ),
@@ -1698,9 +1876,8 @@ class _HomeScreenState extends State<HomeScreen>
                       child: TextButton(
                         onPressed: _openManagePlan,
                         style: TextButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(44, 44),
                           foregroundColor: context.colors.textSecondary,
                         ),
                         child: Row(
@@ -1709,7 +1886,7 @@ class _HomeScreenState extends State<HomeScreen>
                             Text(
                               'Manage Plan',
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: context.colors.textSecondary,
                               ),
@@ -1770,21 +1947,277 @@ class _HomeScreenState extends State<HomeScreen>
       WeatherCondition.snow => PhosphorIconsRegular.snowflake,
       WeatherCondition.fog => PhosphorIconsRegular.cloudFog,
     };
-    return Row(
+    final temp = TemperatureUnit.format(weather.tempC);
+    // Tap → today's briefing, which has the full weather card. Not tappable
+    // on a rest / locked / no-workout day (nothing to open, or paywalled).
+    final canOpen =
+        _coachMessage != null &&
+        !_isTodayLocked(RevenueCatService.isProNotifier.value);
+    final chip = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 13, color: c.textTertiary),
+        Icon(icon, size: 14, color: c.textTertiary),
         const SizedBox(width: 4),
         Text(
-          '${weather.tempC.round()}°C',
+          temp,
           style: TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
             color: c.textTertiary,
             letterSpacing: 0.2,
           ),
         ),
+        if (canOpen) ...[
+          const SizedBox(width: 2),
+          Icon(PhosphorIconsRegular.caretRight, size: 12, color: c.textFaint),
+        ],
       ],
+    );
+    return Semantics(
+      button: canOpen,
+      label: canOpen
+          ? 'Weather $temp. Opens today\'s workout briefing'
+          : 'Weather $temp',
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: const Key('home-weather-chip'),
+        behavior: HitTestBehavior.opaque,
+        onTap: canOpen ? _openTodaysWorkout : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+          child: Align(
+            widthFactor: 1,
+            heightFactor: 1,
+            alignment: Alignment.centerRight,
+            child: chip,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Weeks 1–2 are free, week 3+ needs Pro (same rule as the day dots and
+  /// PlanOverviewScreen). Rest days are never locked.
+  bool _isTodayLocked(bool isPro) {
+    final currentWeekNumber = _engineMemory?.racePlan?.currentWeekNumber(
+      DateTime.now(),
+    );
+    final workoutWeekNumber =
+        _thisWeekMaterialized?.weekNumber ?? currentWeekNumber;
+    return workoutWeekNumber != null &&
+        isPlanWeekLocked(weekNumber: workoutWeekNumber, isPro: isPro) &&
+        _workoutModel != null &&
+        _workoutModel!.category != WorkoutCategory.rest;
+  }
+
+  /// Today's workout → pre-run check → briefing. Card, button and weather
+  /// chip all land here.
+  void _openTodaysWorkout() {
+    final msg = _coachMessage;
+    if (msg == null) return;
+    showPreRunCheck(
+      context: context,
+      coachMessage: msg,
+      onProceed: (scaled) => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PreRunBriefingScreen(
+            coachMessage: scaled,
+            onGoToRun: () => widget.onNavigateToRun?.call(),
+            scheduledContext: _scheduledContext,
+            // Link Activity / Skip changed the plan — refresh THIS WEEK and
+            // Coaching Insights (same as the day-tap path).
+            onPlanChanged: () {
+              if (mounted) loadData();
+            },
+          ),
+        ),
+      ),
+      onSkip: _handleSkip,
+    );
+  }
+
+  /// Shown instead of "Build your plan" when the load failed and no plan is
+  /// on screen.
+  Widget _buildLoadError() {
+    final c = context.colors;
+    return Container(
+      key: const Key('home-load-error'),
+      width: double.infinity,
+      decoration: glassCardDecoration(c),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            PhosphorIconsRegular.cloudWarning,
+            size: 28,
+            color: c.textSecondary,
+          ),
+          const SizedBox(height: 14),
+          Text(
+            "Couldn't load your plan",
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: c.textPrimary,
+              letterSpacing: -0.4,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Check your internet connection and try again.',
+            style: TextStyle(fontSize: 14, height: 1.4, color: c.textSecondary),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: c.heroGradient,
+                borderRadius: BorderRadius.circular(28),
+              ),
+              child: TextButton(
+                key: const Key('home-load-retry'),
+                onPressed: _retryLoad,
+                style: TextButton.styleFrom(
+                  foregroundColor: c.onAccent,
+                  shape: const StadiumBorder(),
+                ),
+                child: Text(
+                  'Try again',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: c.onAccent,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// First-load placeholder: the shapes of the workout card and THIS WEEK
+  /// strip instead of a bare spinner.
+  Widget _buildLoadingSkeleton() {
+    final c = context.colors;
+    Widget bar(double w, double h) => Container(
+      width: w,
+      height: h,
+      decoration: BoxDecoration(
+        color: c.divider,
+        borderRadius: BorderRadius.circular(4),
+      ),
+    );
+    return Semantics(
+      label: _slowLoad
+          ? 'Still loading your plan. This is taking longer than usual.'
+          : 'Loading your plan',
+      excludeSemantics: true,
+      child: SingleChildScrollView(
+        key: const Key('home-loading-skeleton'),
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            bar(110, 11),
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              decoration: glassCardDecoration(c),
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  bar(70, 22),
+                  const SizedBox(height: 18),
+                  bar(200, 30),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: bar(140, 14),
+                        ),
+                      ),
+                      Container(
+                        width: 130,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: c.divider,
+                          borderRadius: BorderRadius.circular(28),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            if (_slowLoad) ...[
+              const SizedBox(height: 14),
+              Row(
+                key: const Key('home-still-loading'),
+                children: [
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: c.textTertiary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Still loading… this is taking longer than usual.',
+                      style: TextStyle(fontSize: 13, color: c.textSecondary),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 24),
+            bar(80, 11),
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              height: 190,
+              decoration: glassCardDecoration(c),
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 30),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (var i = 0; i < 7; i++)
+                        Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: c.divider,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const Spacer(),
+                  bar(90, 14),
+                  const SizedBox(height: 10),
+                  bar(double.infinity, 3),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1960,29 +2393,7 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
     if (planRemoved == true && mounted) {
-      // Drop every plan-derived field right now and render the empty state
-      // immediately. Deliberately no waiting on, or re-triggering of,
-      // loadData(): a load already in flight (fired by ManagePlanScreen) reads
-      // the freshly-reset memory itself and its `finally` clears the spinner.
-      setState(() {
-        _isLoading = false;
-        _engineMemory = _engineMemory?.copyWith(
-          clearRacePlan: true,
-          clearActivePlan: true,
-        );
-        _activePlan = null;
-        _workoutModel = null;
-        _coachMessage = null;
-        _scheduledContext = null;
-        _thisWeekMaterialized = null;
-        _insightsPlan = null;
-        _thisWeekPlanId = null;
-        _thisWeekPlanBuiltAt = null;
-        _thisWeekPlanStartDate = null;
-        _adaptationPrompt = null;
-        _raceDate = null;
-        _showPlanComplete = false;
-      });
+      _clearPlanFromScreen();
       return;
     }
     // Plan edited but not removed: reload from this screen's own awaited
@@ -1990,20 +2401,49 @@ class _HomeScreenState extends State<HomeScreen>
     if (mounted) await loadData();
   }
 
-  void _openPlanOverview() {
+  /// Drop every plan-derived field right now and render the empty state
+  /// immediately. Deliberately no waiting on, or re-triggering of,
+  /// loadData(): a load already in flight (fired by ManagePlanScreen) reads
+  /// the freshly-reset memory itself and its `finally` clears the spinner.
+  void _clearPlanFromScreen() {
+    setState(() {
+      _isLoading = false;
+      _engineMemory = _engineMemory?.copyWith(
+        clearRacePlan: true,
+        clearActivePlan: true,
+      );
+      _activePlan = null;
+      _workoutModel = null;
+      _coachMessage = null;
+      _scheduledContext = null;
+      _thisWeekMaterialized = null;
+      _insightsPlan = null;
+      _thisWeekPlanId = null;
+      _thisWeekPlanBuiltAt = null;
+      _thisWeekPlanStartDate = null;
+      _adaptationPrompt = null;
+      _raceDate = null;
+      _showPlanComplete = false;
+    });
+  }
+
+  Future<void> _openPlanOverview() async {
     HapticFeedback.lightImpact();
     final racePlan = _engineMemory?.racePlan;
     if (racePlan == null) return;
-    Navigator.of(context).push(
+    // `true` = the plan was removed via the overview's Manage button.
+    final planRemoved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => PlanOverviewScreen(
           racePlan: racePlan,
           useMiles: UnitUtils.useMilesNotifier.value,
           trainingDayIndices: _trainingDayIndices,
           longRunDayIndex: _engineMemory?.longRunDayIndex,
+          onPlanChanged: loadData,
         ),
       ),
     );
+    if (planRemoved == true && mounted) _clearPlanFromScreen();
   }
 
   /// Same week lock as PlanOverviewScreen ([isPlanWeekLocked]): weeks 1–2 are

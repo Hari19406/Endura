@@ -1022,6 +1022,25 @@ class DatabaseService {
     );
   }
 
+  /// The local run uploaded as Supabase `runs.id` [cloudId] (column
+  /// `cloud_id`, DB v17), or null when this phone doesn't have it.
+  Future<RunRecord?> getRunByCloudId(int cloudId) async {
+    try {
+      final db = await database;
+      final rows = await db.query(
+        'runs',
+        where: 'cloud_id = ?',
+        whereArgs: [cloudId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return null;
+      return RunRecord.fromMap(rows.first);
+    } catch (e) {
+      debugPrint('[DB] getRunByCloudId error: $e');
+      return null;
+    }
+  }
+
   Future<RunRecord?> getRunById(int id) async {
     try {
       final db = await database;

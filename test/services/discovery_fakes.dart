@@ -131,6 +131,10 @@ class FakeDiscoveryStore implements DiscoveryStore {
   bool failSuggest = false;
   bool failEdges = false;
 
+  /// Fails only the friends-of-friends / city reads (one section).
+  bool failMutual = false;
+  bool failNearby = false;
+
   int searchCalls = 0;
   int suggestCalls = 0;
   int edgeCalls = 0;
@@ -199,5 +203,50 @@ class FakeDiscoveryStore implements DiscoveryStore {
       for (final (f, t) in world.pending)
         if (near(f, t)) (follower: f, following: t, status: 'pending'),
     ];
+  }
+
+  @override
+  Future<Set<String>> followerIds(String me, {required int limit}) async => {
+    for (final (f, t) in world.edges)
+      if (t == me) f,
+  }.take(limit).toSet();
+
+  @override
+  Future<List<(String, String)>> acceptedEdgesFrom(
+    List<String> followerIds, {
+    required int limit,
+  }) async {
+    if (failMutual) throw Exception('mutual failed');
+    return [
+      for (final e in world.edges)
+        if (followerIds.contains(e.$1)) e,
+    ].take(limit).toList();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> profilesByIds(List<String> ids) async => [
+    for (final id in ids)
+      if (world.profiles[id] != null) world.profiles[id]!,
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> inCity(
+    String city, {
+    required Set<String> excludeIds,
+    required int limit,
+  }) async {
+    if (failNearby) throw Exception('nearby failed');
+    final rows =
+        _visible(excludeIds)
+            .where(
+              (p) =>
+                  (p['city'] as String?)?.toLowerCase() == city.toLowerCase(),
+            )
+            .toList()
+          ..sort(
+            (a, b) =>
+                (b['total_runs'] as int).compareTo(a['total_runs'] as int),
+          );
+    return rows.take(limit).toList();
   }
 }

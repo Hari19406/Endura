@@ -98,7 +98,11 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
                   trailing: AnimatedRotation(
                     turns: _expanded ? 0.5 : 0,
                     duration: const Duration(milliseconds: 200),
-                    child: Icon(PhosphorIconsRegular.caretDown, size: 22, color: p.label),
+                    child: Icon(
+                      PhosphorIconsRegular.caretDown,
+                      size: 22,
+                      color: p.label,
+                    ),
                   ),
                 ),
                 _heatImpact(c, p, report),
@@ -287,7 +291,7 @@ class _WeatherPerformanceCardState extends State<WeatherPerformanceCard> {
                   child: Text(
                     '${all[i].label}\nn=${hr ? all[i].hrRuns : all[i].runCount}',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 10, color: p.label, height: 1.2),
+                    style: TextStyle(fontSize: 11, color: p.label, height: 1.2),
                   ),
                 );
               },

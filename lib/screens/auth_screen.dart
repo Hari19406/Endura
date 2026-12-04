@@ -6,6 +6,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../utils/legal_links.dart';
 import '../services/analytics_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -43,11 +44,9 @@ class _AuthScreenState extends State<AuthScreen> {
   final _passwordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
-  // ── Legal URLs — replace with your actual hosted URLs ─────────────────────
-  static const _termsUrl =
-      'https://laced-drill-6ab.notion.site/Terms-of-Service-for-Endura-3862582d8c2d80358fcfcc0442194dc7';
-  static const _privacyUrl =
-      'https://sites.google.com/view/enduraprivacypolicy';
+  // ── Legal URLs (shared with Settings and the paywall) ──────────────────
+  static const _termsUrl = kTermsOfServiceUrl;
+  static const _privacyUrl = kPrivacyPolicyUrl;
 
   // ── Theme tokens ──────────────────────────────────────────────────────────
   static const _bg = Color(0xFF000000);

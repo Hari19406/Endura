@@ -68,6 +68,8 @@ dependencies:
   google_fonts: ^6.2.1
   phosphor_flutter: ^2.1.0
   cached_network_image: ^3.4.1
+  wakelock_plus: ^1.5.2
+  package_info_plus: ^9.0.1
 
 dev_dependencies:
   flutter_test:

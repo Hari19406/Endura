@@ -66,16 +66,16 @@ void main() {
       await tester.pumpWidget(_host(_run()));
 
       // Card starts un-reacted.
-      expect(find.text('Be the first to react'), findsOneWidget);
+      expect(find.text('Be the first to cheer'), findsOneWidget);
 
       await tester.tap(find.byType(RunFeedCard));
       await tester.pumpAndSettle();
 
       // No live Supabase session in a widget test, so the persist call always
       // fails and the optimistic reaction rolls back — settle captures both.
-      await tester.tap(find.text('React'));
+      await tester.tap(find.byKey(const Key('activity-cheer')));
       await tester.pumpAndSettle();
-      expect(find.text('React'), findsOneWidget);
+      expect(find.text('Be the first to cheer'), findsOneWidget);
       expect(
         find.textContaining("Couldn't update your reaction"),
         findsOneWidget,
@@ -87,7 +87,7 @@ void main() {
       // Back on the card — it reflects the *final* (rolled-back) state via
       // onReactedChanged, not a stale optimistic one, with no pop-result
       // round trip needed.
-      expect(find.text('Be the first to react'), findsOneWidget);
+      expect(find.text('Be the first to cheer'), findsOneWidget);
     },
   );
 }

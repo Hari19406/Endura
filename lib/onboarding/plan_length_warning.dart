@@ -67,8 +67,8 @@ PlanLengthWarning? raceRunwayWarning(PlanRunway runway, String goal) {
     title: 'Short build for a $label',
     body:
         'Mileage has to rise gradually, and you still need easier weeks to '
-        'taper before race day. With ${runway.weeksAvailable} weeks, Max '
-        'shortens every phase: a quicker ramp and less time at peak '
+        'taper before race day. With ${runway.weeksAvailable} weeks, we '
+        'shorten every phase: a quicker ramp and less time at peak '
         'volume.'
         '${belowMinimum ? ' Under ${runway.minimumWeeks} weeks there is not '
                   'enough time to build new fitness, so the plan mainly '

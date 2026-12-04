@@ -13,6 +13,7 @@ import '../screens/athlete_list_screen.dart' show AthleteAvatar;
 import '../services/revenue_cat_service.dart';
 import '../services/social_service.dart' show FollowState;
 import '../theme/app_colors.dart';
+import 'tappable.dart';
 
 /// Compact "PRO" pill shown next to a Pro athlete's name.
 class _ProBadge extends StatelessWidget {
@@ -33,13 +34,13 @@ class _ProBadge extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(PhosphorIconsRegular.crown, size: 11, color: gold),
+            Icon(PhosphorIconsFill.sparkle, size: 11, color: gold),
             const SizedBox(width: 3),
             Text(
               'PRO',
               style: TextStyle(
                 color: gold,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.6,
               ),
@@ -208,52 +209,52 @@ class AthleteProfileHeader extends StatelessWidget {
   Widget _actionButton(BuildContext context) {
     final c = context.colors;
     if (isSelf) {
-      return GestureDetector(
+      return Tappable(
+        key: const Key('profile-edit-button'),
         onTap: onEditProfile,
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: c.surface,
-            border: Border.all(color: c.border),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Text(
-            'Edit Profile',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: c.textPrimary,
-            ),
+        semanticLabel: 'Edit profile',
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: c.surface,
+          border: Border.all(color: c.border),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          'Edit Profile',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: c.textPrimary,
           ),
         ),
       );
     }
     final filled = followState == FollowState.none;
-    return GestureDetector(
+    final label = switch (followState) {
+      FollowState.following => 'Following',
+      FollowState.requested => 'Requested',
+      FollowState.none => 'Follow',
+    };
+    return Tappable(
       key: const Key('profile-follow-button'),
       onTap: onToggleFollow,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: filled ? c.accent : c.surface,
-          border: Border.all(color: filled ? c.accent : c.border),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
-          switch (followState) {
-            FollowState.following => 'Following',
-            FollowState.requested => 'Requested',
-            FollowState.none => 'Follow',
-          },
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            color: filled ? c.onAccent : c.textPrimary,
-          ),
+      semanticLabel: switch (followState) {
+        FollowState.following => 'Following. Tap to unfollow',
+        FollowState.requested => 'Follow requested. Tap to cancel',
+        FollowState.none => 'Follow',
+      },
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: filled ? c.accent : c.surface,
+        border: Border.all(color: filled ? c.accent : c.border),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: filled ? c.onAccent : c.textPrimary,
         ),
       ),
     );
@@ -269,26 +270,36 @@ class _StatCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Column(
-          children: [
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: c.textPrimary,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: 11, color: c.textTertiary)),
-          ],
+    final column = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: c.textPrimary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
-      ),
+        const SizedBox(height: 2),
+        Text(label, style: TextStyle(fontSize: 12, color: c.textTertiary)),
+      ],
+    );
+    // "Followers, 12" — read as one item; a button when it opens a list.
+    return Expanded(
+      child: onTap == null
+          ? Semantics(
+              label: '$label, $value',
+              excludeSemantics: true,
+              child: column,
+            )
+          : Tappable(
+              key: Key('profile-stat-${label.toLowerCase()}'),
+              onTap: onTap,
+              semanticLabel: '$label, $value',
+              child: column,
+            ),
     );
   }
 }

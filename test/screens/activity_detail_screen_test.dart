@@ -141,14 +141,14 @@ void main() {
       await tester.pumpWidget(
         _host(_minimalCloudActivity(), onReactedChanged: reported.add),
       );
-      await tester.tap(find.text('React'));
+      await tester.tap(find.byKey(const Key('activity-cheer')));
       await tester.pumpAndSettle();
 
       // RunFeedCard's own reaction test covers the intermediate optimistic
       // frame deterministically (via a controllable toggler seam); here it's
       // enough that both the optimistic call and the rollback correction fire.
       expect(reported, [true, false]);
-      expect(find.text('React'), findsOneWidget);
+      expect(find.text('Be the first to cheer'), findsOneWidget);
     },
   );
 

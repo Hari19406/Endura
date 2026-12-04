@@ -31,10 +31,9 @@ void _mockSqfliteChannel() {
       });
 }
 
-/// The dashboard's full-screen loading state: a bare centred spinner.
-final _fullScreenSpinner = find.byWidgetPredicate(
-  (w) => w is Center && w.child is CircularProgressIndicator,
-);
+/// The dashboard's first-load state: placeholder shapes of the workout card
+/// and week strip (was a bare centred spinner).
+final _fullScreenSpinner = find.byKey(const Key('home-loading-skeleton'));
 
 Future<void> _settleLoad(WidgetTester t) async {
   // Cloud steps run against their 8 s timeouts (no backend in tests).
@@ -106,5 +105,52 @@ void main() {
       }
     }
     expect(sawRefreshSpinner, isTrue);
+  });
+
+  testWidgets('a failing first load stays on the loading screen, says '
+      '"Still loading" at 8 s, and shows the error only at 15 s', (t) async {
+    _dbHang = false;
+    _mockSqfliteChannel();
+    await t.pumpWidget(
+      MaterialApp(theme: AppTheme.dark, home: const HomeScreen()),
+    );
+    final stillLoading = find.byKey(const Key('home-still-loading'));
+    final error = find.byKey(const Key('home-load-error'));
+
+    // Fails fast, but retries quietly: no error card yet.
+    await t.pump(const Duration(seconds: 5));
+    expect(_fullScreenSpinner, findsOneWidget);
+    expect(stillLoading, findsNothing);
+    expect(error, findsNothing);
+
+    await t.pump(const Duration(seconds: 4)); // 9 s
+    expect(_fullScreenSpinner, findsOneWidget);
+    expect(stillLoading, findsOneWidget);
+    expect(error, findsNothing);
+
+    for (var i = 0; i < 16; i++) {
+      await t.pump(const Duration(milliseconds: 500)); // to 17 s
+    }
+    expect(_fullScreenSpinner, findsNothing);
+    expect(error, findsOneWidget);
+  });
+
+  testWidgets('a hung first load gives up at 15 s with the error card', (
+    t,
+  ) async {
+    _dbHang = true;
+    _mockSqfliteChannel();
+    await t.pumpWidget(
+      MaterialApp(theme: AppTheme.dark, home: const HomeScreen()),
+    );
+    await t.pump(const Duration(seconds: 14));
+    expect(_fullScreenSpinner, findsOneWidget);
+    expect(find.byKey(const Key('home-load-error')), findsNothing);
+
+    await t.pump(const Duration(seconds: 2));
+    await t.pump();
+    expect(_fullScreenSpinner, findsNothing);
+    expect(find.byKey(const Key('home-load-error')), findsOneWidget);
+    _dbHang = false;
   });
 }

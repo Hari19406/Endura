@@ -337,6 +337,27 @@ abstract class DiscoveryStore {
     String me,
     List<String> ids,
   );
+
+  /// Everyone who follows [me] (accepted), at most [limit].
+  Future<Set<String>> followerIds(String me, {required int limit});
+
+  /// Accepted follow edges `(follower, following)` whose follower is one of
+  /// [followerIds] — the people they follow. At most [limit] edges.
+  Future<List<(String, String)>> acceptedEdgesFrom(
+    List<String> followerIds, {
+    required int limit,
+  });
+
+  /// `public_profiles` rows for [ids], in any order.
+  Future<List<Map<String, dynamic>>> profilesByIds(List<String> ids);
+
+  /// Named athletes whose city is [city] (case-insensitive), most active
+  /// first, excluding [excludeIds] (may over-fetch like [mostActivePublic]).
+  Future<List<Map<String, dynamic>>> inCity(
+    String city, {
+    required Set<String> excludeIds,
+    required int limit,
+  });
 }
 
 class SupabaseDiscoveryStore implements DiscoveryStore {
@@ -358,16 +379,27 @@ class SupabaseDiscoveryStore implements DiscoveryStore {
     required int limit,
   }) async {
     final safe = query.replaceAll('%', r'\%').replaceAll('_', r'\_');
-    var filter = _c
-        .from('public_profiles')
-        .select(kPublicProfileColumns)
-        .not('display_name', 'is', null)
-        .ilike('display_name', '%$safe%');
-    if (excludeIds.isNotEmpty) {
-      filter = filter.not('id', 'in', _inList(excludeIds));
+    Future<List<Map<String, dynamic>>> find(String pattern) async {
+      var filter = _c
+          .from('public_profiles')
+          .select(kPublicProfileColumns)
+          .not('display_name', 'is', null)
+          .ilike('display_name', pattern);
+      if (excludeIds.isNotEmpty) {
+        filter = filter.not('id', 'in', _inList(excludeIds));
+      }
+      final rows = await filter.order('display_name').limit(limit);
+      return (rows as List).cast<Map<String, dynamic>>();
     }
-    final rows = await filter.order('display_name').limit(limit);
-    return (rows as List).cast<Map<String, dynamic>>();
+
+    // Names that START with the query first ("Har" → Hari before Shari), so
+    // the limit never cuts them off, then any other name containing it.
+    final both = await Future.wait([find('$safe%'), find('%$safe%')]);
+    final seen = <Object?>{};
+    return [
+      for (final r in [...both[0], ...both[1]])
+        if (seen.add(r['id'])) r,
+    ].take(limit).toList();
   }
 
   @override
@@ -423,6 +455,97 @@ class SupabaseDiscoveryStore implements DiscoveryStore {
         ),
     ];
   }
+
+  @override
+  Future<Set<String>> followerIds(String me, {required int limit}) async {
+    final rows = await _c
+        .from('follows')
+        .select('follower_id')
+        .eq('following_id', me)
+        .eq('status', 'accepted')
+        .limit(limit);
+    return (rows as List)
+        .map((r) => (r as Map<String, dynamic>)['follower_id'] as String)
+        .toSet();
+  }
+
+  @override
+  Future<List<(String, String)>> acceptedEdgesFrom(
+    List<String> followerIds, {
+    required int limit,
+  }) async {
+    if (followerIds.isEmpty) return [];
+    final rows = await _c
+        .from('follows')
+        .select('follower_id, following_id')
+        .inFilter('follower_id', followerIds)
+        .eq('status', 'accepted')
+        .limit(limit);
+    return [
+      for (final r in (rows as List).cast<Map<String, dynamic>>())
+        (r['follower_id'] as String, r['following_id'] as String),
+    ];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> profilesByIds(List<String> ids) async {
+    if (ids.isEmpty) return [];
+    final rows = await _c
+        .from('public_profiles')
+        .select(kPublicProfileColumns)
+        .inFilter('id', ids);
+    return (rows as List).cast<Map<String, dynamic>>();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> inCity(
+    String city, {
+    required Set<String> excludeIds,
+    required int limit,
+  }) async {
+    final safe = city.replaceAll('%', r'\%').replaceAll('_', r'\_');
+    var filter = _c
+        .from('public_profiles')
+        .select(kPublicProfileColumns)
+        .not('display_name', 'is', null)
+        .ilike('city', safe);
+    final inUrl = excludeIds.take(_maxExcludeIdsInUrl).toList();
+    if (inUrl.isNotEmpty) filter = filter.not('id', 'in', _inList(inUrl));
+    final overflow = (excludeIds.length - inUrl.length).clamp(0, _maxOverfetch);
+    final rows = await filter
+        .order('total_runs', ascending: false)
+        .limit(limit + overflow);
+    return (rows as List).cast<Map<String, dynamic>>();
+  }
+}
+
+/// Sections of the empty-search discovery screen, in display order.
+enum SuggestionSection { recent, followBack, mutual, nearby, active }
+
+/// A suggested runner and the short line under their name explaining why
+/// ("Followed by Mira + 2 others you follow", "Coimbatore", "42 runs").
+class SuggestedAthlete {
+  final AthleteProfile athlete;
+  final String? reason;
+  const SuggestedAthlete(this.athlete, {this.reason});
+}
+
+/// Result of [SocialService.discoverySuggestions].
+class DiscoverySuggestions {
+  final Map<SuggestionSection, List<SuggestedAthlete>> sections;
+
+  /// Sections that couldn't load (shown empty).
+  final Set<SuggestionSection> failed;
+
+  const DiscoverySuggestions({required this.sections, this.failed = const {}});
+
+  List<SuggestedAthlete> operator [](SuggestionSection s) =>
+      sections[s] ?? const [];
+
+  bool get isEmpty => sections.values.every((l) => l.isEmpty);
+
+  Iterable<AthleteProfile> get everyone =>
+      sections.values.expand((l) => l.map((s) => s.athlete));
 }
 
 /// The signed-in user's follow edge toward one athlete.
@@ -543,6 +666,22 @@ class SocialService {
     }
   }
 
+  /// Public profiles (via the `public_profiles` view) for [ids], keyed by id.
+  /// Ids that aren't visible are simply missing. Used by the Notifications
+  /// activity list.
+  Future<Map<String, AthleteProfile>> profilesFor(List<String> ids) async {
+    if (ids.isEmpty) return const {};
+    try {
+      final rows = await _peopleStore.publicProfiles(ids);
+      return {
+        for (final r in rows) r['id'] as String: AthleteProfile.fromMap(r),
+      };
+    } catch (e) {
+      debugPrint('[SocialService] profilesFor error: $e');
+      return const {};
+    }
+  }
+
   // ── Discovery ─────────────────────────────────────────────────────────────
 
   /// Most suggestions shown on the discovery screen.
@@ -597,6 +736,225 @@ class SocialService {
       debugPrint('[SocialService] suggestedAthletes error: $e');
       throw SocialLoadException(e);
     }
+  }
+
+  /// Most rows per section on the empty-search discovery screen.
+  static const sectionLimits = {
+    SuggestionSection.recent: 8,
+    SuggestionSection.followBack: 10,
+    SuggestionSection.mutual: 10,
+    SuggestionSection.nearby: 10,
+    SuggestionSection.active: 20,
+  };
+
+  /// Following ids read as "via" people for friends-of-friends.
+  static const _mutualViaLimit = 100;
+  static const _mutualEdgeLimit = 2000;
+
+  /// Every section of the empty-search discovery screen, in order, with no
+  /// one twice (an earlier section wins). You and people you already follow
+  /// never appear outside RECENT. Each section loads on its own: one that
+  /// fails comes back empty and is listed in [DiscoverySuggestions.failed].
+  /// Throws [SocialLoadException] when the follow list itself, or every
+  /// section, fails.
+  Future<DiscoverySuggestions> discoverySuggestions({
+    List<String> recentIds = const [],
+  }) async {
+    final me = _uid;
+    final Set<String> following;
+    try {
+      following = me == null
+          ? <String>{}
+          : await _discoveryStore.followingIds(me, limit: _followingScanLimit);
+    } catch (e) {
+      debugPrint('[SocialService] discoverySuggestions error: $e');
+      throw SocialLoadException(e);
+    }
+    final exclude = {?me, ...following};
+    final failed = <SuggestionSection>{};
+
+    Future<List<SuggestedAthlete>> guard(
+      SuggestionSection section,
+      Future<List<SuggestedAthlete>> Function() load,
+    ) async {
+      try {
+        return await load();
+      } catch (e) {
+        debugPrint('[SocialService] $section suggestions error: $e');
+        failed.add(section);
+        return const [];
+      }
+    }
+
+    const none = <SuggestedAthlete>[];
+    final loaded = await Future.wait([
+      guard(SuggestionSection.recent, () => _recentAthletes(recentIds, me)),
+      guard(
+        SuggestionSection.followBack,
+        () async => me == null ? none : await _followBack(me, exclude),
+      ),
+      guard(
+        SuggestionSection.mutual,
+        () async =>
+            me == null ? none : await _friendsOfFriends(following, exclude),
+      ),
+      guard(
+        SuggestionSection.nearby,
+        () async => me == null ? none : await _nearby(me, exclude),
+      ),
+      guard(SuggestionSection.active, () => _active(exclude)),
+    ]);
+    if (failed.length == SuggestionSection.values.length) {
+      throw SocialLoadException('every suggestion section failed');
+    }
+
+    final seen = <String>{};
+    final sections = <SuggestionSection, List<SuggestedAthlete>>{};
+    for (var i = 0; i < SuggestionSection.values.length; i++) {
+      final section = SuggestionSection.values[i];
+      sections[section] = [
+        for (final s in loaded[i])
+          if (seen.add(s.athlete.id)) s,
+      ].take(sectionLimits[section]!).toList();
+    }
+    return DiscoverySuggestions(sections: sections, failed: failed);
+  }
+
+  /// People you opened from search, most recent first, as they are now.
+  Future<List<SuggestedAthlete>> _recentAthletes(
+    List<String> ids,
+    String? me,
+  ) async {
+    final wanted = ids.where((id) => id != me).toList();
+    if (wanted.isEmpty) return const [];
+    final byId = {
+      for (final a in _publicAthletes(
+        await _discoveryStore.profilesByIds(wanted),
+        exclude: const {},
+      ))
+        a.id: a,
+    };
+    return [
+      for (final id in wanted)
+        if (byId[id] != null) SuggestedAthlete(byId[id]!),
+    ];
+  }
+
+  /// People who follow you that you don't follow (or haven't requested).
+  Future<List<SuggestedAthlete>> _followBack(
+    String me,
+    Set<String> exclude,
+  ) async {
+    final ids = (await _discoveryStore.followerIds(
+      me,
+      limit: 200,
+    )).where((id) => !exclude.contains(id)).toList();
+    if (ids.isEmpty) return const [];
+    final people = _publicAthletes(
+      await _discoveryStore.profilesByIds(ids),
+      exclude: exclude,
+    );
+    return [for (final a in people) SuggestedAthlete(a)];
+  }
+
+  /// People followed by the people you follow, most shared first:
+  /// "Followed by Mira + 2 others you follow".
+  Future<List<SuggestedAthlete>> _friendsOfFriends(
+    Set<String> following,
+    Set<String> exclude,
+  ) async {
+    if (following.isEmpty) return const [];
+    final edges = await _discoveryStore.acceptedEdgesFrom(
+      following.take(_mutualViaLimit).toList(),
+      limit: _mutualEdgeLimit,
+    );
+    final via = <String, List<String>>{};
+    for (final (from, to) in edges) {
+      if (exclude.contains(to) || !following.contains(from)) continue;
+      (via[to] ??= []).add(from);
+    }
+    if (via.isEmpty) return const [];
+    final ranked = via.keys.toList()
+      ..sort((a, b) => via[b]!.length.compareTo(via[a]!.length));
+    final top = ranked.take(sectionLimits[SuggestionSection.mutual]! * 2);
+    final rows = await _discoveryStore.profilesByIds(
+      {...top, for (final id in top) via[id]!.first}.toList(),
+    );
+    final byId = {for (final r in rows) r['id'] as String: r};
+    final out = <SuggestedAthlete>[];
+    for (final id in top) {
+      final row = byId[id];
+      if (row == null) continue;
+      final people = _publicAthletes([row], exclude: exclude);
+      if (people.isEmpty) continue;
+      final shared = via[id]!;
+      final viaRow = byId[shared.first];
+      final viaName = viaRow == null
+          ? null
+          : AthleteProfile.fromMap(viaRow).displayName?.trim();
+      out.add(
+        SuggestedAthlete(
+          people.single,
+          reason: mutualReason(
+            viaName: viaName == null || viaName.isEmpty ? null : viaName,
+            count: shared.length,
+          ),
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// "Followed by Mira" / "Followed by Mira + 2 others you follow" /
+  /// "Followed by 3 people you follow".
+  static String mutualReason({String? viaName, required int count}) {
+    if (viaName == null) {
+      return count == 1
+          ? 'Followed by someone you follow'
+          : 'Followed by $count people you follow';
+    }
+    final rest = count - 1;
+    if (rest <= 0) return 'Followed by $viaName';
+    return 'Followed by $viaName + $rest ${rest == 1 ? 'other' : 'others'} '
+        'you follow';
+  }
+
+  /// Runners in your city (from your own profile), most active first.
+  Future<List<SuggestedAthlete>> _nearby(String me, Set<String> exclude) async {
+    final mine = await _discoveryStore.profilesByIds([me]);
+    final city = mine.isEmpty ? null : (mine.first['city'] as String?)?.trim();
+    if (city == null || city.isEmpty) return const [];
+    final people = _publicAthletes(
+      await _discoveryStore.inCity(
+        city,
+        excludeIds: exclude,
+        limit: sectionLimits[SuggestionSection.nearby]!,
+      ),
+      exclude: exclude,
+    );
+    return [
+      for (final a in people) SuggestedAthlete(a, reason: a.location ?? city),
+    ];
+  }
+
+  /// The most active runners — the fallback section.
+  Future<List<SuggestedAthlete>> _active(Set<String> exclude) async {
+    final people = _publicAthletes(
+      await _discoveryStore.mostActivePublic(
+        excludeIds: exclude,
+        limit: sectionLimits[SuggestionSection.active]!,
+      ),
+      exclude: exclude,
+    );
+    return [
+      for (final a in people)
+        SuggestedAthlete(
+          a,
+          reason: a.totalRuns > 0
+              ? '${a.totalRuns} ${a.totalRuns == 1 ? 'run' : 'runs'}'
+              : null,
+        ),
+    ];
   }
 
   /// Rows → athletes, dropping [exclude] and unnamed profiles. Private
@@ -673,7 +1031,10 @@ class SocialService {
   /// Creates the single directed edge `(me → targetUserId)`. The server makes
   /// it a pending request when the target is private. Returns the resulting
   /// state, or null when the write failed.
-  Future<FollowState?> follow(String targetUserId) async {
+  ///
+  /// [source] says where the tap came from (e.g. the discovery section:
+  /// recent, follow_back, mutual, nearby, active, search) for analytics.
+  Future<FollowState?> follow(String targetUserId, {String? source}) async {
     final me = _uid;
     if (me == null || me == targetUserId) return null;
     try {
@@ -683,7 +1044,7 @@ class SocialService {
         state == FollowState.requested
             ? 'athlete_follow_requested'
             : 'athlete_followed',
-        properties: {'target': targetUserId},
+        properties: {'target': targetUserId, 'source': ?source},
       );
       return state;
     } catch (e) {
@@ -755,10 +1116,11 @@ class SocialService {
   Future<FollowState?> toggleFollow(
     String targetUserId, {
     required FollowState from,
+    String? source,
   }) async {
     final me = _uid;
     if (me == null || me == targetUserId) return null;
-    if (from == FollowState.none) return follow(targetUserId);
+    if (from == FollowState.none) return follow(targetUserId, source: source);
     return await unfollow(targetUserId) ? FollowState.none : null;
   }
 
@@ -902,11 +1264,11 @@ class SocialService {
     if (me == null) return [];
     try {
       final followedIds = await _feedStore.followingIds(me);
-      if (followedIds.isEmpty) return [];
-      final followed = followedIds.toSet();
+      // The feed shows the athlete's own runs alongside the people they follow.
+      final followed = {...followedIds, me};
 
       final runRows = await _feedStore.runsForUsers(
-        followedIds,
+        followed.toList(),
         before: before,
         limit: limit,
       );
@@ -943,10 +1305,12 @@ class SocialService {
       }
 
       final photosFuture = loadPhotos();
+      final reactorsFuture = recentReactorsFor(runIds);
       final commentCounts = await _feedStore.commentCountsFor(runIds);
       final reactionCounts = await _feedStore.reactionCountsFor(runIds);
       final reactedIds = await _feedStore.reactedRunIdsFor(me, runIds);
       final photos = await photosFuture;
+      final reactors = await reactorsFuture;
 
       return visibleRows.map((r) {
         final id = (r['id'] as num).toInt();
@@ -957,11 +1321,96 @@ class SocialService {
           reactionCount: reactionCounts[id] ?? 0,
           viewerReacted: reactedIds.contains(id),
           photos: photos[id] ?? const [],
+          recentReactors: reactors[id] ?? const [],
         );
       }).toList();
     } catch (e) {
+      // Thrown (not []) so the Feed can tell "couldn't load" from "empty".
       debugPrint('[SocialService] fetchFriendsFeed error: $e');
-      return [];
+      throw SocialLoadException(e);
+    }
+  }
+
+  /// The faces for "Mira and 2 others cheered": per run, up to [perRun]
+  /// people who cheered most recently, never the viewer (shown as "You").
+  /// Enrichment only — any failure returns an empty map. Profiles come from
+  /// the `public_profiles` view.
+  Future<Map<int, List<AthleteProfile>>> recentReactorsFor(
+    List<int> runIds, {
+    int perRun = 3,
+  }) async {
+    if (runIds.isEmpty) return const {};
+    try {
+      final me = _uid;
+      final rows = await _client
+          .from('activity_reactions')
+          .select('run_id, user_id, created_at')
+          .inFilter('run_id', runIds)
+          .order('created_at', ascending: false);
+      final ids = <int, List<String>>{};
+      for (final r in (rows as List).cast<Map<String, dynamic>>()) {
+        final uid = r['user_id'] as String;
+        if (uid == me) continue;
+        final list = ids.putIfAbsent((r['run_id'] as num).toInt(), () => []);
+        if (list.length < perRun && !list.contains(uid)) list.add(uid);
+      }
+      final profiles = await profilesFor(
+        ids.values.expand((l) => l).toSet().toList(),
+      );
+      return {
+        for (final e in ids.entries)
+          e.key: [
+            for (final uid in e.value)
+              if (profiles[uid] != null) profiles[uid]!,
+          ],
+      };
+    } catch (e) {
+      debugPrint('[SocialService] recentReactorsFor error: $e');
+      return const {};
+    }
+  }
+
+  /// Everyone who cheered [runId], newest first — the "Cheers" list. The
+  /// viewer is included (shown as themselves). Throws [SocialLoadException]
+  /// so the sheet can say it couldn't load.
+  Future<List<AthleteProfile>> reactorsOf(int runId) async {
+    try {
+      final rows = await _client
+          .from('activity_reactions')
+          .select('user_id, created_at')
+          .eq('run_id', runId)
+          .order('created_at', ascending: false);
+      final ids = [
+        for (final r in (rows as List).cast<Map<String, dynamic>>())
+          r['user_id'] as String,
+      ];
+      final profiles = await profilesFor(ids);
+      return [for (final id in ids) profiles[id] ?? AthleteProfile(id: id)];
+    } catch (e) {
+      debugPrint('[SocialService] reactorsOf error: $e');
+      throw SocialLoadException(e);
+    }
+  }
+
+  /// Reports someone else's run (a feed activity) for moderators to review.
+  /// Never throws. The database rejects reports on your own runs and on runs
+  /// you can't see.
+  Future<ReportResult> reportRun(int runId, ReportReason reason) async {
+    if (_uid == null) return ReportResult.failed;
+    try {
+      await _client.from('content_reports').insert({
+        'target_type': 'run',
+        'target_run_id': runId,
+        'reason': reason.code,
+      });
+      return ReportResult.reported;
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') return ReportResult.alreadyReported;
+      debugPrint('[SocialService] reportRun failed: ${e.code} ${e.message}');
+      return ReportResult.failed;
+    } catch (e) {
+      debugPrint('[SocialService] reportRun failed: $e');
+      return ReportResult.failed;
     }
   }
 

@@ -44,6 +44,12 @@ class RevenueCatService {
   // Cached pro status — updated by the listener set up in init()
   static final ValueNotifier<bool> isProNotifier = ValueNotifier(false);
 
+  /// Where the Pro in [isProNotifier] comes from, for the Settings card. Null
+  /// when not Pro. Gating must keep using [isProNotifier].
+  static final ValueNotifier<ProDetails?> proDetailsNotifier = ValueNotifier(
+    null,
+  );
+
   /// True once a real CustomerInfo has been seen for the signed-in user. Until
   /// then [isProNotifier] is only a default `false`, so nothing should persist
   /// it (e.g. onto `profiles.is_pro`) — that would strip a payer's badge
@@ -155,16 +161,40 @@ class RevenueCatService {
     final nowPro = info.entitlements.active.containsKey('endura_pro');
     final changed = isProNotifier.value != nowPro || !_hasKnownStatus;
     isProNotifier.value = nowPro;
+    _applyDetails(info);
     // Only a signed-in (identified) user has a profile row to mirror onto.
     if (_identifiedUserId == null) return;
     _hasKnownStatus = true;
     if (syncAlways || changed) _syncProToProfile(nowPro);
   }
 
+  static void _applyDetails(CustomerInfo info) {
+    final entitlement = info.entitlements.active['endura_pro'];
+    proDetailsNotifier.value = proDetailsFrom(
+      isPro: entitlement != null,
+      activeSubscriptions: info.activeSubscriptions,
+      expirationDate: entitlement?.expirationDate,
+    );
+  }
+
   static void _resetStatus() {
     isProNotifier.value = false;
+    proDetailsNotifier.value = null;
     _hasKnownStatus = false;
   }
+
+  /// Fetches entitlements fresh from RevenueCat. The SDK caches CustomerInfo
+  /// and only hears about server-side grants when asked, so a referral reward
+  /// wouldn't appear without this. Never throws.
+  static Future<void> refreshEntitlements() => _serial(() async {
+    if (!_configured || _identifiedUserId == null) return;
+    try {
+      await Purchases.invalidateCustomerInfoCache().timeout(_networkTimeout);
+    } catch (e) {
+      debugPrint('[RevenueCat] WARNING: cache invalidation failed: $e');
+    }
+    await _refresh();
+  });
 
   /// Sign-out: drop Pro immediately and detach this device's RevenueCat
   /// identity, so the next account to sign in here never inherits it.
@@ -300,6 +330,7 @@ class RevenueCatService {
         'endura_pro',
       );
       isProNotifier.value = nowPro;
+      _applyDetails(result.customerInfo);
       return nowPro;
     } on TimeoutException catch (e) {
       debugPrint(
@@ -307,6 +338,18 @@ class RevenueCatService {
         '${_networkTimeout.inSeconds}s: $e',
       );
       rethrow;
+    }
+  }
+
+  /// The store page where this subscription is managed (App Store or Google
+  /// Play), as RevenueCat reports it. Null offline / not subscribed.
+  static Future<String?> managementUrl() async {
+    try {
+      final info = await Purchases.getCustomerInfo().timeout(_networkTimeout);
+      return info.managementURL;
+    } catch (e) {
+      debugPrint('[RevenueCat] managementUrl failed: $e');
+      return null;
     }
   }
 
@@ -322,6 +365,7 @@ class RevenueCatService {
       final info = await Purchases.restorePurchases().timeout(_networkTimeout);
       final nowPro = info.entitlements.active.containsKey('endura_pro');
       isProNotifier.value = nowPro;
+      _applyDetails(info);
       return nowPro;
     } on TimeoutException catch (e) {
       debugPrint(
@@ -331,6 +375,35 @@ class RevenueCatService {
       rethrow;
     }
   }
+}
+
+/// Where an active Pro entitlement comes from.
+class ProDetails {
+  /// Only free promo time (a referral reward): no store subscription to
+  /// manage, and subscribing is still possible.
+  final bool isPromoOnly;
+
+  /// When the entitlement ends, if RevenueCat reports a date.
+  final DateTime? expiresAt;
+
+  const ProDetails({required this.isPromoOnly, this.expiresAt});
+}
+
+/// RevenueCat names promotional grants with an `rc_promo` prefix, so any other
+/// active subscription means the user is really paying through a store.
+@visibleForTesting
+ProDetails? proDetailsFrom({
+  required bool isPro,
+  required List<String> activeSubscriptions,
+  required String? expirationDate,
+}) {
+  if (!isPro) return null;
+  return ProDetails(
+    isPromoOnly: !activeSubscriptions.any((id) => !id.startsWith('rc_promo')),
+    expiresAt: expirationDate == null
+        ? null
+        : DateTime.tryParse(expirationDate)?.toLocal(),
+  );
 }
 
 /// What [RevenueCatService.init] must do for a sign-in.

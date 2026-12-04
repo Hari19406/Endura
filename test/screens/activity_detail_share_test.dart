@@ -43,22 +43,24 @@ void main() {
   ) async {
     await tester.pumpWidget(_host());
 
-    await tester.tap(find.widgetWithIcon(IconButton, PhosphorIconsRegular.export));
+    await tester.tap(
+      find.widgetWithIcon(IconButton, PhosphorIconsRegular.export),
+    );
     await tester.pump(); // sheet animation start
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byType(RunShareCard), findsWidgets);
   });
 
-  testWidgets('the "Share" social pill opens the same branded card', (
+  testWidgets('Share appears once (app bar only, no duplicate pill)', (
     tester,
   ) async {
     await tester.pumpWidget(_host());
 
-    await tester.tap(find.text('Share'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(find.byType(RunShareCard), findsWidgets);
+    expect(find.text('Share'), findsNothing);
+    expect(
+      find.widgetWithIcon(IconButton, PhosphorIconsRegular.export),
+      findsOneWidget,
+    );
   });
 }

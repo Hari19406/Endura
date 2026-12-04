@@ -498,7 +498,7 @@ class PlanAdaptationService {
       "You missed ${_days(days)}. That's nothing to worry about — your aerobic "
       'fitness barely moves over 48 hours, so there is no lost ground to make '
       'up. Pick up today with the run already on your schedule, exactly as '
-      "written. I'm deliberately not stacking the missed mileage back on: "
+      "written. We're deliberately not stacking the missed mileage back on: "
       'cramming it in is how a quiet week turns into a strained calf or a '
       'cranky Achilles. Straight back to normal.';
 
