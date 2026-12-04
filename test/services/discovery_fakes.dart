@@ -3,6 +3,7 @@
 /// [DiscoveryStore] (reads), so a follow is visible to the next read.
 library;
 
+import 'package:run_app/models/athlete_profile.dart';
 import 'package:run_app/services/social_service.dart';
 
 class DiscoveryWorld {
@@ -249,4 +250,71 @@ class FakeDiscoveryStore implements DiscoveryStore {
           );
     return rows.take(limit).toList();
   }
+}
+
+/// Counts, one athlete's runs and the block list over the same world.
+class FakeProfileStore implements ProfileStore {
+  FakeProfileStore(this.world);
+  final DiscoveryWorld world;
+
+  /// (blocker, blocked).
+  final List<(String, String)> blocks = [];
+  final List<Map<String, dynamic>> runs = [];
+  final List<(String, String)> reports = [];
+
+  bool failCounts = false;
+  bool failRuns = false;
+  bool failBlock = false;
+
+  @override
+  Future<SocialCounts> followCounts(String userId) async {
+    if (failCounts) throw Exception('counts failed');
+    return SocialCounts(
+      followers: world.edges.where((e) => e.$2 == userId).length,
+      following: world.edges.where((e) => e.$1 == userId).length,
+    );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> runsOf(
+    String userId, {
+    DateTime? before,
+    required int limit,
+  }) async {
+    if (failRuns) throw Exception('runs failed');
+    return runs
+        .where(
+          (r) =>
+              r['user_id'] == userId &&
+              (before == null ||
+                  DateTime.parse(r['date'] as String).isBefore(before)),
+        )
+        .take(limit)
+        .toList();
+  }
+
+  @override
+  Future<List<String>> blockedIds(String me) async => [
+    for (final (a, b) in blocks.reversed)
+      if (a == me) b,
+  ];
+
+  @override
+  Future<void> block(String me, String targetId) async {
+    if (failBlock) throw Exception('block failed');
+    blocks.add((me, targetId));
+    world.edges
+      ..remove((me, targetId))
+      ..remove((targetId, me));
+  }
+
+  @override
+  Future<void> unblock(String me, String targetId) async {
+    if (failBlock) throw Exception('unblock failed');
+    blocks.remove((me, targetId));
+  }
+
+  @override
+  Future<void> reportAthlete(String targetId, String reason) async =>
+      reports.add((targetId, reason));
 }

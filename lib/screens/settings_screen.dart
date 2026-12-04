@@ -24,6 +24,7 @@ import '../services/health_import_service.dart';
 import '../services/athlete_physiology.dart';
 import 'device_pairing_screen.dart';
 import 'feedback_screen.dart';
+import 'blocked_accounts_screen.dart';
 import 'watch_import_screen.dart';
 import 'invite_friends_screen.dart';
 import 'paywall_screen.dart';
@@ -844,6 +845,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             context,
                             MaterialPageRoute(
                               builder: (_) => const FeedbackScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // PRIVACY
+                    _buildSectionHeader('PRIVACY'),
+                    const SizedBox(height: 12),
+                    _buildCard(
+                      child: _deviceRow(
+                        icon: PhosphorIconsRegular.prohibit,
+                        title: 'Blocked accounts',
+                        subtitle: "People you've blocked",
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const BlockedAccountsScreen(),
                             ),
                           );
                         },

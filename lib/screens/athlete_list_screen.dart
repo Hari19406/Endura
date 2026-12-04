@@ -409,7 +409,7 @@ class FollowsYouPill extends StatelessWidget {
       child: Text(
         'Follows you',
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: FontWeight.w600,
           color: c.textTertiary,
         ),

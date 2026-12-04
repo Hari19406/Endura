@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/athlete_profile.dart';
-import '../screens/athlete_list_screen.dart' show AthleteAvatar;
+import '../screens/athlete_list_screen.dart' show AthleteAvatar, FollowsYouPill;
 import '../services/revenue_cat_service.dart';
 import '../services/social_service.dart' show FollowState;
 import '../theme/app_colors.dart';
@@ -73,6 +73,20 @@ class AthleteProfileHeader extends StatelessWidget {
 
   final EdgeInsets padding;
 
+  /// False when the follower / following counts couldn't be read: they show
+  /// "–" instead of a made-up zero.
+  final bool countsKnown;
+
+  /// Other-athlete only: they follow you ("Follows you" + "Follow back").
+  final bool followsYou;
+
+  /// "Followed by Mira + 2 others you follow".
+  final String? followedBy;
+
+  /// You blocked them: the action button becomes Unblock.
+  final bool isBlocked;
+  final VoidCallback? onUnblock;
+
   const AthleteProfileHeader({
     super.key,
     required this.profile,
@@ -85,6 +99,11 @@ class AthleteProfileHeader extends StatelessWidget {
     this.onTapFollowers,
     this.onTapFollowing,
     this.padding = const EdgeInsets.fromLTRB(24, 8, 24, 16),
+    this.countsKnown = true,
+    this.followsYou = false,
+    this.followedBy,
+    this.isBlocked = false,
+    this.onUnblock,
   });
 
   @override
@@ -180,16 +199,28 @@ class AthleteProfileHeader extends StatelessWidget {
               ),
             ),
           ],
+          if (followsYou) ...[
+            const SizedBox(height: 10),
+            const FollowsYouPill(),
+          ],
+          if (followedBy != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              followedBy!,
+              key: const Key('profile-followed-by'),
+              style: TextStyle(fontSize: 12, color: c.textTertiary),
+            ),
+          ],
           const SizedBox(height: 16),
           Row(
             children: [
               _StatCell(
-                value: counts.followers.toString(),
+                value: countsKnown ? counts.followers.toString() : '–',
                 label: 'Followers',
                 onTap: onTapFollowers,
               ),
               _StatCell(
-                value: counts.following.toString(),
+                value: countsKnown ? counts.following.toString() : '–',
                 label: 'Following',
                 onTap: onTapFollowing,
               ),
@@ -208,6 +239,27 @@ class AthleteProfileHeader extends StatelessWidget {
 
   Widget _actionButton(BuildContext context) {
     final c = context.colors;
+    if (isBlocked) {
+      return Tappable(
+        key: const Key('profile-unblock-button'),
+        onTap: onUnblock,
+        semanticLabel: 'Unblock ${profile.name}',
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: c.surface,
+          border: Border.all(color: c.border),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          'Unblock',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: c.textPrimary,
+          ),
+        ),
+      );
+    }
     if (isSelf) {
       return Tappable(
         key: const Key('profile-edit-button'),
@@ -233,7 +285,7 @@ class AthleteProfileHeader extends StatelessWidget {
     final label = switch (followState) {
       FollowState.following => 'Following',
       FollowState.requested => 'Requested',
-      FollowState.none => 'Follow',
+      FollowState.none => followsYou ? 'Follow back' : 'Follow',
     };
     return Tappable(
       key: const Key('profile-follow-button'),
@@ -241,7 +293,7 @@ class AthleteProfileHeader extends StatelessWidget {
       semanticLabel: switch (followState) {
         FollowState.following => 'Following. Tap to unfollow',
         FollowState.requested => 'Follow requested. Tap to cancel',
-        FollowState.none => 'Follow',
+        FollowState.none => followsYou ? 'Follow back' : 'Follow',
       },
       alignment: Alignment.center,
       decoration: BoxDecoration(

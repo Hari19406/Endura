@@ -257,6 +257,95 @@ class SupabaseFeedStore implements FeedStore {
   }
 }
 
+/// What the athlete profile and blocking need: counts, one person's runs, and
+/// the signed-in user's block list. Behind an interface for tests.
+abstract class ProfileStore {
+  Future<SocialCounts> followCounts(String userId);
+
+  /// [userId]'s runs the caller may see (RLS decides), newest first, older
+  /// than [before] when set. Muted runs are included: they stay on a profile.
+  Future<List<Map<String, dynamic>>> runsOf(
+    String userId, {
+    DateTime? before,
+    required int limit,
+  });
+
+  /// Ids [me] has blocked, newest first.
+  Future<List<String>> blockedIds(String me);
+  Future<void> block(String me, String targetId);
+  Future<void> unblock(String me, String targetId);
+
+  /// Files a report about a person.
+  Future<void> reportAthlete(String targetId, String reason);
+}
+
+class SupabaseProfileStore implements ProfileStore {
+  SupabaseClient get _c => Supabase.instance.client;
+
+  @override
+  Future<SocialCounts> followCounts(String userId) async {
+    final rows = await _c.rpc('follow_counts', params: {'target': userId});
+    final row = (rows as List).first as Map<String, dynamic>;
+    return SocialCounts(
+      followers: (row['followers'] as num).toInt(),
+      following: (row['following'] as num).toInt(),
+    );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> runsOf(
+    String userId, {
+    DateTime? before,
+    required int limit,
+  }) async {
+    var query = _c.from('runs').select().eq('user_id', userId);
+    if (before != null) {
+      query = query.lt('date', before.toUtc().toIso8601String());
+    }
+    final rows = await query.order('date', ascending: false).limit(limit);
+    return (rows as List).cast<Map<String, dynamic>>();
+  }
+
+  @override
+  Future<List<String>> blockedIds(String me) async {
+    final rows = await _c
+        .from('blocks')
+        .select('blocked_id')
+        .eq('blocker_id', me)
+        .order('created_at', ascending: false);
+    return (rows as List)
+        .map((r) => (r as Map<String, dynamic>)['blocked_id'] as String)
+        .toList();
+  }
+
+  @override
+  Future<void> block(String me, String targetId) async {
+    try {
+      await _c.from('blocks').insert({
+        'blocker_id': me,
+        'blocked_id': targetId,
+      });
+    } on PostgrestException catch (e) {
+      if (e.code != '23505') rethrow; // already blocked
+    }
+  }
+
+  @override
+  Future<void> unblock(String me, String targetId) => _c
+      .from('blocks')
+      .delete()
+      .eq('blocker_id', me)
+      .eq('blocked_id', targetId);
+
+  @override
+  Future<void> reportAthlete(String targetId, String reason) =>
+      _c.from('content_reports').insert({
+        'target_type': 'athlete',
+        'target_id': targetId,
+        'reason': reason,
+      });
+}
+
 /// The follower / following list reads, behind an interface so
 /// [SocialService.followers] / [SocialService.following] can be unit-tested
 /// with an in-memory fake.
@@ -602,6 +691,7 @@ class SocialService {
       _feedStore = SupabaseFeedStore(),
       _peopleStore = SupabasePeopleStore(),
       _discoveryStore = SupabaseDiscoveryStore(),
+      _profileStore = SupabaseProfileStore(),
       _loadRunPhotos = _loadFeedPhotos,
       _uidOverride = null,
       _isTest = false;
@@ -616,11 +706,13 @@ class SocialService {
     FeedStore? feedStore,
     PeopleStore? peopleStore,
     DiscoveryStore? discoveryStore,
+    ProfileStore? profileStore,
     Future<Map<int, List<RunPhoto>>> Function(List<int> runIds)? loadRunPhotos,
   }) : _store = store,
        _feedStore = feedStore ?? SupabaseFeedStore(),
        _peopleStore = peopleStore ?? SupabasePeopleStore(),
        _discoveryStore = discoveryStore ?? SupabaseDiscoveryStore(),
+       _profileStore = profileStore ?? SupabaseProfileStore(),
        _loadRunPhotos = loadRunPhotos ?? ((_) async => const {}),
        _uidOverride = uid,
        _isTest = true;
@@ -629,6 +721,7 @@ class SocialService {
   final FeedStore _feedStore;
   final PeopleStore _peopleStore;
   final DiscoveryStore _discoveryStore;
+  final ProfileStore _profileStore;
 
   /// Photos per cloud run id for a feed page (missing key = none).
   final Future<Map<int, List<RunPhoto>>> Function(List<int> runIds)
@@ -702,13 +795,14 @@ class SocialService {
     final q = query.trim();
     if (q.isEmpty) return [];
     final me = _uid;
+    final hidden = {?me, ...await blockedIdSet()};
     try {
       final rows = await _discoveryStore.searchPublic(
         q,
-        excludeIds: {?me},
+        excludeIds: hidden,
         limit: limit,
       );
-      return _publicAthletes(rows, exclude: {?me});
+      return _publicAthletes(rows, exclude: hidden);
     } catch (e) {
       debugPrint('[SocialService] searchAthletes error: $e');
       throw SocialLoadException(e);
@@ -770,7 +864,8 @@ class SocialService {
       debugPrint('[SocialService] discoverySuggestions error: $e');
       throw SocialLoadException(e);
     }
-    final exclude = {?me, ...following};
+    final blocked = await blockedIdSet();
+    final exclude = {?me, ...following, ...blocked};
     final failed = <SuggestionSection>{};
 
     Future<List<SuggestedAthlete>> guard(
@@ -788,7 +883,13 @@ class SocialService {
 
     const none = <SuggestedAthlete>[];
     final loaded = await Future.wait([
-      guard(SuggestionSection.recent, () => _recentAthletes(recentIds, me)),
+      guard(
+        SuggestionSection.recent,
+        () => _recentAthletes([
+          for (final id in recentIds)
+            if (!blocked.contains(id)) id,
+        ], me),
+      ),
       guard(
         SuggestionSection.followBack,
         () async => me == null ? none : await _followBack(me, exclude),
@@ -1008,6 +1109,158 @@ class SocialService {
     } catch (e) {
       debugPrint('[SocialService] relationshipsAmong error: $e');
       throw SocialLoadException(e);
+    }
+  }
+
+  // ── Profile screen loads (errors are thrown, not hidden) ──────────────────
+
+  /// Like [getAthlete], but a failed load throws [SocialLoadException], so a
+  /// network error never reads as "this profile is unavailable".
+  Future<AthleteProfile?> loadAthlete(String userId) async {
+    try {
+      final rows = await _discoveryStore.profilesByIds([userId]);
+      return rows.isEmpty ? null : AthleteProfile.fromMap(rows.first);
+    } catch (e) {
+      debugPrint('[SocialService] loadAthlete error: $e');
+      throw SocialLoadException(e);
+    }
+  }
+
+  /// Like [counts], but throws instead of reporting zero.
+  Future<SocialCounts> loadCounts(String userId) async {
+    try {
+      return await _profileStore.followCounts(userId);
+    } catch (e) {
+      debugPrint('[SocialService] loadCounts error: $e');
+      throw SocialLoadException(e);
+    }
+  }
+
+  /// "Followed by Mira + 2 others you follow" for [targetId], or null.
+  /// Enrichment only: any failure gives null.
+  Future<String?> followedByLine(String targetId) async {
+    final me = _uid;
+    if (me == null || me == targetId) return null;
+    try {
+      final following = await _discoveryStore.followingIds(
+        me,
+        limit: _followingScanLimit,
+      );
+      final edges = await _discoveryStore.acceptedEdgesFrom(
+        following.take(_mutualViaLimit).toList(),
+        limit: _mutualEdgeLimit,
+      );
+      final via = [
+        for (final (from, to) in edges)
+          if (to == targetId && following.contains(from) && from != me) from,
+      ];
+      if (via.isEmpty) return null;
+      final rows = await _discoveryStore.profilesByIds([via.first]);
+      final name = rows.isEmpty
+          ? null
+          : AthleteProfile.fromMap(rows.first).displayName?.trim();
+      return mutualReason(
+        viaName: name == null || name.isEmpty ? null : name,
+        count: via.length,
+      );
+    } catch (e) {
+      debugPrint('[SocialService] followedByLine error: $e');
+      return null;
+    }
+  }
+
+  // ── Block / report a person ───────────────────────────────────────────────
+
+  /// Everyone you've blocked, for filtering lists. Empty when signed out or
+  /// when it can't be read (the server still enforces the block).
+  Future<Set<String>> blockedIdSet() async {
+    final me = _uid;
+    if (me == null) return {};
+    try {
+      return (await _profileStore.blockedIds(me)).toSet();
+    } catch (e) {
+      debugPrint('[SocialService] blockedIdSet error: $e');
+      return {};
+    }
+  }
+
+  /// Whether you have blocked [targetId] (false when it can't be read).
+  Future<bool> isBlocked(String targetId) async {
+    final me = _uid;
+    if (me == null) return false;
+    try {
+      return (await _profileStore.blockedIds(me)).contains(targetId);
+    } catch (e) {
+      debugPrint('[SocialService] isBlocked error: $e');
+      return false;
+    }
+  }
+
+  /// The people you've blocked, newest first. Throws [SocialLoadException].
+  Future<List<AthleteProfile>> blockedAthletes() async {
+    final me = _uid;
+    if (me == null) return [];
+    try {
+      final ids = await _profileStore.blockedIds(me);
+      final rows = await _discoveryStore.profilesByIds(ids);
+      final byId = {
+        for (final r in rows) r['id'] as String: AthleteProfile.fromMap(r),
+      };
+      return [for (final id in ids) byId[id] ?? AthleteProfile(id: id)];
+    } catch (e) {
+      debugPrint('[SocialService] blockedAthletes error: $e');
+      throw SocialLoadException(e);
+    }
+  }
+
+  /// Blocks [targetId]: the server removes follows both ways and hides each
+  /// side from the other. Returns false when it didn't happen.
+  Future<bool> blockAthlete(String targetId) async {
+    final me = _uid;
+    if (me == null || me == targetId) return false;
+    try {
+      await _profileStore.block(me, targetId);
+      Analytics.capture('athlete_blocked');
+      return true;
+    } catch (e) {
+      debugPrint('[SocialService] blockAthlete error: $e');
+      return false;
+    }
+  }
+
+  Future<bool> unblockAthlete(String targetId) async {
+    final me = _uid;
+    if (me == null) return false;
+    try {
+      await _profileStore.unblock(me, targetId);
+      Analytics.capture('athlete_unblocked');
+      return true;
+    } catch (e) {
+      debugPrint('[SocialService] unblockAthlete error: $e');
+      return false;
+    }
+  }
+
+  /// Reports a person for moderators to review. Never throws.
+  Future<ReportResult> reportAthlete(
+    String targetId,
+    ReportReason reason,
+  ) async {
+    if (_uid == null || _uid == targetId) return ReportResult.failed;
+    try {
+      await _profileStore.reportAthlete(targetId, reason.code);
+      Analytics.capture(
+        'athlete_reported',
+        properties: {'reason': reason.code},
+      );
+      return ReportResult.reported;
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') return ReportResult.alreadyReported;
+      debugPrint('[SocialService] reportAthlete failed: ${e.code}');
+      return ReportResult.failed;
+    } catch (e) {
+      debugPrint('[SocialService] reportAthlete failed: $e');
+      return ReportResult.failed;
     }
   }
 
@@ -1279,54 +1532,85 @@ class SocialService {
           // even if the backend ever returns one.
           .where((r) => followed.contains(r['user_id'] as String))
           .toList();
-
-      final authorIds = visibleRows
-          .map((r) => r['user_id'] as String)
-          .toSet()
-          .toList();
-      final runIds = visibleRows.map((r) => (r['id'] as num).toInt()).toList();
-      // Author names/avatars are enrichment only: if the lookup fails, still
-      // show the runs (FeedRun falls back to "Runner" with no avatar).
-      Map<String, Map<String, dynamic>> profiles;
-      try {
-        profiles = await _feedStore.profilesByIds(authorIds);
-      } catch (e) {
-        debugPrint('[SocialService] fetchFriendsFeed profiles error: $e');
-        profiles = const {};
-      }
-      // Photos are enrichment and load alongside the counts (not after).
-      Future<Map<int, List<RunPhoto>>> loadPhotos() async {
-        try {
-          return await _loadRunPhotos(runIds);
-        } catch (e) {
-          debugPrint('[SocialService] fetchFriendsFeed photos error: $e');
-          return const {};
-        }
-      }
-
-      final photosFuture = loadPhotos();
-      final reactorsFuture = recentReactorsFor(runIds);
-      final commentCounts = await _feedStore.commentCountsFor(runIds);
-      final reactionCounts = await _feedStore.reactionCountsFor(runIds);
-      final reactedIds = await _feedStore.reactedRunIdsFor(me, runIds);
-      final photos = await photosFuture;
-      final reactors = await reactorsFuture;
-
-      return visibleRows.map((r) {
-        final id = (r['id'] as num).toInt();
-        return FeedRun.fromRows(
-          r,
-          profiles[r['user_id'] as String],
-          commentCount: commentCounts[id] ?? 0,
-          reactionCount: reactionCounts[id] ?? 0,
-          viewerReacted: reactedIds.contains(id),
-          photos: photos[id] ?? const [],
-          recentReactors: reactors[id] ?? const [],
-        );
-      }).toList();
+      return await _toFeedRuns(visibleRows, me);
     } catch (e) {
       // Thrown (not []) so the Feed can tell "couldn't load" from "empty".
       debugPrint('[SocialService] fetchFriendsFeed error: $e');
+      throw SocialLoadException(e);
+    }
+  }
+
+  /// Joins `runs` rows with authors, photos, comment and cheer counts.
+  Future<List<FeedRun>> _toFeedRuns(
+    List<Map<String, dynamic>> visibleRows,
+    String me,
+  ) async {
+    if (visibleRows.isEmpty) return [];
+    final authorIds = visibleRows
+        .map((r) => r['user_id'] as String)
+        .toSet()
+        .toList();
+    final runIds = visibleRows.map((r) => (r['id'] as num).toInt()).toList();
+    // Author names/avatars are enrichment only: if the lookup fails, still
+    // show the runs (FeedRun falls back to "Runner" with no avatar).
+    Map<String, Map<String, dynamic>> profiles;
+    try {
+      profiles = await _feedStore.profilesByIds(authorIds);
+    } catch (e) {
+      debugPrint('[SocialService] fetchFriendsFeed profiles error: $e');
+      profiles = const {};
+    }
+    // Photos are enrichment and load alongside the counts (not after).
+    Future<Map<int, List<RunPhoto>>> loadPhotos() async {
+      try {
+        return await _loadRunPhotos(runIds);
+      } catch (e) {
+        debugPrint('[SocialService] fetchFriendsFeed photos error: $e');
+        return const {};
+      }
+    }
+
+    final photosFuture = loadPhotos();
+    final reactorsFuture = recentReactorsFor(runIds);
+    final commentCounts = await _feedStore.commentCountsFor(runIds);
+    final reactionCounts = await _feedStore.reactionCountsFor(runIds);
+    final reactedIds = await _feedStore.reactedRunIdsFor(me, runIds);
+    final photos = await photosFuture;
+    final reactors = await reactorsFuture;
+
+    return visibleRows.map((r) {
+      final id = (r['id'] as num).toInt();
+      return FeedRun.fromRows(
+        r,
+        profiles[r['user_id'] as String],
+        commentCount: commentCounts[id] ?? 0,
+        reactionCount: reactionCounts[id] ?? 0,
+        viewerReacted: reactedIds.contains(id),
+        photos: photos[id] ?? const [],
+        recentReactors: reactors[id] ?? const [],
+      );
+    }).toList();
+  }
+
+  /// One page of [userId]'s activities for their profile (keyset: pass the
+  /// last row's date as [before]). Only runs the viewer may see. Throws
+  /// [SocialLoadException] on failure.
+  Future<List<FeedRun>> fetchAthleteRuns(
+    String userId, {
+    DateTime? before,
+    int limit = 10,
+  }) async {
+    final me = _uid;
+    if (me == null) return [];
+    try {
+      final rows = await _profileStore.runsOf(
+        userId,
+        before: before,
+        limit: limit,
+      );
+      return await _toFeedRuns(rows, me);
+    } catch (e) {
+      debugPrint('[SocialService] fetchAthleteRuns error: $e');
       throw SocialLoadException(e);
     }
   }

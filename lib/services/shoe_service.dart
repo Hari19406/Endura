@@ -29,7 +29,9 @@ class ShoeService {
 
   /// Locker for [userId] (defaults to the signed-in user). Own locker comes
   /// from local SQLite; another athlete's comes from Supabase.
-  Future<List<Shoe>> locker({String? userId}) async {
+  /// With [throwOnError], a failed read of someone else's gear throws instead
+  /// of looking like an empty locker.
+  Future<List<Shoe>> locker({String? userId, bool throwOnError = false}) async {
     final me = _uid;
     if (userId == null || userId == me) {
       final rows = await _db.getShoeRows();
@@ -49,6 +51,7 @@ class ShoeService {
           .toList();
     } catch (e) {
       debugPrint('[ShoeService] locker(remote) error: $e');
+      if (throwOnError) rethrow;
       return [];
     }
   }

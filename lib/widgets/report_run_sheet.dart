@@ -9,6 +9,7 @@ import '../theme/app_colors.dart';
 Future<ReportReason?> showReportRunSheet(
   BuildContext context, {
   String keyPrefix = 'report-reason',
+  String title = 'Report activity',
 }) {
   final c = context.colors;
   return showModalBottomSheet<ReportReason>(
@@ -25,7 +26,7 @@ Future<ReportReason?> showReportRunSheet(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Report activity',
+              title,
               style: TextStyle(
                 color: c.textPrimary,
                 fontSize: 18,
