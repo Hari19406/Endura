@@ -236,7 +236,10 @@ class WorkoutStepHud extends StatelessWidget {
                   ),
                   child: const Text(
                     'Next Step',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
             ],

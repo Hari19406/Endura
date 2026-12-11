@@ -593,8 +593,9 @@ class _PaywallScreenState extends State<PaywallScreen> {
                                       ),
                                     ),
                             ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 _LegalLink(
                                   'Terms of Use',
@@ -658,13 +659,15 @@ class _RouteMarker extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        Text(
-          label,
-          style: TextStyle(
-            color: c.textSecondary,
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1.0,
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: c.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1.0,
+            ),
           ),
         ),
         const SizedBox(width: 12),
@@ -703,12 +706,14 @@ class _TopPriceBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(
-            isAnnual ? 'Annual price' : 'Monthly price',
-            style: TextStyle(
-              color: c.textSecondary,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              isAnnual ? 'Annual price' : 'Monthly price',
+              style: TextStyle(
+                color: c.textSecondary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -1051,26 +1056,28 @@ class _PlanCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        price,
-                        style: _numeralStyle(c.textPrimary, fontSize: 17),
-                      ),
-                      if (priceCaption != null) ...[
-                        const SizedBox(height: 2),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          priceCaption!,
-                          style: _numeralStyle(
-                            c.textTertiary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.normal,
-                          ),
+                          price,
+                          style: _numeralStyle(c.textPrimary, fontSize: 17),
                         ),
+                        if (priceCaption != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            priceCaption!,
+                            style: _numeralStyle(
+                              c.textTertiary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.normal,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ],
               ),
@@ -1084,12 +1091,14 @@ class _PlanCard extends StatelessWidget {
                       size: 14,
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      trialTag!,
-                      style: TextStyle(
-                        color: c.goldAccent,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                    Flexible(
+                      child: Text(
+                        trialTag!,
+                        style: TextStyle(
+                          color: c.goldAccent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -1279,38 +1288,44 @@ class _FeatureTable extends StatelessWidget {
                 ),
                 SizedBox(
                   width: 48,
-                  child: Text(
-                    'FREE',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: c.textTertiary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.4,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'FREE',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: c.textTertiary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.4,
+                      ),
                     ),
                   ),
                 ),
                 SizedBox(
                   width: 56,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        PhosphorIconsFill.sparkle,
-                        color: c.goldAccent,
-                        size: 13,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        'PRO',
-                        style: TextStyle(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          PhosphorIconsFill.sparkle,
                           color: c.goldAccent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.4,
+                          size: 13,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 3),
+                        Text(
+                          'PRO',
+                          style: TextStyle(
+                            color: c.goldAccent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],

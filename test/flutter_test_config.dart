@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:run_app/services/referral_service.dart';
@@ -17,9 +18,19 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   referralsLive = true;
   if (_textScale != 1) {
     final binding = TestWidgetsFlutterBinding.ensureInitialized();
-    setUp(
-      () => binding.platformDispatcher.textScaleFactorTestValue = _textScale,
-    );
+    setUp(() {
+      binding.platformDispatcher.textScaleFactorTestValue = _textScale;
+      // A phone-sized screen (360x800), not the 800x600 default, so the probe
+      // reports what a real phone would show.
+      final view = binding.platformDispatcher.implicitView!;
+      view.devicePixelRatio = 1;
+      view.physicalSize = const Size(360, 800);
+    });
+    tearDown(() {
+      final view = binding.platformDispatcher.implicitView!;
+      view.resetPhysicalSize();
+      view.resetDevicePixelRatio();
+    });
   }
   await testMain();
 }

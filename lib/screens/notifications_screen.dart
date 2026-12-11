@@ -325,6 +325,74 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget _requestRow(BuildContext context, AthleteProfile a) {
     final c = context.colors;
     final busy = _busy.contains(a.id);
+    // At large text sizes the two buttons would eat the whole row, so they
+    // drop under the name instead of sitting beside it.
+    if (MediaQuery.textScalerOf(context).scale(10) >= 14) {
+      return InkWell(
+        key: ValueKey('request-${a.id}'),
+        onTap: () => _openProfile(a.id),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AthleteAvatar(athlete: a, radius: 20),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      a.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'wants to follow you',
+                      style: TextStyle(fontSize: 12, color: c.textTertiary),
+                    ),
+                    const SizedBox(height: 8),
+                    if (busy)
+                      const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _pill(
+                            context,
+                            key: ValueKey('confirm-${a.id}'),
+                            label: 'Confirm',
+                            spoken: "Confirm ${a.name}'s follow request",
+                            filled: true,
+                            onTap: () => _confirm(a),
+                          ),
+                          _pill(
+                            context,
+                            key: ValueKey('decline-${a.id}'),
+                            label: 'Decline',
+                            spoken: "Decline ${a.name}'s follow request",
+                            filled: false,
+                            onTap: () => _decline(a),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return ListTile(
       key: ValueKey('request-${a.id}'),
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
@@ -592,9 +660,10 @@ class _AllCaughtUp extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(40),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(

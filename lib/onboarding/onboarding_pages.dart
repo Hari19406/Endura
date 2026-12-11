@@ -25,6 +25,30 @@ import 'volume_guidance.dart';
 // SHARED WIDGETS
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// A page's column. At normal text sizes it is the usual pinned header with an
+/// [Expanded] list under it. At large text sizes that header alone can fill the
+/// screen, so the whole page scrolls instead and the list takes its own height.
+class _PageBody extends StatelessWidget {
+  final List<Widget> children;
+  const _PageBody({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.textScalerOf(context).scale(10) < 14) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      );
+    }
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [for (final w in children) w is Expanded ? w.child : w],
+      ),
+    );
+  }
+}
+
 class _Label extends StatelessWidget {
   final String text;
   const _Label(this.text);
@@ -337,8 +361,7 @@ class OPageGoal extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: ET.pagePad,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: _PageBody(
         children: [
           const SizedBox(height: 32),
           const _Label('Your goal'),
@@ -401,6 +424,7 @@ class OPageGoal extends StatelessWidget {
 
   Widget _buildCategoryList() {
     return ListView(
+      shrinkWrap: true,
       padding: EdgeInsets.zero,
       children: [
         const _SectionHeader(
@@ -734,22 +758,27 @@ class _ComingSoonRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: EC.surface2,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: EC.border, width: ET.borderWidth),
-                  ),
-                  child: const Text(
-                    'Coming soon',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: EC.muted,
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: EC.surface2,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: EC.border,
+                        width: ET.borderWidth,
+                      ),
+                    ),
+                    child: const Text(
+                      'Coming soon',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: EC.muted,
+                      ),
                     ),
                   ),
                 ),
@@ -3436,12 +3465,14 @@ class OPageWelcome extends StatelessWidget {
       children: [
         Icon(icon, size: 13, color: EC.textSecondary),
         const SizedBox(width: 6),
-        Text(
-          text,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: EC.textPrimary,
+        Flexible(
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: EC.textPrimary,
+            ),
           ),
         ),
       ],
@@ -3524,12 +3555,14 @@ class OPageWelcome extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text(
-          time,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: EC.textPrimary,
+        Flexible(
+          child: Text(
+            time,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: EC.textPrimary,
+            ),
           ),
         ),
       ],
@@ -3609,22 +3642,24 @@ class OPageWelcome extends StatelessWidget {
                 else ...[
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: EC.teal.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          _goalLabel,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: EC.teal,
-                            letterSpacing: 0.5,
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: EC.teal.withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            _goalLabel,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: EC.teal,
+                              letterSpacing: 0.5,
+                            ),
                           ),
                         ),
                       ),
@@ -4288,8 +4323,7 @@ class OPageWeeklyVolume extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: ET.pagePad,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: _PageBody(
         children: [
           const SizedBox(height: 32),
           const _Label('Recent training'),
@@ -4313,6 +4347,7 @@ class OPageWeeklyVolume extends StatelessWidget {
           const SizedBox(height: 24),
           Expanded(
             child: ListView.separated(
+              shrinkWrap: true,
               padding: EdgeInsets.zero,
               itemCount: _visibleTiers.length,
               separatorBuilder: (_, __) => const SizedBox(height: 10),
@@ -4598,8 +4633,7 @@ class _OPageTargetTimeState extends State<OPageTargetTime> {
 
     return Padding(
       padding: ET.pagePad,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: _PageBody(
         children: [
           const SizedBox(height: 32),
           _Label(mode == TargetTimeMode.beat ? 'Time to beat' : 'Target time'),
@@ -4960,13 +4994,17 @@ class OPageRunsPerWeek extends StatelessWidget {
                             color: isRecommended ? EC.teal : EC.textSecondary,
                           ),
                           const SizedBox(width: 5),
-                          Text(
-                            isRecommended ? 'RECOMMENDED' : 'YOUR PICK',
-                            style: TextStyle(
-                              color: isRecommended ? EC.teal : EC.textSecondary,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.9,
+                          Flexible(
+                            child: Text(
+                              isRecommended ? 'RECOMMENDED' : 'YOUR PICK',
+                              style: TextStyle(
+                                color: isRecommended
+                                    ? EC.teal
+                                    : EC.textSecondary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.9,
+                              ),
                             ),
                           ),
                         ],
@@ -5205,9 +5243,11 @@ class OPageRunsPerWeek extends StatelessWidget {
     children: [
       Icon(icon, size: 16, color: EC.teal),
       const SizedBox(width: 10),
-      Text(
-        label,
-        style: const TextStyle(color: EC.textSecondary, fontSize: 13),
+      Flexible(
+        child: Text(
+          label,
+          style: const TextStyle(color: EC.textSecondary, fontSize: 13),
+        ),
       ),
       const Spacer(),
       Flexible(
@@ -5587,30 +5627,33 @@ class _BuildProgressRing extends StatelessWidget {
               painter: _RingPainter(value: value, failed: failed),
               // Ends on 100% (no check mark), per the design.
               child: Center(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(
-                      '$pct',
-                      style: const TextStyle(
-                        fontSize: 46,
-                        fontWeight: FontWeight.w800,
-                        color: EC.textPrimary,
-                        letterSpacing: -1.5,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        '$pct',
+                        style: const TextStyle(
+                          fontSize: 46,
+                          fontWeight: FontWeight.w800,
+                          color: EC.textPrimary,
+                          letterSpacing: -1.5,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
-                    ),
-                    const Text(
-                      '%',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: EC.textSecondary,
+                      const Text(
+                        '%',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: EC.textSecondary,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

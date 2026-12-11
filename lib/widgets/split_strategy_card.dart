@@ -64,13 +64,15 @@ class SplitStrategyCard extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              Text(
-                title,
-                key: const Key('split-strategy-title'),
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: color,
+              Flexible(
+                child: Text(
+                  title,
+                  key: const Key('split-strategy-title'),
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
                 ),
               ),
               if (a.fade) ...[

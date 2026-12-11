@@ -25,7 +25,9 @@ class WeekNavArrow extends StatelessWidget {
     final c = context.colors;
     return IconButton(
       icon: Icon(
-        forward ? PhosphorIconsRegular.caretRight : PhosphorIconsRegular.caretLeft,
+        forward
+            ? PhosphorIconsRegular.caretRight
+            : PhosphorIconsRegular.caretLeft,
         size: 20,
         color: onPressed == null ? c.textFaint : c.textTertiary,
       ),

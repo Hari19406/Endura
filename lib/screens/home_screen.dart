@@ -459,10 +459,12 @@ class WorkoutCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     if (!_isEmpty && onTap != null)
-                      _pill(
-                        context,
-                        key: const Key('home-view-workout'),
-                        label: actionLabel,
+                      Flexible(
+                        child: _pill(
+                          context,
+                          key: const Key('home-view-workout'),
+                          label: actionLabel,
+                        ),
                       ),
                   ],
                 ),
@@ -504,12 +506,14 @@ class WorkoutCard extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: c.onAccent,
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: c.onAccent,
+                  ),
                 ),
               ),
               if (!fullWidth) ...[
@@ -1777,11 +1781,13 @@ class _HomeScreenState extends State<HomeScreen>
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _buildSectionLabel("TODAY'S WORKOUT"),
+                  Flexible(child: _buildSectionLabel("TODAY'S WORKOUT")),
                   if (_weather != null)
-                    ValueListenableBuilder<bool>(
-                      valueListenable: TemperatureUnit.useFahrenheitNotifier,
-                      builder: (_, _, _) => _buildWeatherChip(),
+                    Flexible(
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: TemperatureUnit.useFahrenheitNotifier,
+                        builder: (_, _, _) => _buildWeatherChip(),
+                      ),
                     ),
                 ],
               ),

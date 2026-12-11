@@ -1138,12 +1138,14 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  'Pace & performance',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: context.colors.textPrimary,
+                Flexible(
+                  child: Text(
+                    'Pace & performance',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: context.colors.textPrimary,
+                    ),
                   ),
                 ),
               ],
@@ -1385,13 +1387,15 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
           children: [
             Row(
               children: [
-                Text(
-                  'HOW DID IT FEEL?',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: context.colors.textTertiary,
-                    letterSpacing: 1.1,
+                Flexible(
+                  child: Text(
+                    'HOW DID IT FEEL?',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: context.colors.textTertiary,
+                      letterSpacing: 1.1,
+                    ),
                   ),
                 ),
                 const Spacer(),

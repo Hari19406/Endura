@@ -886,71 +886,73 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
               borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
             ),
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: c.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Remove your plan?',
-                  style: tt.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: c.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Your past logged runs will stay safe, but your current '
-                  'training schedule will be archived. This cannot be undone.',
-                  style: tt.bodyMedium?.copyWith(
-                    color: c.textSecondary,
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 22),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(ctx).pop(true),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: c.danger,
-                      side: BorderSide(color: c.danger),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: Text(
-                      'Remove Plan',
-                      style: tt.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: c.danger,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: c.border,
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: TextButton(
-                    onPressed: () => Navigator.of(ctx).pop(false),
-                    child: Text(
-                      'Cancel',
-                      style: tt.labelLarge?.copyWith(color: c.textSecondary),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Remove your plan?',
+                    style: tt.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: c.textPrimary,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  Text(
+                    'Your past logged runs will stay safe, but your current '
+                    'training schedule will be archived. This cannot be undone.',
+                    style: tt.bodyMedium?.copyWith(
+                      color: c.textSecondary,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: c.danger,
+                        side: BorderSide(color: c.danger),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      child: Text(
+                        'Remove Plan',
+                        style: tt.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: c.danger,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      child: Text(
+                        'Cancel',
+                        style: tt.labelLarge?.copyWith(color: c.textSecondary),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -1399,11 +1401,14 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
                     ),
                   ),
                 ),
-                Text(
-                  '+ Add time',
-                  style: tt.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: c.textSecondary,
+                Flexible(
+                  child: Text(
+                    '+ Add time',
+                    textAlign: TextAlign.end,
+                    style: tt.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: c.textSecondary,
+                    ),
                   ),
                 ),
               ],
@@ -1696,12 +1701,14 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
             children: [
               Icon(PhosphorIconsRegular.warning, size: 16, color: c.danger),
               const SizedBox(width: 8),
-              Text(
-                'DANGER ZONE',
-                style: tt.labelSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: c.danger,
-                  letterSpacing: 1.2,
+              Flexible(
+                child: Text(
+                  'DANGER ZONE',
+                  style: tt.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: c.danger,
+                    letterSpacing: 1.2,
+                  ),
                 ),
               ),
             ],

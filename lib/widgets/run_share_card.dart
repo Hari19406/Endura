@@ -594,8 +594,9 @@ class _RunShareSheetState extends State<_RunShareSheet> {
 
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              child: Wrap(
+                alignment: WrapAlignment.spaceEvenly,
+                runSpacing: 12,
                 children: [
                   _buildQuickAction(
                     label: 'Instagram',

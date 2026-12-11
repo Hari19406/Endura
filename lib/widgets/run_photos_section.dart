@@ -574,29 +574,32 @@ class _UploadBox extends StatelessWidget {
           height: 120,
           child: busy
               ? Center(child: _Spinner(color: c.chartAccent))
-              : Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      PhosphorIconsRegular.imageSquare,
-                      size: 28,
-                      color: c.chartAccent,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Add your photos',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: c.textPrimary,
+              : FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        PhosphorIconsRegular.imageSquare,
+                        size: 28,
+                        color: c.chartAccent,
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Up to ${RunPhoto.maxPerRun} from your gallery',
-                      style: TextStyle(fontSize: 12, color: c.textSecondary),
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      Text(
+                        'Add your photos',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Up to ${RunPhoto.maxPerRun} from your gallery',
+                        style: TextStyle(fontSize: 12, color: c.textSecondary),
+                      ),
+                    ],
+                  ),
                 ),
         ),
       ),

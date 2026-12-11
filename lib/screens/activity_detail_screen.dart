@@ -1343,32 +1343,35 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                     key: const Key('activity-no-route'),
                     color: c.background,
                     child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            PhosphorIconsRegular.mapTrifold,
-                            color: c.textTertiary,
-                            size: 40,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            'No GPS route for this run',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: c.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Treadmill and some watch runs have no map.',
-                            style: TextStyle(
-                              fontSize: 12,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              PhosphorIconsRegular.mapTrifold,
                               color: c.textTertiary,
+                              size: 40,
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 10),
+                            Text(
+                              'No GPS route for this run',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: c.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Treadmill and some watch runs have no map.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: c.textTertiary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -1437,12 +1440,15 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 color: active ? c.chartAccent : c.textSecondary,
               ),
               const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: active ? c.chartAccent : c.textSecondary,
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: active ? c.chartAccent : c.textSecondary,
+                  ),
                 ),
               ),
             ],
@@ -1983,8 +1989,8 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             ),
           ),
           const SizedBox(width: 10),
-          SizedBox(
-            width: 26,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 26),
             child: Text(
               'Z${z.zone}',
               style: TextStyle(
@@ -2000,12 +2006,15 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
               style: TextStyle(fontSize: 12.5, color: c.textSecondary),
             ),
           ),
-          Text(
-            _paceRange(z),
-            style: TextStyle(
-              fontSize: 11,
-              color: c.textTertiary,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          Flexible(
+            child: Text(
+              _paceRange(z),
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontSize: 11,
+                color: c.textTertiary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -2253,7 +2262,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   ),
                 ),
               ),
-              ?trailing,
+              if (trailing != null) Flexible(child: trailing),
             ],
           ),
           const SizedBox(height: 12),
@@ -2871,8 +2880,8 @@ class _HrZonesCardState extends State<_HrZonesCard> {
             ),
           ),
           const SizedBox(width: 10),
-          SizedBox(
-            width: 26,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 26),
             child: Text(
               'Z${z.zone}',
               style: TextStyle(

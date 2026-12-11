@@ -47,16 +47,18 @@ class _TopNoticeState extends State<_TopNotice>
   );
   late final Animation<double> _shown = TweenSequence<double>([
     TweenSequenceItem(
-      tween: Tween(begin: 0.0, end: 1.0).chain(
-        CurveTween(curve: Curves.easeOutCubic),
-      ),
+      tween: Tween(
+        begin: 0.0,
+        end: 1.0,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
       weight: 8,
     ),
     TweenSequenceItem(tween: ConstantTween(1.0), weight: 84),
     TweenSequenceItem(
-      tween: Tween(begin: 1.0, end: 0.0).chain(
-        CurveTween(curve: Curves.easeInCubic),
-      ),
+      tween: Tween(
+        begin: 1.0,
+        end: 0.0,
+      ).chain(CurveTween(curve: Curves.easeInCubic)),
       weight: 8,
     ),
   ]).animate(_controller);
