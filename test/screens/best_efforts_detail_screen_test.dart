@@ -167,9 +167,10 @@ void main() {
       await tester.pumpWidget(hostWith([rec('1', 1500)]));
       await tester.pumpAndSettle();
 
+      // The row is a Tappable now, so its card is painted by an Ink.
       final decoration = tester
-          .widgetList<Container>(find.byType(Container))
-          .map((c) => c.decoration)
+          .widgetList<Ink>(find.byType(Ink))
+          .map((i) => i.decoration)
           .whereType<BoxDecoration>()
           .firstWhere(
             (d) =>

@@ -56,10 +56,40 @@ class RouteMapFullscreenScreen extends StatefulWidget {
 
 class _RouteMapFullscreenScreenState extends State<RouteMapFullscreenScreen> {
   final MapController _map = MapController();
+
+  /// Zoom has reached its limit (the matching button dims).
+  bool _atMinZoom = false;
+  bool _atMaxZoom = false;
+
+  /// Tiles that failed to load; a few in a row means the map is offline or
+  /// blocked, and the person is told.
+  int _tileFailures = 0;
+  static const int _tileFailureNotice = 3;
+  bool get _tilesFailed => _tileFailures >= _tileFailureNotice;
   late final OwnedNetworkTileProvider _tiles = OwnedNetworkTileProvider();
   late final TileErrorReporter _tileErrors = TileErrorReporter(
     _recordToCrashlytics,
   );
+
+  /// A map tile failed: report it, and count it toward the offline notice.
+  void onTileError(Object error, StackTrace? stack) {
+    _tileErrors.report(error, stack);
+    if (!mounted || _tilesFailed) return;
+    setState(() => _tileFailures++);
+  }
+
+  void _onPosition(MapPosition position, bool hasGesture) {
+    final zoom = position.zoom;
+    if (zoom == null) return;
+    final atMin = zoom <= RouteMapFullscreenScreen.minZoom + 1e-6;
+    final atMax = zoom >= RouteMapFullscreenScreen.maxZoom - 1e-6;
+    if (atMin != _atMinZoom || atMax != _atMaxZoom) {
+      setState(() {
+        _atMinZoom = atMin;
+        _atMaxZoom = atMax;
+      });
+    }
+  }
 
   static void _recordToCrashlytics(Object error, StackTrace? stack) {
     try {
@@ -113,44 +143,55 @@ class _RouteMapFullscreenScreenState extends State<RouteMapFullscreenScreen> {
       backgroundColor: c.background,
       body: Stack(
         children: [
-          FlutterMap(
-            key: const Key('route-map-fullscreen'),
-            mapController: _map,
-            options: MapOptions(
-              backgroundColor: c.background,
-              initialCameraFit: _routeFit,
-              minZoom: RouteMapFullscreenScreen.minZoom,
-              maxZoom: RouteMapFullscreenScreen.maxZoom,
-              // Pinch-zoom, pan, double-tap / fling — no rotation, so north
-              // stays up like the inline maps.
-              interactionOptions: const InteractionOptions(
-                flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-              ),
-            ),
-            children: [
-              if (tiles)
-                TileLayer(
-                  urlTemplate: mapTilerStreetsUrl(isDark: isDark),
-                  userAgentPackageName: mapUserAgentPackageName,
-                  maxZoom: RouteMapFullscreenScreen.maxZoom,
-                  tileProvider: _tiles,
-                  errorTileCallback: (tile, error, stack) =>
-                      _tileErrors.report(error, stack),
+          // One spoken description for the whole map; the buttons around it
+          // stay separate controls.
+          Semantics(
+            container: true,
+            label:
+                'Map of your route. The start and finish are marked. Use the '
+                'zoom buttons to zoom in and out, or Show whole route to '
+                'see all of it.',
+            excludeSemantics: true,
+            child: FlutterMap(
+              key: const Key('route-map-fullscreen'),
+              mapController: _map,
+              options: MapOptions(
+                onPositionChanged: _onPosition,
+                backgroundColor: c.background,
+                initialCameraFit: _routeFit,
+                minZoom: RouteMapFullscreenScreen.minZoom,
+                maxZoom: RouteMapFullscreenScreen.maxZoom,
+                // Pinch-zoom, pan, double-tap / fling — no rotation, so north
+                // stays up like the inline maps.
+                interactionOptions: const InteractionOptions(
+                  flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
                 ),
-              PolylineLayer(
-                polylines: [
-                  Polyline(
-                    points: widget.route,
-                    strokeWidth: 5,
-                    color: StatsPalette.of(context).chart,
-                    borderStrokeWidth: 2,
-                    borderColor: c.surface,
-                  ),
-                ],
               ),
-              MarkerLayer(markers: routeEndpointMarkers(widget.route)),
-              const MapAttribution(),
-            ],
+              children: [
+                if (tiles)
+                  TileLayer(
+                    urlTemplate: mapTilerStreetsUrl(isDark: isDark),
+                    userAgentPackageName: mapUserAgentPackageName,
+                    maxZoom: RouteMapFullscreenScreen.maxZoom,
+                    tileProvider: _tiles,
+                    errorTileCallback: (tile, error, stack) =>
+                        onTileError(error, stack),
+                  ),
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: widget.route,
+                      strokeWidth: 5,
+                      color: StatsPalette.of(context).chart,
+                      borderStrokeWidth: 2,
+                      borderColor: c.surface,
+                    ),
+                  ],
+                ),
+                MarkerLayer(markers: routeEndpointMarkers(widget.route)),
+                const MapAttribution(),
+              ],
+            ),
           ),
           SafeArea(
             child: Padding(
@@ -166,6 +207,35 @@ class _RouteMapFullscreenScreenState extends State<RouteMapFullscreenScreen> {
               ),
             ),
           ),
+          if (_tilesFailed)
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(72, 24, 72, 0),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Container(
+                      key: const Key('route-map-tiles-failed'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: c.border),
+                      ),
+                      child: Text(
+                        "Map tiles couldn't load. Your route is still shown.",
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: c.textSecondary),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           SafeArea(
             child: Padding(
               // Clear of the map credit in the bottom-right corner.
@@ -179,14 +249,14 @@ class _RouteMapFullscreenScreenState extends State<RouteMapFullscreenScreen> {
                       key: const Key('route-map-zoom-in'),
                       icon: PhosphorIconsRegular.plus,
                       tooltip: 'Zoom in',
-                      onTap: () => _zoomBy(1),
+                      onTap: _atMaxZoom ? null : () => _zoomBy(1),
                     ),
                     const SizedBox(height: 8),
                     _MapButton(
                       key: const Key('route-map-zoom-out'),
                       icon: PhosphorIconsRegular.minus,
                       tooltip: 'Zoom out',
-                      onTap: () => _zoomBy(-1),
+                      onTap: _atMinZoom ? null : () => _zoomBy(-1),
                     ),
                     const SizedBox(height: 8),
                     _MapButton(
@@ -209,7 +279,9 @@ class _RouteMapFullscreenScreenState extends State<RouteMapFullscreenScreen> {
 class _MapButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
-  final VoidCallback onTap;
+
+  /// Null dims the button (at a zoom limit).
+  final VoidCallback? onTap;
 
   const _MapButton({
     super.key,
@@ -223,16 +295,19 @@ class _MapButton extends StatelessWidget {
     final c = context.colors;
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: c.surface,
-        shape: CircleBorder(side: BorderSide(color: c.border)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Icon(icon, size: 22, color: c.textPrimary),
+      child: Opacity(
+        opacity: onTap == null ? 0.4 : 1,
+        child: Material(
+          color: c.surface,
+          shape: CircleBorder(side: BorderSide(color: c.border)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Icon(icon, size: 22, color: c.textPrimary),
+            ),
           ),
         ),
       ),
@@ -256,7 +331,11 @@ class MapExpandHint extends StatelessWidget {
         shape: BoxShape.circle,
         border: Border.all(color: c.border),
       ),
-      child: Icon(PhosphorIconsRegular.arrowsOut, size: 16, color: c.textPrimary),
+      child: Icon(
+        PhosphorIconsRegular.arrowsOut,
+        size: 16,
+        color: c.textPrimary,
+      ),
     );
   }
 }

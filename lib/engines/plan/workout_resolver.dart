@@ -308,6 +308,17 @@ class WorkoutResolver {
     /// Each step adds a rep to interval work; the quality cap still applies.
     int progressionStep = 0,
   }) {
+    if (template.id == 'threshold_float') {
+      return _resolveFloatThreshold(
+        template: template,
+        totalDistanceKm: totalDistanceKm,
+        resolverContext: resolverContext,
+        phase: phase,
+        intent: intent,
+        progressionStep: progressionStep,
+      );
+    }
+
     // Ladder and pyramid are resolved dynamically — skip standard block path.
     if (template.id == 'vo2_ladder' || template.id == 'vo2_pyramid') {
       return _resolveDynamicLadder(
@@ -503,6 +514,7 @@ class WorkoutResolver {
     final preferredIds = switch (original.id) {
       'vo2_ladder' => ['vo2_classic', 'vo2_600'],
       'vo2_pyramid' => ['vo2_classic', 'vo2_600'],
+      'threshold_float' => ['cruise_intervals_800', 'cruise_intervals_mile'],
       'race_simulation' => ['race_gp_intervals'],
       'race_dress_rehearsal' => ['race_gp_intervals'],
       'race_time_trial' => ['race_gp_intervals'],
@@ -842,6 +854,106 @@ class WorkoutResolver {
       intent: intent,
       blocks: blocks,
       phase: phase,
+    );
+  }
+
+  // ========================================================================
+  // FLOAT THRESHOLD
+  // ========================================================================
+
+  /// 1 km threshold reps joined by 400 m floats at marathon pace, laid out as
+  /// alternating blocks (rep, float, rep, …) so every float gets its own pace
+  /// window in the step timeline and HUD.
+  ///
+  /// Floats are [BlockType.recovery] blocks: their distance counts toward the
+  /// day ([ResolvedWorkout.totalDistanceKm] sums every block), but the
+  /// planned work pace and vDOT calibration read only the main threshold reps.
+  ResolvedWorkout _resolveFloatThreshold({
+    required WorkoutTemplate template,
+    required double totalDistanceKm,
+    required ResolverContext resolverContext,
+    required TrainingPhase phase,
+    required WorkoutIntent intent,
+    int progressionStep = 0,
+  }) {
+    const wuKm = 2.0;
+    const minCdKm = 1.0;
+    const repKm = 1.0;
+    const floatKm = 0.4;
+    const minReps = 3;
+
+    // Build tops out at 5 reps, peak at 6; each week on the rung adds one.
+    final phaseCap = phase == TrainingPhase.peak ? 6 : 5;
+    final baseReps = phase == TrainingPhase.peak ? 5 : 4;
+    final wanted = (baseReps + progressionStep.clamp(0, 2)).clamp(
+      minReps,
+      phaseCap,
+    );
+
+    double workKm(int reps) => reps * repKm + (reps - 1) * floatKm;
+    final available = totalDistanceKm - wuKm - minCdKm;
+    var reps = wanted;
+    while (reps > minReps && workKm(reps) > available) {
+      reps--;
+    }
+
+    final cdKm = (totalDistanceKm - wuKm - workKm(reps)).clamp(
+      minCdKm,
+      double.infinity,
+    );
+
+    final easyPace = resolverContext.paceTable.resolve(PaceZone.aerobicEasy);
+    final repPace = resolverContext.paceTable.resolve(PaceZone.cruiseIntervals);
+    final floatPace = resolverContext.paceTable.resolve(PaceZone.marathonPace);
+
+    final blocks = <ResolvedBlock>[
+      ResolvedBlock(
+        type: BlockType.warmup,
+        distanceKm: wuKm,
+        paceMinSecondsPerKm: easyPace.minSecondsPerKm,
+        paceMaxSecondsPerKm: easyPace.maxSecondsPerKm,
+      ),
+    ];
+    for (var i = 0; i < reps; i++) {
+      if (i > 0) {
+        blocks.add(
+          ResolvedBlock(
+            type: BlockType.recovery,
+            distanceKm: floatKm,
+            paceMinSecondsPerKm: floatPace.minSecondsPerKm,
+            paceMaxSecondsPerKm: floatPace.maxSecondsPerKm,
+            label: kFloatLabel,
+          ),
+        );
+      }
+      blocks.add(
+        ResolvedBlock(
+          type: BlockType.main,
+          distanceKm: repKm,
+          paceMinSecondsPerKm: repPace.minSecondsPerKm,
+          paceMaxSecondsPerKm: repPace.maxSecondsPerKm,
+          label: kThresholdRepLabel,
+        ),
+      );
+    }
+    blocks.add(
+      ResolvedBlock(
+        type: BlockType.cooldown,
+        distanceKm: _roundSmart(cdKm),
+        paceMinSecondsPerKm: easyPace.minSecondsPerKm,
+        paceMaxSecondsPerKm: easyPace.maxSecondsPerKm,
+      ),
+    );
+
+    return ResolvedWorkout(
+      templateId: template.id,
+      name: template.name,
+      intent: intent,
+      blocks: blocks,
+      phase: phase,
+      coachNote:
+          '$reps × 1 km @ threshold, ${reps - 1} × 400 m float at marathon '
+          'pace — keep moving through the floats',
     );
   }
 

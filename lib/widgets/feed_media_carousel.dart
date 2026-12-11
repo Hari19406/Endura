@@ -123,14 +123,17 @@ class _FeedMediaCarouselState extends State<FeedMediaCarousel> {
                     (widget.onPhotoTap == null && widget.onDoubleTap == null)) {
                   return slide;
                 }
-                return GestureDetector(
-                  key: Key('feed-card-photo-$i'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onPhotoTap == null
-                      ? null
-                      : () => widget.onPhotoTap!(i),
-                  onDoubleTap: widget.onDoubleTap,
-                  child: slide,
+                return Semantics(
+                  button: true,
+                  child: GestureDetector(
+                    key: Key('feed-card-photo-$i'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onPhotoTap == null
+                        ? null
+                        : () => widget.onPhotoTap!(i),
+                    onDoubleTap: widget.onDoubleTap,
+                    child: slide,
+                  ),
                 );
               },
             ),

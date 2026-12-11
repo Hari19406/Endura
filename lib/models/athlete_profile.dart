@@ -90,6 +90,34 @@ class AthleteProfile {
     'updated_at': DateTime.now().toUtc().toIso8601String(),
   };
 
+  /// The editable fields set exactly as given: null CLEARS the value (unlike
+  /// [copyWith], where null keeps it). Used by Edit Profile so an emptied bio
+  /// or a removed photo is really saved.
+  AthleteProfile withFields({
+    required String? displayName,
+    required String? avatarUrl,
+    required String? bio,
+    required String? city,
+    required String? country,
+    required bool isPublic,
+  }) => AthleteProfile(
+    id: id,
+    displayName: displayName,
+    avatarUrl: avatarUrl,
+    bio: bio,
+    city: city,
+    country: country,
+    isPublic: isPublic,
+    isSubscribed: isSubscribed,
+    totalDistanceMeters: totalDistanceMeters,
+    totalRuns: totalRuns,
+    totalMovingSeconds: totalMovingSeconds,
+    totalElevationMeters: totalElevationMeters,
+    best5kSeconds: best5kSeconds,
+    best10kSeconds: best10kSeconds,
+    bestHalfMarathonSeconds: bestHalfMarathonSeconds,
+  );
+
   AthleteProfile copyWith({
     String? displayName,
     String? avatarUrl,

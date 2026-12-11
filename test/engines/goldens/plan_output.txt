@@ -1,6 +1,6 @@
 === P1_5K_3day_15km_beginner ===
 W1 base target=16.5km
-  Mon quality1   threshold    cruise_intervals_400       5.0km @ 6:25/km
+  Mon quality1   threshold    fartlek_classic            5.0km @ 6:25/km
   Thu easy       aerobicBase  easy_hilly                 6.0km @ 8:09/km
   Sat longRun    endurance    long_steady                5.5km @ 8:09/km
 W2 base target=18.0km
@@ -8,19 +8,19 @@ W2 base target=18.0km
   Thu easy       aerobicBase  easy_strides               7.0km @ 8:09/km
   Sat longRun    endurance    long_steady                6.0km @ 8:09/km
 W3 base target=19.5km
-  Mon quality1   threshold    cruise_intervals_400       5.0km @ 6:25/km
+  Mon quality1   threshold    cruise_intervals_800       5.0km @ 6:25/km
   Thu easy       aerobicBase  easy_progressive           8.0km @ 8:09/km
   Sat longRun    endurance    long_steady                6.5km @ 8:09/km
 W4 build [cutback] target=19.5km
-  Mon quality1   threshold    cruise_intervals_400       5.0km @ 6:25/km
+  Mon quality1   threshold    cruise_intervals_800       5.0km @ 6:25/km
   Thu easy       aerobicBase  easy_steady                4.0km @ 8:09/km
   Sat longRun    endurance    long_steady                4.5km @ 8:09/km
 W5 build target=21.0km
-  Mon quality1   threshold    cruise_intervals_400       5.0km @ 6:25/km
+  Mon quality1   threshold    cruise_intervals_800       5.0km @ 6:25/km
   Thu easy       aerobicBase  easy_steady                8.0km @ 8:09/km
   Sat longRun    endurance    long_steady                7.0km @ 8:09/km
 W6 peak target=22.5km
-  Mon quality1   threshold    cruise_intervals_800       5.6km @ 6:25/km
+  Mon quality1   threshold    tempo_continuous           5.6km @ 6:25/km
   Thu easy       aerobicBase  easy_steady                8.0km @ 8:09/km
   Sat longRun    endurance    long_steady                9.0km @ 8:09/km
 W7 peak target=24.0km
@@ -44,33 +44,33 @@ W1 base target=27.5km
   Sun longRun    endurance    long_steady                8.5km @ 6:51/km
 W2 base target=30.0km
   Mon easy       aerobicBase  easy_strides               7.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_800       5.0km @ 5:15/km
   Fri easy       aerobicBase  easy_strides               8.0km @ 6:51/km
   Sun longRun    endurance    long_steady                9.9km @ 6:51/km
 W3 base target=32.5km
   Mon easy       aerobicBase  easy_progressive           8.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    tempo_continuous           5.0km @ 5:15/km
   Fri easy       aerobicBase  easy_progressive           8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               10.7km @ 6:51/km
 W4 build [cutback] target=32.5km
   Mon easy       aerobicBase  easy_steady                4.0km @ 6:51/km
-  Wed quality1   vo2max       vo2_400                    5.0km @ 4:38/km
+  Wed quality1   vo2max       vo2_thirty_thirty          5.0km @ 4:38/km
   Fri easy       aerobicBase  easy_steady                6.0km @ 6:51/km
   Sun longRun    endurance    long_steady                7.5km @ 6:51/km
 W5 build target=35.0km
   Mon easy       aerobicBase  easy_steady                8.0km @ 6:51/km
-  Wed quality1   vo2max       vo2_400                    6.5km @ 4:38/km
+  Wed quality1   vo2max       vo2_thirty_thirty          6.5km @ 4:38/km
   Fri easy       aerobicBase  easy_steady                8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               11.6km @ 6:51/km
 W6 peak target=37.5km
   Mon easy       aerobicBase  easy_steady                8.0km @ 6:51/km
-  Wed quality1   vo2max       vo2_400                    9.4km @ 4:38/km
+  Wed quality1   vo2max       vo2_1000                   9.4km @ 4:38/km
   Fri quality2   raceSpecific race_gp_intervals          7.0km @ 6:06/km
   Sun longRun    endurance    long_steady               12.5km @ 6:51/km
 W7 peak target=40.0km
   Mon easy       aerobicBase  easy_steady                8.0km @ 6:51/km
-  Wed quality1   vo2max       vo2_400                   10.0km @ 4:38/km
-  Fri quality2   raceSpecific race_gp_intervals          8.0km @ 6:06/km
+  Wed quality1   vo2max       vo2_pyramid               10.0km @ 4:38/km
+  Fri quality2   raceSpecific race_pace_progression      8.0km @ 6:06/km
   Sun longRun    endurance    long_steady               13.0km @ 6:51/km
 W8 taper [cutback] target=40.0km
   Mon easy       aerobicBase  easy_steady                4.0km @ 6:51/km
@@ -92,43 +92,43 @@ W1 base target=42.5km
   Sun longRun    endurance    long_steady               13.0km @ 6:51/km
 W2 base target=44.5km
   Mon easy       aerobicBase  easy_aerobic               7.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_800       5.0km @ 5:15/km
   Thu easy       aerobicBase  easy_aerobic               9.0km @ 6:51/km
   Sat easy       aerobicBase  easy_aerobic               9.0km @ 6:51/km
   Sun longRun    endurance    long_steady               13.5km @ 6:51/km
 W3 base target=47.0km
   Mon easy       aerobicBase  easy_steady                8.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    tempo_continuous           5.0km @ 5:15/km
   Thu easy       aerobicBase  easy_steady                9.0km @ 6:51/km
   Sat easy       aerobicBase  easy_steady                9.0km @ 6:51/km
   Sun longRun    endurance    long_steady               15.5km @ 6:51/km
 W4 base [cutback] target=47.0km
   Mon easy       aerobicBase  easy_progressive           5.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    tempo_continuous           5.0km @ 5:15/km
   Thu easy       aerobicBase  easy_progressive           6.0km @ 6:51/km
   Sat easy       aerobicBase  easy_progressive           7.0km @ 6:51/km
   Sun longRun    endurance    long_steady               10.0km @ 6:51/km
 W5 build target=49.0km
   Mon easy       aerobicBase  easy_hilly                 7.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       6.5km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_800       6.5km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                 9.0km @ 6:51/km
   Sat easy       aerobicBase  easy_hilly                10.0km @ 6:51/km
   Sun longRun    endurance    long_steady               15.5km @ 6:51/km
 W6 build target=51.5km
   Mon easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       6.5km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_mile      6.5km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                10.0km @ 6:51/km
   Sat easy       aerobicBase  easy_hilly                10.0km @ 6:51/km
   Sun longRun    endurance    long_steady               16.0km @ 6:51/km
 W7 peak target=53.5km
   Mon easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_800       8.0km @ 5:15/km
+  Wed quality1   threshold    threshold_float            8.0km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                10.0km @ 6:51/km
   Sat easy       aerobicBase  easy_hilly                11.0km @ 6:51/km
   Sun longRun    endurance    long_steady               16.0km @ 6:51/km
 W8 peak [cutback] target=53.5km
   Mon easy       aerobicBase  easy_hilly                 5.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_800       5.5km @ 5:15/km
+  Wed quality1   threshold    threshold_float            5.5km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                 7.0km @ 6:51/km
   Sat easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               11.0km @ 6:51/km
@@ -140,7 +140,7 @@ W9 taper target=53.5km
   Sun longRun    endurance    long_steady               12.5km @ 6:51/km
 W10 taper target=53.5km
   Mon easy       aerobicBase  easy_hilly                 4.0km @ 6:51/km
-  Wed quality1   threshold    tempo_continuous           5.0km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_taper     5.0km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                 5.0km @ 6:51/km
   Sat easy       aerobicBase  easy_hilly                 6.0km @ 6:51/km
   Sun longRun    endurance    long_steady                9.0km @ 6:51/km
@@ -162,41 +162,41 @@ W1 base target=80.0km
 W2 base target=80.0km
   Mon easy       aerobicBase  easy_hilly                 9.0km @ 5:52/km
   Tue easy       aerobicBase  easy_hilly                12.0km @ 5:52/km
-  Wed quality1   threshold    cruise_intervals_400       8.0km @ 4:21/km
+  Wed quality1   threshold    cruise_intervals_800       8.0km @ 4:21/km
   Fri easy       aerobicBase  easy_hilly                12.0km @ 5:52/km
   Sat easy       aerobicBase  easy_aerobic              14.0km @ 5:52/km
   Sun longRun    endurance    long_steady               24.0km @ 5:52/km
 W3 base target=80.0km
   Mon easy       aerobicBase  easy_progressive           9.0km @ 5:52/km
   Tue easy       aerobicBase  easy_progressive          12.0km @ 5:52/km
-  Wed quality1   threshold    cruise_intervals_400       8.0km @ 4:21/km
+  Wed quality1   threshold    tempo_continuous           8.0km @ 4:21/km
   Fri easy       aerobicBase  easy_progressive          12.0km @ 5:52/km
   Sat easy       aerobicBase  easy_aerobic              14.0km @ 5:52/km
   Sun longRun    endurance    long_steady               24.0km @ 5:52/km
 W4 base [cutback] target=80.0km
   Mon easy       aerobicBase  easy_steady                7.0km @ 5:52/km
   Tue easy       aerobicBase  easy_steady                8.0km @ 5:52/km
-  Wed quality1   threshold    cruise_intervals_400       5.5km @ 4:21/km
+  Wed quality1   threshold    tempo_continuous           5.5km @ 4:21/km
   Fri easy       aerobicBase  easy_steady                8.0km @ 5:52/km
   Sat easy       aerobicBase  easy_steady               10.0km @ 5:52/km
   Sun longRun    endurance    long_steady               17.0km @ 5:52/km
 W5 build target=80.0km
   Mon easy       aerobicBase  easy_steady                9.0km @ 5:52/km
-  Tue quality1   threshold    cruise_intervals_400      10.5km @ 4:21/km
+  Tue quality1   threshold    cruise_intervals_800      10.5km @ 4:21/km
   Wed easy       aerobicBase  easy_steady               12.0km @ 5:52/km
-  Fri quality2   vo2max       vo2_400                   10.5km @ 3:50/km
+  Fri quality2   vo2max       vo2_thirty_thirty         10.5km @ 3:50/km
   Sat easy       aerobicBase  easy_aerobic              14.0km @ 5:52/km
   Sun longRun    endurance    long_steady               24.0km @ 5:52/km
 W6 build target=80.0km
   Mon easy       aerobicBase  easy_aerobic               9.0km @ 5:52/km
-  Tue quality1   threshold    cruise_intervals_400      10.5km @ 4:21/km
+  Tue quality1   threshold    cruise_intervals_mile     10.5km @ 4:21/km
   Wed easy       aerobicBase  easy_aerobic              12.0km @ 5:52/km
-  Fri quality2   vo2max       vo2_400                   10.5km @ 3:50/km
+  Fri quality2   vo2max       vo2_600                   10.5km @ 3:50/km
   Sat easy       aerobicBase  easy_aerobic              14.0km @ 5:52/km
   Sun longRun    endurance    long_steady               24.0km @ 5:52/km
 W7 peak target=80.0km
   Mon easy       aerobicBase  easy_aerobic               8.0km @ 5:52/km
-  Tue quality1   threshold    cruise_intervals_800      12.0km @ 4:21/km
+  Tue quality1   threshold    threshold_float           12.0km @ 4:21/km
   Wed easy       aerobicBase  easy_aerobic              11.0km @ 5:52/km
   Fri quality2   raceSpecific race_gp_intervals         12.0km @ 5:10/km
   Sat easy       aerobicBase  easy_aerobic              13.0km @ 5:52/km
@@ -204,7 +204,7 @@ W7 peak target=80.0km
 W8 peak [cutback] target=80.0km
   Mon easy       aerobicBase  easy_aerobic               6.0km @ 5:52/km
   Tue easy       aerobicBase  easy_aerobic               8.0km @ 5:52/km
-  Wed quality1   threshold    cruise_intervals_800       8.5km @ 4:21/km
+  Wed quality1   threshold    threshold_float            8.5km @ 4:21/km
   Fri easy       aerobicBase  easy_aerobic               8.0km @ 5:52/km
   Sat easy       aerobicBase  easy_aerobic               9.0km @ 5:52/km
   Sun longRun    endurance    long_steady               17.0km @ 5:52/km
@@ -218,7 +218,7 @@ W9 taper target=80.0km
 W10 taper target=80.0km
   Mon easy       aerobicBase  easy_steady                5.0km @ 5:52/km
   Tue easy       aerobicBase  easy_steady                6.0km @ 5:52/km
-  Wed quality1   threshold    tempo_continuous           5.5km @ 4:21/km
+  Wed quality1   threshold    cruise_intervals_taper     5.5km @ 4:21/km
   Fri easy       aerobicBase  easy_steady                6.0km @ 5:52/km
   Sat easy       aerobicBase  easy_steady                8.0km @ 5:52/km
   Sun longRun    endurance    long_steady               13.0km @ 5:52/km
@@ -233,53 +233,53 @@ W11 base target=80.0km
 === P5_HM_4day_25km_belowMinViable ===
 W1 base target=27.5km
   Mon easy       aerobicBase  easy_strides               5.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    steady_state               5.0km @ 5:15/km
   Fri easy       aerobicBase  easy_strides               8.0km @ 6:51/km
   Sun longRun    endurance    long_steady                9.0km @ 6:51/km
 W2 base target=30.0km
   Mon easy       aerobicBase  easy_aerobic               6.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_800       5.0km @ 5:15/km
   Fri easy       aerobicBase  easy_aerobic               8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               10.0km @ 6:51/km
 W3 base target=32.5km
   Mon easy       aerobicBase  easy_steady                7.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    tempo_continuous           5.0km @ 5:15/km
   Fri easy       aerobicBase  easy_steady                8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               11.5km @ 6:51/km
 W4 base [cutback] target=32.5km
   Mon easy       aerobicBase  easy_progressive           4.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    tempo_continuous           5.0km @ 5:15/km
   Fri easy       aerobicBase  easy_progressive           6.0km @ 6:51/km
   Sun longRun    endurance    long_steady                8.0km @ 6:51/km
 W5 build target=35.0km
   Mon easy       aerobicBase  easy_hilly                 7.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_mile      5.0km @ 5:15/km
   Fri easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               14.0km @ 6:51/km
 W6 build target=37.5km
   Mon easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    tempo_continuous           5.0km @ 5:15/km
   Fri easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               15.5km @ 6:51/km
 W7 build target=40.0km
   Mon easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       6.5km @ 5:15/km
+  Wed quality1   threshold    threshold_progression      6.5km @ 5:15/km
   Fri easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               16.8km @ 6:51/km
 W8 build [cutback] target=40.0km
   Mon easy       aerobicBase  easy_hilly                 5.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    threshold_progression      5.0km @ 5:15/km
   Fri easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
   Sun longRun    endurance    long_steady                9.5km @ 6:51/km
 W9 peak target=42.5km
   Mon easy       aerobicBase  easy_hilly                 9.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_800       8.0km @ 5:15/km
+  Wed quality1   threshold    threshold_float            8.0km @ 5:15/km
   Fri quality2   raceSpecific race_gp_intervals          7.0km @ 6:06/km
   Sun longRun    endurance    long_steady               17.9km @ 6:51/km
 W10 peak target=45.0km
   Mon easy       aerobicBase  easy_hilly                 9.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_800       9.0km @ 5:15/km
-  Fri quality2   raceSpecific race_gp_intervals          7.5km @ 6:06/km
+  Wed quality1   threshold    threshold_progression      9.0km @ 5:15/km
+  Fri quality2   raceSpecific race_negative_split        7.5km @ 6:06/km
   Sun longRun    endurance    long_steady               18.9km @ 6:51/km
 W11 taper target=45.0km
   Mon easy       aerobicBase  easy_hilly                 7.0km @ 6:51/km
@@ -300,61 +300,61 @@ W13 base target=25.0km
 === P6_HM_5day_60km_advanced ===
 W1 base target=63.0km
   Mon easy       aerobicBase  easy_strides              11.0km @ 6:07/km
-  Wed quality1   threshold    cruise_intervals_400       6.5km @ 4:35/km
+  Wed quality1   threshold    steady_state               6.5km @ 4:35/km
   Thu easy       aerobicBase  easy_strides              13.0km @ 6:07/km
   Sat mediumLong endurance    medium_long_run           11.5km @ 6:07/km
   Sun longRun    endurance    long_steady               20.0km @ 6:07/km
 W2 base target=66.0km
   Mon easy       aerobicBase  easy_aerobic              11.0km @ 6:07/km
-  Wed quality1   threshold    cruise_intervals_400       6.5km @ 4:35/km
+  Wed quality1   threshold    cruise_intervals_800       6.5km @ 4:35/km
   Thu easy       aerobicBase  easy_aerobic              13.0km @ 6:07/km
   Sat mediumLong endurance    medium_long_run           12.0km @ 6:07/km
   Sun longRun    endurance    long_steady               22.5km @ 6:07/km
 W3 base target=69.0km
   Mon easy       aerobicBase  easy_steady               12.0km @ 6:07/km
-  Wed quality1   threshold    cruise_intervals_400       7.0km @ 4:35/km
+  Wed quality1   threshold    tempo_continuous           7.0km @ 4:35/km
   Thu easy       aerobicBase  easy_aerobic              14.0km @ 6:07/km
   Sat mediumLong endurance    medium_long_run           12.5km @ 6:07/km
   Sun longRun    endurance    long_steady               22.5km @ 6:07/km
 W4 base [cutback] target=69.0km
   Mon easy       aerobicBase  easy_progressive           8.0km @ 6:07/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 4:35/km
+  Wed quality1   threshold    tempo_continuous           5.0km @ 4:35/km
   Thu easy       aerobicBase  easy_progressive          10.0km @ 6:07/km
   Sat mediumLong endurance    medium_long_run            8.5km @ 6:07/km
   Sun longRun    endurance    long_steady               16.0km @ 6:07/km
 W5 build target=72.0km
   Mon easy       aerobicBase  easy_hilly                11.0km @ 6:07/km
-  Wed quality1   threshold    cruise_intervals_400       9.5km @ 4:35/km
+  Wed quality1   threshold    cruise_intervals_mile      9.5km @ 4:35/km
   Thu easy       aerobicBase  easy_aerobic              14.0km @ 6:07/km
   Sat mediumLong endurance    medium_long_run           13.0km @ 6:07/km
   Sun longRun    endurance    long_steady               23.5km @ 6:07/km
 W6 build target=75.0km
   Mon easy       aerobicBase  easy_aerobic              12.0km @ 6:07/km
-  Wed quality1   threshold    cruise_intervals_400      10.0km @ 4:35/km
+  Wed quality1   threshold    tempo_continuous          10.0km @ 4:35/km
   Thu easy       aerobicBase  easy_aerobic              15.0km @ 6:07/km
   Sat mediumLong endurance    medium_long_run           13.5km @ 6:07/km
   Sun longRun    endurance    long_steady               23.0km @ 6:07/km
 W7 build target=78.0km
   Mon easy       aerobicBase  easy_aerobic              12.0km @ 6:07/km
-  Wed quality1   threshold    cruise_intervals_400      10.0km @ 4:35/km
+  Wed quality1   threshold    threshold_progression     10.0km @ 4:35/km
   Thu easy       aerobicBase  easy_aerobic              16.0km @ 6:07/km
   Sat mediumLong endurance    medium_long_run           14.0km @ 6:07/km
   Sun longRun    endurance    long_steady               24.5km @ 6:07/km
 W8 build [cutback] target=78.0km
   Mon easy       aerobicBase  easy_aerobic               8.0km @ 6:07/km
-  Wed quality1   threshold    cruise_intervals_400       7.0km @ 4:35/km
+  Wed quality1   threshold    threshold_progression      7.0km @ 4:35/km
   Thu easy       aerobicBase  easy_aerobic              11.0km @ 6:07/km
   Sat mediumLong endurance    medium_long_run           10.0km @ 6:07/km
   Sun longRun    endurance    long_steady               18.0km @ 6:07/km
 W9 peak target=81.0km
   Mon easy       aerobicBase  easy_aerobic              12.0km @ 6:07/km
-  Wed quality1   threshold    cruise_intervals_800      12.0km @ 4:35/km
+  Wed quality1   threshold    threshold_float           12.0km @ 4:35/km
   Thu easy       aerobicBase  easy_aerobic              16.0km @ 6:07/km
   Sat mediumLong endurance    medium_long_run           14.5km @ 6:07/km
   Sun longRun    endurance    long_steady               25.0km @ 6:07/km
 W10 peak target=84.0km
   Mon easy       aerobicBase  easy_aerobic              12.0km @ 6:07/km
-  Wed quality1   threshold    cruise_intervals_800      12.5km @ 4:35/km
+  Wed quality1   threshold    threshold_progression     12.5km @ 4:35/km
   Thu easy       aerobicBase  easy_aerobic              17.0km @ 6:07/km
   Sat mediumLong endurance    medium_long_run           15.0km @ 6:07/km
   Sun longRun    endurance    long_steady               26.0km @ 6:07/km
@@ -380,55 +380,55 @@ W13 base target=60.0km
 === P7_FM_5day_35km_belowMinViable ===
 W1 base target=38.5km
   Mon easy       aerobicBase  easy_strides               6.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    steady_state               5.0km @ 5:15/km
   Thu easy       aerobicBase  easy_strides               8.0km @ 6:51/km
   Sat mediumLong endurance    medium_long_run            8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               11.5km @ 6:51/km
 W2 base target=42.5km
   Mon easy       aerobicBase  easy_aerobic               7.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    tempo_continuous           5.0km @ 5:15/km
   Thu easy       aerobicBase  easy_aerobic               9.0km @ 6:51/km
   Sat mediumLong endurance    medium_long_run            8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               13.0km @ 6:51/km
 W3 base target=46.0km
   Mon easy       aerobicBase  easy_steady                8.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_800       5.0km @ 5:15/km
   Thu easy       aerobicBase  easy_steady                9.0km @ 6:51/km
   Sat mediumLong endurance    medium_long_run            8.5km @ 6:51/km
   Sun longRun    endurance    long_steady               14.5km @ 6:51/km
 W4 base [cutback] target=46.0km
   Mon easy       aerobicBase  easy_progressive           4.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       5.0km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_800       5.0km @ 5:15/km
   Thu easy       aerobicBase  easy_progressive           6.0km @ 6:51/km
   Sat mediumLong endurance    medium_long_run            8.0km @ 6:51/km
   Sun longRun    endurance    long_steady                9.5km @ 6:51/km
 W5 build target=50.0km
   Mon easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       6.5km @ 5:15/km
+  Wed quality1   threshold    tempo_continuous           6.5km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                10.0km @ 6:51/km
   Sat mediumLong endurance    medium_long_run            9.0km @ 6:51/km
   Sun longRun    endurance    long_steady               15.5km @ 6:51/km
 W6 build target=54.0km
   Mon easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       7.0km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_2000      7.0km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                11.0km @ 6:51/km
   Sat mediumLong endurance    medium_long_run            9.5km @ 6:51/km
   Sun longRun    endurance    long_steady               17.5km @ 6:51/km
 W7 build target=58.0km
   Mon easy       aerobicBase  easy_hilly                 9.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_400       7.5km @ 5:15/km
+  Wed quality1   threshold    threshold_progression      7.5km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                12.0km @ 6:51/km
   Sat mediumLong endurance    medium_long_run           10.5km @ 6:51/km
   Sun longRun    endurance    long_steady               18.0km @ 6:51/km
 W8 peak [cutback] target=58.0km
   Mon easy       aerobicBase  easy_hilly                 5.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_800       6.0km @ 5:15/km
+  Wed quality1   threshold    tempo_intervals            6.0km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
   Sat mediumLong endurance    medium_long_run            8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               13.0km @ 6:51/km
 W9 peak target=61.5km
   Mon easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
-  Wed quality1   threshold    cruise_intervals_800       9.0km @ 5:15/km
+  Wed quality1   threshold    tempo_intervals            9.0km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                12.0km @ 6:51/km
   Sat mediumLong endurance    medium_long_run           12.0km @ 6:51/km
   Sun longRun    endurance    long_steady               19.5km @ 6:51/km
@@ -440,13 +440,13 @@ W10 taper target=61.5km
   Sun longRun    endurance    long_steady               15.0km @ 6:51/km
 W11 taper target=61.5km
   Mon easy       aerobicBase  easy_hilly                 5.0km @ 6:51/km
-  Wed quality1   threshold    tempo_continuous           5.0km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_taper     5.0km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                 7.0km @ 6:51/km
   Sat easy       aerobicBase  easy_hilly                 8.0km @ 6:51/km
   Sun longRun    endurance    long_steady               11.0km @ 6:51/km
 W12 taper [cutback] target=61.5km
   Mon easy       aerobicBase  easy_hilly                 3.0km @ 6:51/km
-  Wed quality1   threshold    tempo_continuous           5.0km @ 5:15/km
+  Wed quality1   threshold    cruise_intervals_taper     5.0km @ 5:15/km
   Thu easy       aerobicBase  easy_hilly                 4.0km @ 6:51/km
   Sat easy       aerobicBase  easy_hilly                 5.0km @ 6:51/km
   Sun longRun    endurance    long_steady                8.0km @ 6:51/km
@@ -461,90 +461,90 @@ W13 base target=35.0km
 W1 base target=74.0km
   Mon easy       aerobicBase  easy_strides               8.0km @ 5:56/km
   Tue easy       aerobicBase  easy_strides              11.0km @ 5:56/km
-  Wed quality1   threshold    cruise_intervals_400       7.5km @ 4:24/km
+  Wed quality1   threshold    steady_state               7.5km @ 4:24/km
   Fri easy       aerobicBase  easy_strides              12.0km @ 5:56/km
   Sat mediumLong endurance    medium_long_run           13.5km @ 5:56/km
   Sun longRun    endurance    long_steady               22.0km @ 5:56/km
 W2 base target=78.5km
   Mon easy       aerobicBase  easy_aerobic               9.0km @ 5:56/km
   Tue easy       aerobicBase  easy_aerobic              11.0km @ 5:56/km
-  Wed quality1   threshold    cruise_intervals_400       8.0km @ 4:24/km
+  Wed quality1   threshold    steady_state               8.0km @ 4:24/km
   Fri easy       aerobicBase  easy_aerobic              13.0km @ 5:56/km
   Sat mediumLong endurance    medium_long_run           14.0km @ 5:56/km
   Sun longRun    endurance    long_steady               23.5km @ 5:56/km
 W3 base target=82.5km
   Mon easy       aerobicBase  easy_steady                9.0km @ 5:56/km
   Tue easy       aerobicBase  easy_steady               12.0km @ 5:56/km
-  Wed quality1   threshold    cruise_intervals_400       8.5km @ 4:24/km
+  Wed quality1   threshold    tempo_continuous           8.5km @ 4:24/km
   Fri easy       aerobicBase  easy_steady               14.0km @ 5:56/km
   Sat mediumLong endurance    medium_long_run           15.0km @ 5:56/km
   Sun longRun    endurance    long_steady               25.0km @ 5:56/km
 W4 base [cutback] target=82.5km
   Mon easy       aerobicBase  easy_progressive           6.0km @ 5:56/km
   Tue easy       aerobicBase  easy_progressive           8.0km @ 5:56/km
-  Wed quality1   threshold    cruise_intervals_400       6.0km @ 4:24/km
+  Wed quality1   threshold    tempo_continuous           6.0km @ 4:24/km
   Fri easy       aerobicBase  easy_progressive          10.0km @ 5:56/km
   Sat mediumLong endurance    medium_long_run           10.5km @ 5:56/km
   Sun longRun    endurance    long_steady               17.5km @ 5:56/km
 W5 base target=87.0km
   Mon easy       aerobicBase  easy_hilly                10.0km @ 5:56/km
   Tue easy       aerobicBase  easy_hilly                12.0km @ 5:56/km
-  Wed quality1   threshold    cruise_intervals_400       8.5km @ 4:24/km
+  Wed quality1   threshold    tempo_continuous           8.5km @ 4:24/km
   Fri easy       aerobicBase  easy_hilly                15.0km @ 5:56/km
   Sat mediumLong endurance    medium_long_run           15.5km @ 5:56/km
   Sun longRun    endurance    long_steady               26.0km @ 5:56/km
 W6 base target=91.0km
   Mon easy       aerobicBase  easy_hilly                10.0km @ 5:56/km
   Tue easy       aerobicBase  easy_hilly                13.0km @ 5:56/km
-  Wed quality1   threshold    cruise_intervals_400       9.0km @ 4:24/km
+  Wed quality1   threshold    cruise_intervals_800       9.0km @ 4:24/km
   Fri easy       aerobicBase  easy_hilly                15.0km @ 5:56/km
   Sat mediumLong endurance    medium_long_run           16.5km @ 5:56/km
   Sun longRun    endurance    long_steady               27.5km @ 5:56/km
 W7 build target=95.0km
   Mon easy       aerobicBase  easy_hilly                10.0km @ 5:56/km
-  Tue quality1   threshold    cruise_intervals_400      12.5km @ 4:24/km
+  Tue quality1   threshold    tempo_continuous          12.5km @ 4:24/km
   Wed easy       aerobicBase  easy_hilly                15.0km @ 5:56/km
-  Fri quality2   threshold    cruise_intervals_400      12.5km @ 4:24/km
+  Fri quality2   threshold    cruise_intervals_2000     12.5km @ 4:24/km
   Sat mediumLong endurance    medium_long_run           17.0km @ 5:56/km
   Sun longRun    endurance    long_steady               28.5km @ 5:56/km
 W8 build [cutback] target=95.0km
   Mon easy       aerobicBase  easy_hilly                 7.0km @ 5:56/km
   Tue easy       aerobicBase  easy_hilly                 9.0km @ 5:56/km
-  Wed quality1   threshold    cruise_intervals_400       8.5km @ 4:24/km
+  Wed quality1   threshold    tempo_continuous           8.5km @ 4:24/km
   Fri easy       aerobicBase  easy_hilly                10.0km @ 5:56/km
   Sat mediumLong endurance    medium_long_run           12.0km @ 5:56/km
   Sun longRun    endurance    long_steady               20.0km @ 5:56/km
 W9 build target=99.5km
   Mon easy       aerobicBase  easy_hilly                10.0km @ 5:56/km
-  Tue quality1   threshold    cruise_intervals_400      13.0km @ 4:24/km
+  Tue quality1   threshold    cruise_intervals_2000     13.0km @ 4:24/km
   Wed easy       aerobicBase  easy_aerobic              16.0km @ 5:56/km
-  Fri quality2   threshold    cruise_intervals_400      13.0km @ 4:24/km
+  Fri quality2   threshold    threshold_progression     13.0km @ 4:24/km
   Sat mediumLong endurance    medium_long_run           18.0km @ 5:56/km
   Sun longRun    endurance    long_steady               30.0km @ 5:56/km
 W10 build target=103.5km
   Mon easy       aerobicBase  easy_aerobic              11.0km @ 5:56/km
-  Tue quality1   threshold    cruise_intervals_400      13.5km @ 4:24/km
+  Tue quality1   threshold    threshold_progression     13.5km @ 4:24/km
   Wed easy       aerobicBase  easy_aerobic              16.0km @ 5:56/km
-  Fri quality2   threshold    cruise_intervals_400      13.5km @ 4:24/km
+  Fri quality2   threshold    steady_state              13.5km @ 4:24/km
   Sat mediumLong endurance    medium_long_run           18.5km @ 5:56/km
   Sun longRun    endurance    long_steady               31.0km @ 5:56/km
 W11 build target=108.0km
   Mon easy       aerobicBase  easy_aerobic              11.0km @ 5:56/km
-  Tue quality1   threshold    cruise_intervals_400      14.0km @ 4:24/km
+  Tue quality1   threshold    steady_state              14.0km @ 4:24/km
   Wed easy       aerobicBase  easy_aerobic              17.0km @ 5:56/km
-  Fri quality2   threshold    cruise_intervals_400      14.0km @ 4:24/km
+  Fri quality2   threshold    threshold_progression     14.0km @ 4:24/km
   Sat mediumLong endurance    medium_long_run           19.5km @ 5:56/km
   Sun longRun    endurance    long_steady               32.5km @ 5:56/km
 W12 peak [cutback] target=108.0km
   Mon easy       aerobicBase  easy_aerobic               7.0km @ 5:56/km
   Tue easy       aerobicBase  easy_aerobic               9.0km @ 5:56/km
-  Wed quality1   threshold    cruise_intervals_800      11.5km @ 4:24/km
+  Wed quality1   threshold    tempo_intervals           11.5km @ 4:24/km
   Fri easy       aerobicBase  easy_aerobic              11.0km @ 5:56/km
   Sat mediumLong endurance    medium_long_run           13.5km @ 5:56/km
   Sun longRun    endurance    long_steady               22.5km @ 5:56/km
 W13 peak target=112.0km
   Mon easy       aerobicBase  easy_aerobic              10.0km @ 5:56/km
-  Tue quality1   threshold    cruise_intervals_800      17.0km @ 4:24/km
+  Tue quality1   threshold    tempo_intervals           17.0km @ 4:24/km
   Wed easy       aerobicBase  easy_aerobic              15.0km @ 5:56/km
   Fri quality2   raceSpecific race_gp_intervals         17.0km @ 5:14/km
   Sat mediumLong endurance    medium_long_run           20.0km @ 5:56/km
@@ -559,22 +559,22 @@ W14 taper target=112.0km
 W15 taper target=112.0km
   Mon easy       aerobicBase  easy_hilly                 8.0km @ 5:56/km
   Tue easy       aerobicBase  easy_hilly                10.0km @ 5:56/km
-  Wed quality1   threshold    tempo_continuous           8.0km @ 4:24/km
+  Wed quality1   threshold    cruise_intervals_taper     8.0km @ 4:24/km
   Fri easy       aerobicBase  easy_hilly                10.0km @ 5:56/km
   Sat easy       aerobicBase  easy_hilly                12.0km @ 5:56/km
   Sun longRun    endurance    long_steady               20.0km @ 5:56/km
 W16 taper [cutback] target=112.0km
-  Mon easy       aerobicBase  easy_hilly                 5.0km @ 5:56/km
-  Tue easy       aerobicBase  easy_hilly                 7.0km @ 5:56/km
-  Wed quality1   threshold    tempo_continuous           5.5km @ 4:24/km
-  Fri easy       aerobicBase  easy_hilly                 7.0km @ 5:56/km
-  Sat easy       aerobicBase  easy_hilly                 7.0km @ 5:56/km
+  Mon easy       aerobicBase  easy_strides               5.0km @ 5:56/km
+  Tue easy       aerobicBase  easy_strides               7.0km @ 5:56/km
+  Wed quality1   threshold    cruise_intervals_taper     5.5km @ 4:24/km
+  Fri easy       aerobicBase  easy_strides               7.0km @ 5:56/km
+  Sat easy       aerobicBase  easy_strides               7.0km @ 5:56/km
   Sun longRun    endurance    long_steady               13.5km @ 5:56/km
 W17 base target=70.0km
-  Mon easy       aerobicBase  easy_hilly                 8.0km @ 5:56/km
-  Tue easy       aerobicBase  easy_hilly                10.0km @ 5:56/km
+  Mon easy       aerobicBase  easy_steady                8.0km @ 5:56/km
+  Tue easy       aerobicBase  easy_steady               10.0km @ 5:56/km
   Wed quality1   threshold    cruise_intervals_400       7.0km @ 4:24/km
-  Fri easy       aerobicBase  easy_hilly                12.0km @ 5:56/km
+  Fri easy       aerobicBase  easy_steady               12.0km @ 5:56/km
   Sat mediumLong endurance    medium_long_run           12.5km @ 5:56/km
   Sun longRun    endurance    long_steady               21.0km @ 5:56/km
 

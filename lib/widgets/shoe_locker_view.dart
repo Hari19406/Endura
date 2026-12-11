@@ -245,12 +245,14 @@ class _AddButton extends StatelessWidget {
         children: [
           Icon(PhosphorIconsRegular.plus, size: 18, color: c.textPrimary),
           const SizedBox(width: 8),
-          Text(
-            'Add a shoe',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: c.textPrimary,
+          Flexible(
+            child: Text(
+              'Add a shoe',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: c.textPrimary,
+              ),
             ),
           ),
         ],

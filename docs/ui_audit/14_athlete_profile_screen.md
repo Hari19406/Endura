@@ -43,3 +43,8 @@ All 9 built. Not committed, not device-checked; the block migration is NOT pushe
 5. "Follows you" pill, "Follow back", "Followed by …" line.
 6. Menu: Report / Block / Unblock; Settings → Blocked accounts. Migration `20261204174824_athlete_blocks.sql` (RLS enforced), tested on a local Postgres: `supabase/tests/referrals/blocks_db_test.mjs`.
 7. Header-shaped loading placeholders. 8. 11 px floor. 9. App bar name appears after scrolling.
+
+## Skill re-check (2026-12-09, ui-ux-pro-max checklist)
+Text size: fine at 1.5x and 2x on 375 px (run in a widget test). New: **P2 — section labels (THIS WEEK, ALL-TIME, PERSONAL RECORDS) aren't announced as headings.**
+
+Skill re-check items fixed 2026-12-09.

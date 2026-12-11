@@ -10,10 +10,46 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../models/activity_comment.dart';
 import '../models/athlete_profile.dart';
 import '../screens/athlete_list_screen.dart' show AthleteAvatar;
+import '../screens/athlete_profile_screen.dart';
+import '../services/run_photo_service.dart' show ReportReason, ReportResult;
 import '../services/social_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/date_format_utils.dart';
 import 'glass_surface.dart';
+import 'report_run_sheet.dart';
+
+/// The comment reads and writes the sheet uses. The app uses
+/// [SocialService.instance]; tests pass their own.
+class RunCommentsApi {
+  final Future<List<ActivityComment>> Function(int runId) load;
+  final Future<ActivityComment?> Function(int runId, String text) post;
+  final Future<bool> Function(String commentId) delete;
+  final Future<ReportResult> Function(String commentId, ReportReason reason)
+  report;
+  final String? Function() currentUserId;
+
+  const RunCommentsApi({
+    required this.load,
+    required this.post,
+    required this.delete,
+    required this.report,
+    required this.currentUserId,
+  });
+
+  factory RunCommentsApi.live() {
+    final s = SocialService.instance;
+    return RunCommentsApi(
+      load: s.loadComments,
+      post: s.postComment,
+      delete: s.deleteComment,
+      report: s.reportComment,
+      currentUserId: () => s.currentUserId,
+    );
+  }
+}
+
+/// Longest comment the database accepts.
+const int kCommentMaxLength = 2000;
 
 /// Opens the comments sheet for [runId]. Resolves to the final comment count
 /// once the sheet is dismissed (>= [initialCount]).
@@ -21,11 +57,16 @@ Future<int> showRunCommentsSheet(
   BuildContext context, {
   required int runId,
   int initialCount = 0,
+  RunCommentsApi? api,
 }) async {
   final result = await showGlassBottomSheet<int>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => _RunCommentsSheet(runId: runId, initialCount: initialCount),
+    builder: (_) => _RunCommentsSheet(
+      runId: runId,
+      initialCount: initialCount,
+      api: api ?? RunCommentsApi.live(),
+    ),
   );
   return result ?? initialCount;
 }
@@ -33,7 +74,12 @@ Future<int> showRunCommentsSheet(
 class _RunCommentsSheet extends StatefulWidget {
   final int runId;
   final int initialCount;
-  const _RunCommentsSheet({required this.runId, required this.initialCount});
+  final RunCommentsApi api;
+  const _RunCommentsSheet({
+    required this.runId,
+    required this.initialCount,
+    required this.api,
+  });
 
   @override
   State<_RunCommentsSheet> createState() => _RunCommentsSheetState();
@@ -46,7 +92,10 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
 
   List<ActivityComment> _comments = [];
   bool _loading = true;
+  bool _loadFailed = false;
   bool _sending = false;
+
+  RunCommentsApi get _api => widget.api;
 
   int get _count => _comments.length;
 
@@ -65,12 +114,26 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
   }
 
   Future<void> _load() async {
-    final list = await SocialService.instance.fetchComments(widget.runId);
-    if (!mounted) return;
-    setState(() {
-      _comments = list;
-      _loading = false;
-    });
+    if (_loadFailed) {
+      setState(() {
+        _loadFailed = false;
+        _loading = true;
+      });
+    }
+    try {
+      final list = await _api.load(widget.runId);
+      if (!mounted) return;
+      setState(() {
+        _comments = list;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadFailed = true;
+      });
+    }
   }
 
   Future<void> _send() async {
@@ -96,7 +159,7 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
 
     ActivityComment? saved;
     try {
-      saved = await SocialService.instance.postComment(widget.runId, text);
+      saved = await _api.post(widget.runId, text);
     } catch (_) {
       saved = null;
     }
@@ -144,14 +207,17 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
               HapticFeedback.heavyImpact();
               Navigator.pop(dctx, true);
             },
-            child: Text('Delete', style: TextStyle(color: context.colors.danger)),
+            child: Text(
+              'Delete',
+              style: TextStyle(color: context.colors.danger),
+            ),
           ),
         ],
       ),
     );
     if (confirmed != true) return;
 
-    final ok = await SocialService.instance.deleteComment(comment.id);
+    final ok = await _api.delete(comment.id);
     if (!mounted) return;
     if (ok) {
       setState(() {
@@ -164,6 +230,29 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
           const SnackBar(content: Text("Couldn't delete that comment.")),
         );
     }
+  }
+
+  Future<void> _reportComment(ActivityComment comment) async {
+    final reason = await showReportRunSheet(
+      context,
+      keyPrefix: 'comment-report-reason',
+      title: 'Report comment',
+    );
+    if (reason == null || !mounted) return;
+    final result = await _api.report(comment.id, reason);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(switch (result) {
+            ReportResult.reported => "Thanks. We'll review this comment.",
+            ReportResult.alreadyReported =>
+              "You've already reported this comment.",
+            ReportResult.failed => "Couldn't send the report. Try again.",
+          }),
+        ),
+      );
   }
 
   void _jumpToBottom() {
@@ -230,7 +319,13 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
         ),
         const Spacer(),
         IconButton(
-          icon: Icon(PhosphorIconsRegular.x, color: context.colors.textSecondary, size: 22),
+          key: const Key('comments-close'),
+          tooltip: 'Close',
+          icon: Icon(
+            PhosphorIconsRegular.x,
+            color: context.colors.textSecondary,
+            size: 22,
+          ),
           onPressed: () => Navigator.pop(context, _count),
         ),
       ],
@@ -243,7 +338,45 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
         child: SizedBox(
           width: 24,
           height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2, color: context.colors.chartAccent),
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: context.colors.chartAccent,
+          ),
+        ),
+      );
+    }
+    if (_loadFailed) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                PhosphorIconsRegular.wifiSlash,
+                size: 32,
+                color: context.colors.textTertiary,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                "Couldn't load the comments.",
+                key: const Key('comments-load-error'),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.colors.textSecondary,
+                ),
+              ),
+              TextButton(
+                key: const Key('comments-retry'),
+                style: TextButton.styleFrom(minimumSize: const Size(96, 48)),
+                onPressed: _load,
+                child: Text(
+                  'Try again',
+                  style: TextStyle(color: context.colors.textPrimary),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -275,7 +408,7 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
         ),
       );
     }
-    final me = SocialService.instance.currentUserId;
+    final me = _api.currentUserId();
     return ListView.builder(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -283,12 +416,23 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
       itemBuilder: (context, i) {
         final comment = _comments[i];
         // Not the still-sending optimistic row — that has no real id yet.
-        final isOwn = me != null &&
+        final isOwn =
+            me != null &&
             comment.userId == me &&
             !comment.id.startsWith('local-');
+        final pending = comment.id.startsWith('local-');
         return _CommentTile(
           comment: comment,
           onDelete: isOwn ? () => _deleteComment(comment) : null,
+          onReport: isOwn || pending ? null : () => _reportComment(comment),
+          onOpenProfile: isOwn || pending
+              ? null
+              : () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        AthleteProfileScreen(athleteId: comment.userId),
+                  ),
+                ),
         );
       },
     );
@@ -316,13 +460,36 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
                 focusNode: _focus,
                 minLines: 1,
                 maxLines: 4,
+                maxLength: kCommentMaxLength,
+                // The count appears only when you are close to the limit.
+                buildCounter:
+                    (
+                      context, {
+                      required currentLength,
+                      required isFocused,
+                      required maxLength,
+                    }) => maxLength != null && currentLength >= maxLength * 0.8
+                    ? Text(
+                        '$currentLength/$maxLength',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: context.colors.textTertiary,
+                        ),
+                      )
+                    : null,
                 textInputAction: TextInputAction.send,
                 onSubmitted: (_) => _send(),
-                style: TextStyle(color: context.colors.textPrimary, fontSize: 14),
+                style: TextStyle(
+                  color: context.colors.textPrimary,
+                  fontSize: 14,
+                ),
                 cursorColor: context.colors.chartAccent,
                 decoration: InputDecoration(
                   hintText: 'Add a comment…',
-                  hintStyle: TextStyle(color: context.colors.textTertiary, fontSize: 14),
+                  hintStyle: TextStyle(
+                    color: context.colors.textTertiary,
+                    fontSize: 14,
+                  ),
                   filled: true,
                   fillColor: context.colors.surfaceAlt,
                   isDense: true,
@@ -338,6 +505,8 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
               ),
             ),
             IconButton(
+              key: const Key('comments-send'),
+              tooltip: 'Send comment',
               icon: _sending
                   ? SizedBox(
                       width: 18,
@@ -347,7 +516,10 @@ class _RunCommentsSheetState extends State<_RunCommentsSheet> {
                         color: context.colors.chartAccent,
                       ),
                     )
-                  : Icon(PhosphorIconsRegular.paperPlaneRight, color: context.colors.chartAccent),
+                  : Icon(
+                      PhosphorIconsRegular.paperPlaneRight,
+                      color: context.colors.chartAccent,
+                    ),
               onPressed: _sending ? null : _send,
             ),
           ],
@@ -364,73 +536,115 @@ class _CommentTile extends StatelessWidget {
   /// affordance.
   final VoidCallback? onDelete;
 
-  const _CommentTile({required this.comment, this.onDelete});
+  /// Non-null for other people's comments: report it.
+  final VoidCallback? onReport;
+
+  /// Non-null for other people's comments: open their profile.
+  final VoidCallback? onOpenProfile;
+
+  const _CommentTile({
+    required this.comment,
+    this.onDelete,
+    this.onReport,
+    this.onOpenProfile,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    final avatar = AthleteAvatar(
+      athlete: AthleteProfile(
+        id: comment.userId,
+        displayName: comment.displayName,
+        avatarUrl: comment.avatarUrl,
+      ),
+      radius: 16,
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AthleteAvatar(
-            athlete: AthleteProfile(
-              id: comment.userId,
-              displayName: comment.displayName,
-              avatarUrl: comment.avatarUrl,
+          if (onOpenProfile == null)
+            avatar
+          else
+            Semantics(
+              button: true,
+              label: "Open ${comment.displayName}'s profile",
+              excludeSemantics: true,
+              child: GestureDetector(
+                key: ValueKey('comment-avatar-${comment.id}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onOpenProfile,
+                child: avatar,
+              ),
             ),
-            radius: 16,
-          ),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        comment.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: context.colors.textPrimary,
+            // One item for a screen reader: "Name, 2h ago. The comment."
+            child: MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          comment.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: c.textPrimary,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      relativeTime(comment.createdAt),
-                      style: TextStyle(fontSize: 11, color: context.colors.textTertiary),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  comment.comment,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    color: context.colors.textSecondary,
-                    height: 1.35,
+                      const SizedBox(width: 6),
+                      Text(
+                        relativeTime(comment.createdAt),
+                        style: TextStyle(fontSize: 11, color: c.textTertiary),
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 2),
+                  Text(
+                    comment.comment,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: c.textSecondary,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           if (onDelete != null)
             IconButton(
+              key: ValueKey('comment-delete-${comment.id}'),
               icon: Icon(
                 PhosphorIconsRegular.trash,
-                size: 17,
-                color: context.colors.textTertiary,
+                size: 18,
+                color: c.textTertiary,
               ),
-              visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               tooltip: 'Delete comment',
               onPressed: onDelete,
+            ),
+          if (onReport != null)
+            IconButton(
+              key: ValueKey('comment-report-${comment.id}'),
+              icon: Icon(
+                PhosphorIconsRegular.flag,
+                size: 18,
+                color: c.textTertiary,
+              ),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              tooltip: 'Report comment',
+              onPressed: onReport,
             ),
         ],
       ),

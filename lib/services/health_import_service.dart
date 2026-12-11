@@ -203,6 +203,14 @@ class HealthImportService {
     changes.value++;
   }
 
+  /// Turns import back on without asking for permissions again: Undo after
+  /// "Stop importing watch runs".
+  Future<void> restore() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_enabledKey, true);
+    changes.value++;
+  }
+
   /// Real access + every watch run in the lookback with its state. Reads
   /// Health Connect only when import is on; never shows a dialog.
   Future<WatchImportScan> scan({DateTime? now}) async {

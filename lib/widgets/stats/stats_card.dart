@@ -126,12 +126,14 @@ class StatsLink extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: c.textSecondary,
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: c.textSecondary,
+                  ),
                 ),
               ),
               Icon(
@@ -156,15 +158,21 @@ class StatsCardHeader extends StatelessWidget {
   const StatsCardHeader(this.label, {super.key, this.trailing});
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 44,
-    child: Row(
-      children: [
-        Expanded(child: StatsSectionLabel(label)),
-        ?trailing,
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    // At large text the trailing link may need to shrink (and wrap) to leave
+    // the label some room; at normal sizes it keeps its natural width.
+    final big = MediaQuery.textScalerOf(context).scale(12) > 16;
+    return ConstrainedBox(
+      // 44 at normal text; grows instead of clipping at large text.
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Row(
+        children: [
+          Expanded(child: StatsSectionLabel(label)),
+          if (trailing != null) (big ? Flexible(child: trailing!) : trailing!),
+        ],
+      ),
+    );
+  }
 }
 
 /// Pill used for chips (Best Effort distances, weather views): ≥44px tall
@@ -185,26 +193,30 @@ class StatsChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final p = StatsPalette.of(context);
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Container(
-          height: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? p.chart.withValues(alpha: 0.08) : null,
-            border: Border.all(color: selected ? p.chart : c.border),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? c.textPrimary : p.label,
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Container(
+            height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? p.chart.withValues(alpha: 0.08) : null,
+              border: Border.all(color: selected ? p.chart : c.border),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? c.textPrimary : p.label,
+              ),
             ),
           ),
         ),

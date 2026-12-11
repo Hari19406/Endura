@@ -23,6 +23,7 @@ class RaceHistoryScreen extends StatefulWidget {
 
 class _RaceHistoryScreenState extends State<RaceHistoryScreen> {
   List<RaceRun>? _races;
+  bool _failed = false;
 
   @override
   void initState() {
@@ -31,20 +32,24 @@ class _RaceHistoryScreenState extends State<RaceHistoryScreen> {
   }
 
   Future<void> _load() async {
-    List<RaceRun> races;
+    if (_failed) setState(() => _failed = false);
     try {
-      races = await (widget.loadRaces ?? DatabaseService.instance.getRaceRuns)();
+      final races =
+          await (widget.loadRaces ?? DatabaseService.instance.getRaceRuns)();
+      if (mounted) setState(() => _races = races);
     } catch (_) {
-      races = const [];
+      // A failed read is not "no races yet".
+      if (mounted) setState(() => _failed = true);
     }
-    if (mounted) setState(() => _races = races);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).extension<AppColors>()!;
     final races = _races;
-    final groups = races == null ? const <RaceHistoryGroup>[] : RaceHistory.group(races);
+    final groups = races == null
+        ? const <RaceHistoryGroup>[]
+        : RaceHistory.group(races);
     final other = races == null ? 0 : RaceHistory.otherCount(races);
 
     return AmbientScaffold(
@@ -67,8 +72,10 @@ class _RaceHistoryScreenState extends State<RaceHistoryScreen> {
         surfaceTintColor: Colors.transparent,
         iconTheme: IconThemeData(color: c.textPrimary),
       ),
-      body: races == null
-          ? const SizedBox.shrink()
+      body: _failed
+          ? _error(c)
+          : races == null
+          ? const _RaceSkeleton()
           : ListView(
               padding: EdgeInsets.fromLTRB(
                 20,
@@ -95,6 +102,28 @@ class _RaceHistoryScreenState extends State<RaceHistoryScreen> {
             ),
     );
   }
+
+  Widget _error(AppColors c) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            "Couldn't load your races.",
+            key: const Key('race-history-error'),
+            style: TextStyle(fontSize: 14, color: c.textSecondary),
+          ),
+          TextButton(
+            key: const Key('race-history-retry'),
+            style: TextButton.styleFrom(minimumSize: const Size(96, 48)),
+            onPressed: _load,
+            child: Text('Try again', style: TextStyle(color: c.textPrimary)),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _empty(AppColors c) => Container(
     key: const Key('race-history-empty'),
@@ -154,43 +183,89 @@ class _RaceHistoryScreenState extends State<RaceHistoryScreen> {
         : d < 0
         ? c.success
         : c.textSecondary;
-    return Padding(
-      key: Key('race-entry-${e.race.id}'),
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  BestEffortsService.formatElapsed(e.race.durationSeconds),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: c.textPrimary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+    final time = BestEffortsService.formatElapsed(e.race.durationSeconds);
+    final when = DateFormat.yMMMd().format(e.race.date);
+    final paceText =
+        '${UnitUtils.formatSeconds(pace.round())}'
+        '${UnitUtils.perUnitLabel(useMiles)}';
+    return Semantics(
+      container: true,
+      label: '$time, $when, $paceText, $deltaText',
+      excludeSemantics: true,
+      child: Padding(
+        key: Key('race-entry-${e.race.id}'),
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    BestEffortsService.formatElapsed(e.race.durationSeconds),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: c.textPrimary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${DateFormat.yMMMd().format(e.race.date)} · '
-                  '${UnitUtils.formatSeconds(pace.round())}'
-                  '${UnitUtils.perUnitLabel(useMiles)}',
-                  style: TextStyle(fontSize: 11, color: c.textTertiary),
-                ),
-              ],
+                  const SizedBox(height: 2),
+                  Text(
+                    '${DateFormat.yMMMd().format(e.race.date)} · '
+                    '${UnitUtils.formatSeconds(pace.round())}'
+                    '${UnitUtils.perUnitLabel(useMiles)}',
+                    style: TextStyle(fontSize: 11, color: c.textTertiary),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Text(
-            deltaText,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: deltaColor,
-              fontFeatures: const [FontFeature.tabularFigures()],
+            Text(
+              deltaText,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: deltaColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
-          ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Card-shaped placeholders while the races load.
+class _RaceSkeleton extends StatelessWidget {
+  const _RaceSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).extension<AppColors>()!;
+    final fill = c.textPrimary.withValues(alpha: 0.07);
+    return Semantics(
+      label: 'Loading races',
+      child: ListView(
+        key: const Key('race-history-skeleton'),
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          MediaQuery.of(context).padding.top + kToolbarHeight + 8,
+          20,
+          40,
+        ),
+        children: [
+          for (var i = 0; i < 2; i++) ...[
+            Container(
+              height: 130,
+              decoration: BoxDecoration(
+                color: fill,
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
         ],
       ),
     );

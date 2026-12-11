@@ -426,43 +426,46 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       if (s.id == _shoeId) shoe = s;
     }
     final unit = UnitUtils.unitLabel(_useMiles);
-    return GestureDetector(
-      key: const Key('activity-shoe-card'),
-      behavior: HitTestBehavior.opaque,
-      onTap: _pickShoe,
-      child: _card(
-        c,
-        title: 'SHOES',
-        trailing: Icon(
-          PhosphorIconsRegular.caretRight,
-          color: c.textTertiary,
-          size: 20,
-        ),
-        child: shoe == null
-            ? Text(
-                'Add the shoes you ran in',
-                style: TextStyle(fontSize: 14, color: c.textSecondary),
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    shoe.label,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: c.textPrimary,
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        key: const Key('activity-shoe-card'),
+        behavior: HitTestBehavior.opaque,
+        onTap: _pickShoe,
+        child: _card(
+          c,
+          title: 'SHOES',
+          trailing: Icon(
+            PhosphorIconsRegular.caretRight,
+            color: c.textTertiary,
+            size: 20,
+          ),
+          child: shoe == null
+              ? Text(
+                  'Add the shoes you ran in',
+                  style: TextStyle(fontSize: 14, color: c.textSecondary),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      shoe.label,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${UnitUtils.displayDistance(shoe.distanceKm, _useMiles).toStringAsFixed(0)} '
-                    '/ ${UnitUtils.displayDistance(shoe.maxDistanceKm, _useMiles).toStringAsFixed(0)} '
-                    '$unit on this pair',
-                    style: TextStyle(fontSize: 12, color: c.textSecondary),
-                  ),
-                ],
-              ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${UnitUtils.displayDistance(shoe.distanceKm, _useMiles).toStringAsFixed(0)} '
+                      '/ ${UnitUtils.displayDistance(shoe.maxDistanceKm, _useMiles).toStringAsFixed(0)} '
+                      '$unit on this pair',
+                      style: TextStyle(fontSize: 12, color: c.textSecondary),
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -821,6 +824,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             scrolledUnderElevation: 0,
             elevation: 0,
             leading: IconButton(
+              tooltip: 'Back',
               icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
               onPressed: () {
                 HapticFeedback.lightImpact();
@@ -1301,34 +1305,38 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 // Real map tiles, with the plain trace underneath as the
                 // offline / still-loading fallback. Tap → full-screen,
                 // zoomable map.
-                ? GestureDetector(
-                    key: const Key('activity-route-map-tap'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => RouteMapFullscreenScreen.open(context, [
-                      for (final p in a.routePoints)
-                        LatLng(p['lat']!, p['lng']!),
-                    ]),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        RouteMapPreview(
-                          points: a.routePoints,
-                          fallback: CustomPaint(
-                            painter: _RoutePreviewPainter(
-                              points: a.routePoints,
-                              lineColor: c.chartAccent,
-                              backgroundColor: c.background,
-                              routeColor: c.textPrimary,
-                              startColor: c.success,
+                ? Semantics(
+                    button: true,
+                    label: 'Open full-screen map',
+                    child: GestureDetector(
+                      key: const Key('activity-route-map-tap'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => RouteMapFullscreenScreen.open(context, [
+                        for (final p in a.routePoints)
+                          LatLng(p['lat']!, p['lng']!),
+                      ]),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          RouteMapPreview(
+                            points: a.routePoints,
+                            fallback: CustomPaint(
+                              painter: _RoutePreviewPainter(
+                                points: a.routePoints,
+                                lineColor: c.chartAccent,
+                                backgroundColor: c.background,
+                                routeColor: c.textPrimary,
+                                startColor: c.success,
+                              ),
                             ),
                           ),
-                        ),
-                        const Positioned(
-                          top: 10,
-                          right: 10,
-                          child: MapExpandHint(),
-                        ),
-                      ],
+                          const Positioned(
+                            top: 10,
+                            right: 10,
+                            child: MapExpandHint(),
+                          ),
+                        ],
+                      ),
                     ),
                   )
                 : Container(
@@ -3091,47 +3099,51 @@ class _EffortCardState extends State<_EffortCard> {
   Widget _chip(AppColors c, EffortChannel ch) {
     final on = _visible.contains(ch);
     final color = _color(c, ch);
-    return GestureDetector(
-      key: Key('effort-chip-${ch.name}'),
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _toggle(ch),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: on ? color.withValues(alpha: 0.10) : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: on ? color : c.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: on ? color : c.textFaint,
-                shape: BoxShape.circle,
+    return Semantics(
+      button: true,
+      selected: on,
+      child: GestureDetector(
+        key: Key('effort-chip-${ch.name}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _toggle(ch),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: on ? color.withValues(alpha: 0.10) : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: on ? color : c.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: on ? color : c.textFaint,
+                  shape: BoxShape.circle,
+                ),
               ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              _name(ch),
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: on ? c.textPrimary : c.textTertiary,
+              const SizedBox(width: 6),
+              Text(
+                _name(ch),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: on ? c.textPrimary : c.textTertiary,
+                ),
               ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              _rangeText(ch),
-              style: TextStyle(
-                fontSize: 11,
-                color: c.textTertiary,
-                fontFeatures: const [FontFeature.tabularFigures()],
+              const SizedBox(width: 6),
+              Text(
+                _rangeText(ch),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: c.textTertiary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -3141,9 +3153,9 @@ class _EffortCardState extends State<_EffortCard> {
     final cursor = _cursorX;
     final p = cursor == null ? null : _pointAt(cursor);
     if (p == null) {
-      return SizedBox(
+      return ConstrainedBox(
         key: const Key('effort-readout'),
-        height: 38,
+        constraints: const BoxConstraints(minHeight: 38),
         child: Align(
           alignment: Alignment.centerLeft,
           child: Text(
@@ -3196,10 +3208,11 @@ class _EffortCardState extends State<_EffortCard> {
     final eff = widget.effort;
     final unit = UnitUtils.unitLabel(widget.useMiles);
     final g = p.gradient;
-    return SizedBox(
+    return ConstrainedBox(
       key: const Key('effort-readout'),
-      height: 38,
+      constraints: const BoxConstraints(minHeight: 38),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           cell(unit.toUpperCase(), _x(p).toStringAsFixed(2)),
           if (eff.hasPace)

@@ -60,10 +60,109 @@ class Achievement {
   }
 }
 
+/// What a milestone's progress is counted in.
+enum MilestoneUnit { km, runs }
+
+/// A milestone not earned yet, with how far along it is.
+class UpcomingMilestone {
+  final String title;
+  final double current;
+  final double target;
+  final MilestoneUnit unit;
+
+  const UpcomingMilestone({
+    required this.title,
+    required this.current,
+    required this.target,
+    required this.unit,
+  });
+
+  /// 0.0 – 1.0.
+  double get fraction => target <= 0 ? 0 : (current / target).clamp(0.0, 1.0);
+}
+
 class AchievementEngine {
   final List<RunData> runs;
 
   AchievementEngine(this.runs);
+
+  /// The closest milestones still to earn, nearest first: the next total
+  /// distance, the next run count, and the next race distance (by your longest
+  /// single run).
+  List<UpcomingMilestone> upcoming({int limit = 3}) {
+    final out = <UpcomingMilestone>[];
+    if (runs.isEmpty) {
+      return [
+        const UpcomingMilestone(
+          title: 'First steps',
+          current: 0,
+          target: 1,
+          unit: MilestoneUnit.runs,
+        ),
+      ];
+    }
+    final totalKm = runs.fold<double>(0, (sum, r) => sum + r.distance);
+    final longest = runs.map((r) => r.distance).reduce((a, b) => a > b ? a : b);
+
+    const totals = [
+      (50.0, '50K club'),
+      (100.0, '100K warrior'),
+      (500.0, 'Ultra runner'),
+      (1000.0, 'Legendary endurance'),
+    ];
+    for (final (km, title) in totals) {
+      if (totalKm < km) {
+        out.add(
+          UpcomingMilestone(
+            title: title,
+            current: totalKm,
+            target: km,
+            unit: MilestoneUnit.km,
+          ),
+        );
+        break;
+      }
+    }
+    const counts = [
+      (10, 'Consistency starter'),
+      (50, 'Dedicated runner'),
+      (100, 'Century club'),
+    ];
+    for (final (n, title) in counts) {
+      if (runs.length < n) {
+        out.add(
+          UpcomingMilestone(
+            title: title,
+            current: runs.length.toDouble(),
+            target: n.toDouble(),
+            unit: MilestoneUnit.runs,
+          ),
+        );
+        break;
+      }
+    }
+    const firsts = [
+      (5.0, 'First 5K'),
+      (10.0, 'First 10K'),
+      (21.1, 'Half marathon hero'),
+      (42.2, 'Marathon legend'),
+    ];
+    for (final (km, title) in firsts) {
+      if (longest < km) {
+        out.add(
+          UpcomingMilestone(
+            title: title,
+            current: longest,
+            target: km,
+            unit: MilestoneUnit.km,
+          ),
+        );
+        break;
+      }
+    }
+    out.sort((a, b) => b.fraction.compareTo(a.fraction));
+    return out.take(limit).toList();
+  }
 
   List<Achievement> checkAchievements() {
     final List<Achievement> unlocked = [];

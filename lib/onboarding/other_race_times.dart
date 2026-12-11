@@ -62,7 +62,10 @@ class OtherRaceTimes extends StatelessWidget {
   List<String> get _open =>
       distances.where((d) => !_taken.contains(d)).toList();
 
-  Future<void> _openSheet(BuildContext context, {RaceTimeEntry? editing}) async {
+  Future<void> _openSheet(
+    BuildContext context, {
+    RaceTimeEntry? editing,
+  }) async {
     HapticFeedback.selectionClick();
     final result = await showModalBottomSheet<RaceTimeSheetResult>(
       context: context,
@@ -100,7 +103,7 @@ class OtherRaceTimes extends StatelessWidget {
           const Text(
             'OTHER TIMES',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.2,
               color: EC.textSecondary,
@@ -119,35 +122,40 @@ class OtherRaceTimes extends StatelessWidget {
         if (canAdd) ...[
           SizedBox(height: others.isEmpty ? 12 : 4),
           Center(
-            child: GestureDetector(
-              key: const ValueKey('add-race-time'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _openSheet(context),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 8,
-                  horizontal: 8,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      PhosphorIconsRegular.plusCircle,
-                      size: 18,
-                      color: EC.teal,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      others.isEmpty
-                          ? 'Add a time for another distance'
-                          : 'Add another distance',
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
+            child: Semantics(
+              button: true,
+              child: GestureDetector(
+                key: const ValueKey('add-race-time'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _openSheet(context),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 8,
+                    horizontal: 8,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        PhosphorIconsRegular.plusCircle,
+                        size: 18,
                         color: EC.teal,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          others.isEmpty
+                              ? 'Add a time for another distance'
+                              : 'Add another distance',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: EC.teal,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -206,8 +214,8 @@ class _Row extends StatelessWidget {
         ),
         child: Row(
           children: [
-            SizedBox(
-              width: 74,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 74, maxWidth: 110),
               child: Text(
                 raceTimeDistanceLabel(entry.distance),
                 style: const TextStyle(
@@ -232,7 +240,7 @@ class _Row extends StatelessWidget {
               const Text(
                 'NOT USED',
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.4,
                   color: EC.muted,
@@ -301,10 +309,7 @@ class _GapNote extends StatelessWidget {
       decoration: BoxDecoration(
         color: needsCheck ? EC.amberBg : EC.tealBg,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: accent.withValues(alpha: 0.38),
-          width: 0.75,
-        ),
+        border: Border.all(color: accent.withValues(alpha: 0.38), width: 0.75),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

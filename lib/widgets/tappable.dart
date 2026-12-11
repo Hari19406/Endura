@@ -17,6 +17,9 @@ class Tappable extends StatelessWidget {
   final double minHeight;
   final AlignmentGeometry? alignment;
 
+  /// Announced as selected / not selected (tabs, choices); null = not a choice.
+  final bool? selected;
+
   const Tappable({
     super.key,
     required this.onTap,
@@ -28,6 +31,7 @@ class Tappable extends StatelessWidget {
     this.semanticLabel,
     this.minHeight = 48,
     this.alignment,
+    this.selected,
   });
 
   @override
@@ -53,6 +57,7 @@ class Tappable extends StatelessWidget {
     result = Semantics(
       button: onTap != null,
       enabled: onTap != null,
+      selected: selected,
       label: semanticLabel,
       excludeSemantics: semanticLabel != null,
       child: result,

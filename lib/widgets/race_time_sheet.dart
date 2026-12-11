@@ -146,114 +146,116 @@ class _RaceTimeSheetState extends State<RaceTimeSheet> {
     final label = raceTimeDistanceLabel(_distance);
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 12, 22, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: s.border,
-                  borderRadius: BorderRadius.circular(2),
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 12, 22, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: s.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              widget.editing ? 'Your $label time' : widget.addTitle,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: s.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'A race or an all-out solo run from the last 6 months. Not sure '
-              'of a time? Skip it. Your runs will fill it in later.',
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.45,
-                color: s.textSecondary,
-              ),
-            ),
-            if (!widget.editing) ...[
-              const SizedBox(height: 14),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final d in widget.distances)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: _chip(d),
-                      ),
-                  ],
+              const SizedBox(height: 16),
+              Text(
+                widget.editing ? 'Your $label time' : widget.addTitle,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: s.textPrimary,
                 ),
               ),
-            ],
-            const SizedBox(height: 14),
-            _wheel(),
-            const SizedBox(height: 16),
-            SizedBox(
-              height: 50,
-              child: ElevatedButton(
-                key: const ValueKey('race-time-save'),
-                onPressed: _canSave
-                    ? () => Navigator.of(context).pop(
-                        RaceTimeSheetResult(
-                          distance: _distance,
-                          seconds: _total,
+              const SizedBox(height: 4),
+              Text(
+                'A race or an all-out solo run from the last 6 months. Not sure '
+                'of a time? Skip it. Your runs will fill it in later.',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.45,
+                  color: s.textSecondary,
+                ),
+              ),
+              if (!widget.editing) ...[
+                const SizedBox(height: 14),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final d in widget.distances)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: _chip(d),
                         ),
-                      )
-                    : null,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: s.accent,
-                  foregroundColor: s.onAccent,
-                  disabledBackgroundColor: s.surface,
-                  disabledForegroundColor: s.muted,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    ],
                   ),
                 ),
-                child: Text(
-                  widget.editing
-                      ? 'Save time'
-                      : _touched
-                      ? 'Add $label time'
-                      : 'Scroll to your time',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+              ],
+              const SizedBox(height: 14),
+              _wheel(),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 50,
+                child: ElevatedButton(
+                  key: const ValueKey('race-time-save'),
+                  onPressed: _canSave
+                      ? () => Navigator.of(context).pop(
+                          RaceTimeSheetResult(
+                            distance: _distance,
+                            seconds: _total,
+                          ),
+                        )
+                      : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: s.accent,
+                    foregroundColor: s.onAccent,
+                    disabledBackgroundColor: s.surface,
+                    disabledForegroundColor: s.muted,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: Text(
+                    widget.editing
+                        ? 'Save time'
+                        : _touched
+                        ? 'Add $label time'
+                        : 'Scroll to your time',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
-            ),
-            if (widget.editing)
-              TextButton(
-                key: const ValueKey('race-time-remove'),
-                onPressed: () => Navigator.of(context).pop(
-                  RaceTimeSheetResult(
-                    distance: _distance,
-                    seconds: 0,
-                    removed: true,
+              if (widget.editing)
+                TextButton(
+                  key: const ValueKey('race-time-remove'),
+                  onPressed: () => Navigator.of(context).pop(
+                    RaceTimeSheetResult(
+                      distance: _distance,
+                      seconds: 0,
+                      removed: true,
+                    ),
+                  ),
+                  child: Text(
+                    'Remove this time',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: s.textSecondary,
+                    ),
                   ),
                 ),
-                child: Text(
-                  'Remove this time',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: s.textSecondary,
-                  ),
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -265,24 +267,30 @@ class _RaceTimeSheetState extends State<RaceTimeSheet> {
     final selected = _distance == distance;
     return Opacity(
       opacity: taken ? 0.35 : 1,
-      child: GestureDetector(
-        onTap: taken || selected ? null : () => _selectDistance(distance),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? s.accent : s.surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected ? s.accent : s.border,
-              width: 0.75,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: GestureDetector(
+          onTap: taken || selected ? null : () => _selectDistance(distance),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: selected ? s.accent : s.surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: selected ? s.accent : s.border,
+                width: 0.75,
+              ),
             ),
-          ),
-          child: Text(
-            raceTimeDistanceLabel(distance),
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: selected ? s.onAccent : s.textSecondary,
+            child: Text(
+              raceTimeDistanceLabel(distance),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: selected ? s.onAccent : s.textSecondary,
+              ),
             ),
           ),
         ),
@@ -312,7 +320,7 @@ class _RaceTimeSheetState extends State<RaceTimeSheet> {
                       child: Text(
                         head,
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 1,
                           color: s.muted,

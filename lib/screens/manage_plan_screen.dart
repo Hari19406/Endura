@@ -30,6 +30,7 @@ import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/race_time_sheet.dart';
+import '../widgets/tappable.dart';
 import '../widgets/top_notice.dart';
 
 /// A run's fastest effort at one race distance.
@@ -68,6 +69,10 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
   int? _longRunDayIndex;
   bool _isSaving = false;
   bool _isLoading = true;
+  bool _loadFailed = false;
+
+  /// Remove Plan is running (confirmed, waiting on the server).
+  bool _removing = false;
 
   /// Race, first-timer (synthetic end date) or General fitness (no race) —
   /// only changes labels; the edit/save path is the same for all three.
@@ -93,6 +98,48 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
 
   bool get _isFitness => _goalKind == PlanGoalKind.fitness;
 
+  /// Anything Save Changes would write.
+  bool get _dirty =>
+      !_isLoading &&
+      !_loadFailed &&
+      (_goalRace != _loadedGoalRace ||
+          _raceDate != _loadedRaceDate ||
+          _longRunDayIndex != _loadedLongRunDay ||
+          !listEquals(_raceTimes, _savedRaceTimes));
+
+  Future<bool> _confirmDiscard() async {
+    final c = context.colors;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: c.surface,
+        title: Text(
+          'Discard changes?',
+          style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          "Your plan changes aren't saved yet.",
+          style: TextStyle(color: c.textSecondary, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text('Keep editing', style: TextStyle(color: c.textPrimary)),
+          ),
+          TextButton(
+            key: const Key('discard-plan-changes'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              'Discard',
+              style: TextStyle(color: c.danger, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+    return leave == true;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -100,6 +147,26 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
   }
 
   Future<void> _loadCurrentPlan() async {
+    if (_loadFailed) {
+      setState(() {
+        _loadFailed = false;
+        _isLoading = true;
+      });
+    }
+    try {
+      await _readPlan();
+    } catch (e) {
+      debugPrint('[ManagePlan] load failed: $e');
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadFailed = true;
+        });
+      }
+    }
+  }
+
+  Future<void> _readPlan() async {
     final memory = await EngineMemoryService().load();
     final prefs = await SharedPreferences.getInstance();
     final trainingDays = await TrainingDaysService.loadOrDefault(
@@ -204,11 +271,18 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
 
   Future<void> _pickRaceDate() async {
     final c = context.colors;
+    final first = DateTime.now().add(const Duration(days: 14));
+    final last = DateTime.now().add(const Duration(days: 730));
+    // A race already inside the earliest allowed date would start the picker
+    // outside its own range.
+    final initial = _raceDate.isBefore(first)
+        ? first
+        : (_raceDate.isAfter(last) ? last : _raceDate);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _raceDate,
-      firstDate: DateTime.now().add(const Duration(days: 14)),
-      lastDate: DateTime.now().add(const Duration(days: 730)),
+      initialDate: initial,
+      firstDate: first,
+      lastDate: last,
       builder: (ctx, child) => Theme(
         data: Theme.of(ctx).copyWith(
           colorScheme:
@@ -884,6 +958,8 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
     );
 
     if (confirmed == true) {
+      if (_removing) return;
+      setState(() => _removing = true);
       // Cloud first: if the profile can't be cleared (offline), abort before
       // touching anything local — otherwise Home's profile hydration rebuilds
       // the removed plan from the stale cloud profile.
@@ -892,6 +968,7 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
               ProfileService.instance.clearPlanFields)();
       if (!cloudCleared) {
         if (mounted) {
+          setState(() => _removing = false);
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
@@ -916,6 +993,29 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
       }
     }
   }
+
+  Widget _loadErrorView(AppColors c) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(PhosphorIconsRegular.wifiSlash, size: 36, color: c.textTertiary),
+          const SizedBox(height: 12),
+          Text(
+            "Couldn't load your plan.",
+            style: TextStyle(fontSize: 14, color: c.textSecondary),
+          ),
+          TextButton(
+            key: const Key('manage-plan-retry'),
+            style: TextButton.styleFrom(minimumSize: const Size(96, 48)),
+            onPressed: _loadCurrentPlan,
+            child: Text('Try again', style: TextStyle(color: c.textPrimary)),
+          ),
+        ],
+      ),
+    ),
+  );
 
   String _raceLabel(String key) => goalDisplayLabel(key);
 
@@ -1023,7 +1123,10 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
                 child: _statTile(
                   context,
                   label: 'WEEKLY VOLUME',
-                  value: weeklyKm == null ? '—' : '${weeklyKm.round()} km',
+                  value: weeklyKm == null
+                      ? '—'
+                      : '${UnitUtils.displayDistance(weeklyKm, UnitUtils.useMilesNotifier.value).round()} '
+                            '${UnitUtils.unitLabel(UnitUtils.useMilesNotifier.value)}',
                 ),
               ),
             ],
@@ -1065,32 +1168,37 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
   Widget _goalGrid(BuildContext context) {
     final c = context.colors;
     final tt = Theme.of(context).textTheme;
-    return GridView.count(
-      crossAxisCount: 2,
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.9);
+    return GridView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 2.6,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        // Taller tiles when the text is larger, so a label never clips.
+        mainAxisExtent: 56 * scale,
+      ),
       children: _goalOptions.map((key) {
         final selected = _goalRace == key;
-        return GestureDetector(
+        return Tappable(
+          key: ValueKey('goal-$key'),
           onTap: () => setState(() => _goalRace = key),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOut,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: selected ? c.accent : c.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: selected ? c.accent : c.border),
-            ),
-            child: Text(
-              _raceLabel(key),
-              style: tt.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: selected ? c.onAccent : c.textPrimary,
-              ),
+          selected: selected,
+          semanticLabel: _raceLabel(key),
+          borderRadius: BorderRadius.circular(14),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? c.accent : c.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: selected ? c.accent : c.border),
+          ),
+          child: Text(
+            _raceLabel(key),
+            textAlign: TextAlign.center,
+            style: tt.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: selected ? c.onAccent : c.textPrimary,
             ),
           ),
         );
@@ -1102,16 +1210,21 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
     final c = context.colors;
     final tt = Theme.of(context).textTheme;
     final weeksLeft = _weeksRemaining();
-    return GestureDetector(
+    return Tappable(
+      key: const Key('race-date-card'),
       onTap: _pickRaceDate,
+      semanticLabel:
+          '${DateFormat('EEEE, MMM d, y').format(_raceDate)}, $_dateCaption. '
+          'Change date',
+      borderRadius: BorderRadius.circular(16),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: c.border),
+      ),
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: c.border),
-        ),
         child: Row(
           children: [
             Container(
@@ -1152,17 +1265,23 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
               ),
             ),
             const SizedBox(width: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: c.accent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                '$weeksLeft ${weeksLeft == 1 ? 'week' : 'weeks'} left',
-                style: tt.labelSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: c.accent,
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: c.accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '$weeksLeft ${weeksLeft == 1 ? 'week' : 'weeks'} left',
+                  textAlign: TextAlign.center,
+                  style: tt.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: c.accent,
+                  ),
                 ),
               ),
             ),
@@ -1179,30 +1298,34 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
       children: List.generate(7, (i) {
         final enabled = _trainingDays.contains(i);
         final selected = _longRunDayIndex == i;
+        final name = TrainingDaysService.dayNames[i];
         return Expanded(
-          child: Padding(
-            padding: EdgeInsets.only(right: i == 6 ? 0 : 6),
-            child: GestureDetector(
-              onTap: enabled
-                  ? () => setState(() => _longRunDayIndex = i)
-                  : null,
-              child: Container(
-                height: 46,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: selected ? c.accent : c.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: selected ? c.accent : c.border),
-                ),
-                child: Text(
-                  TrainingDaysService.dayNames[i].substring(0, 3),
-                  style: tt.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: !enabled
-                        ? c.textFaint
-                        : (selected ? c.onAccent : c.textPrimary),
-                  ),
-                ),
+          child: Tappable(
+            key: ValueKey('long-run-day-$i'),
+            onTap: enabled ? () => setState(() => _longRunDayIndex = i) : null,
+            selected: enabled ? selected : null,
+            semanticLabel: enabled ? name : '$name, not a training day',
+            margin: EdgeInsets.only(right: i == 6 ? 0 : 3),
+            borderRadius: BorderRadius.circular(10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? c.accent : c.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: selected
+                    ? c.accent
+                    : (enabled ? c.border : c.border.withValues(alpha: 0.5)),
+              ),
+            ),
+            child: Text(
+              name.substring(0, 3),
+              maxLines: 1,
+              style: tt.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                decoration: enabled ? null : TextDecoration.lineThrough,
+                color: !enabled
+                    ? c.textFaint
+                    : (selected ? c.onAccent : c.textPrimary),
               ),
             ),
           ),
@@ -1219,9 +1342,13 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 2,
           children: [
-            Expanded(child: _sectionLabel(context, 'YOUR RACE TIMES')),
+            _sectionLabel(context, 'YOUR RACE TIMES'),
             Text(
               'Sets your paces',
               style: tt.labelSmall?.copyWith(color: c.textTertiary),
@@ -1252,10 +1379,11 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
     final entry = _timeFor(distance);
 
     if (entry == null) {
-      return GestureDetector(
+      return Tappable(
         key: ValueKey('race-time-row-$distance'),
-        behavior: HitTestBehavior.opaque,
         onTap: () => _openRaceTimeSheet(distance),
+        semanticLabel: '$label, no time yet. Add time',
+        borderRadius: BorderRadius.circular(14),
         child: CustomPaint(
           painter: _DashedBorderPainter(color: c.border, radius: 14),
           child: Padding(
@@ -1289,21 +1417,25 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
     final String? tag = entry.excluded
         ? 'NOT USED'
         : (_editedDistances.contains(distance) ? 'NEW' : null);
-    return GestureDetector(
+    return Tappable(
       key: ValueKey('race-time-row-$distance'),
-      behavior: HitTestBehavior.opaque,
       onTap: () => _openRaceTimeSheet(distance),
+      semanticLabel:
+          '$label, ${formatRaceTime(entry.seconds)}'
+          '${recordedAt == null ? '' : ', ${DateFormat('MMM y').format(recordedAt)}'}'
+          '${tag == null ? '' : ', ${tag.toLowerCase()}'}. Edit',
+      borderRadius: BorderRadius.circular(14),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.border),
+      ),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-        decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: c.border),
-        ),
         child: Row(
           children: [
-            SizedBox(
-              width: 74,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 74, maxWidth: 110),
               child: Text(
                 label,
                 style: tt.bodyMedium?.copyWith(
@@ -1350,10 +1482,12 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
                 ),
               ),
             const SizedBox(width: 8),
-            Icon(
-              PhosphorIconsRegular.caretRight,
-              size: 14,
-              color: c.textFaint,
+            ExcludeSemantics(
+              child: Icon(
+                PhosphorIconsRegular.caretRight,
+                size: 14,
+                color: c.textFaint,
+              ),
             ),
           ],
         ),
@@ -1390,26 +1524,21 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
                 : 'Your run on $date included a $label in '
                       '${formatRaceTime(best.seconds)}. That\'s faster than '
                       'your saved ${formatRaceTime(saved.seconds)}. Use it?',
-            style: tt.bodySmall?.copyWith(
-              color: c.textSecondary,
-              height: 1.45,
-            ),
+            style: tt.bodySmall?.copyWith(color: c.textSecondary, height: 1.45),
           ),
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
               _smallButton(
                 context,
                 key: const ValueKey('race-time-tip-use'),
                 label: 'Use ${formatRaceTime(best.seconds)}',
                 primary: true,
-                onTap: () => _setRaceTime(
-                  distance,
-                  best.seconds,
-                  recordedAt: best.date,
-                ),
+                onTap: () =>
+                    _setRaceTime(distance, best.seconds, recordedAt: best.date),
               ),
-              const SizedBox(width: 8),
               _smallButton(
                 context,
                 key: const ValueKey('race-time-tip-dismiss'),
@@ -1454,13 +1583,12 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
             '${raceTimeDistanceLabel(gap.longer.distance)}. You ran '
             '${formatRaceTime(gap.longer.seconds)}, which is ${gap.percent}% '
             '${gap.longerIsSlower ? 'slower' : 'faster'}.',
-            style: tt.bodySmall?.copyWith(
-              color: c.textSecondary,
-              height: 1.45,
-            ),
+            style: tt.bodySmall?.copyWith(color: c.textSecondary, height: 1.45),
           ),
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
               _smallButton(
                 context,
@@ -1469,7 +1597,6 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
                 primary: true,
                 onTap: () => _answerGap(weaker, true),
               ),
-              const SizedBox(width: 8),
               _smallButton(
                 context,
                 key: const ValueKey('gap-tough'),
@@ -1492,18 +1619,23 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
   }) {
     final c = context.colors;
     final tt = Theme.of(context).textTheme;
-    return GestureDetector(
+    return Tappable(
       key: key,
       onTap: onTap,
-      child: Container(
+      semanticLabel: label,
+      borderRadius: BorderRadius.circular(10),
+      padding: EdgeInsets.zero,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: primary ? c.accent : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: primary ? c.accent : c.border),
+      ),
+      child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: primary ? c.accent : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: primary ? c.accent : c.border),
-        ),
         child: Text(
           label,
+          textAlign: TextAlign.center,
           style: tt.labelMedium?.copyWith(
             fontWeight: FontWeight.w700,
             color: primary ? c.onAccent : c.textSecondary,
@@ -1516,34 +1648,33 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
   Widget _saveButton(BuildContext context) {
     final c = context.colors;
     final tt = Theme.of(context).textTheme;
-    return GestureDetector(
+    return Tappable(
+      key: const Key('save-changes'),
       onTap: _isSaving ? null : _saveChanges,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 15),
-        decoration: BoxDecoration(
-          color: _isSaving ? c.border : c.accent,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Center(
-          child: _isSaving
-              ? SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: c.onAccent,
-                  ),
-                )
-              : Text(
-                  'Save Changes',
-                  style: tt.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: c.onAccent,
-                  ),
-                ),
-        ),
+      semanticLabel: _isSaving ? 'Saving' : 'Save Changes',
+      minHeight: 52,
+      borderRadius: BorderRadius.circular(12),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: _isSaving ? c.border : c.accent,
+        borderRadius: BorderRadius.circular(12),
       ),
+      child: _isSaving
+          ? SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: c.onAccent,
+              ),
+            )
+          : Text(
+              'Save Changes',
+              style: tt.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: c.onAccent,
+              ),
+            ),
     );
   }
 
@@ -1585,7 +1716,8 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton(
-              onPressed: _confirmDeletePlan,
+              key: const Key('remove-plan'),
+              onPressed: _removing ? null : _confirmDeletePlan,
               style: OutlinedButton.styleFrom(
                 foregroundColor: c.danger,
                 side: BorderSide(color: c.danger),
@@ -1594,13 +1726,22 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
-              child: Text(
-                'Remove Plan',
-                style: tt.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: c.danger,
-                ),
-              ),
+              child: _removing
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: c.danger,
+                      ),
+                    )
+                  : Text(
+                      'Remove Plan',
+                      style: tt.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: c.danger,
+                      ),
+                    ),
             ),
           ),
         ],
@@ -1611,6 +1752,18 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    return PopScope(
+      canPop: !_removing && (!_dirty || _isSaving),
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _removing) return;
+        final navigator = Navigator.of(context);
+        if (await _confirmDiscard()) navigator.pop();
+      },
+      child: _scaffold(context, c),
+    );
+  }
+
+  Widget _scaffold(BuildContext context, AppColors c) {
     return AmbientScaffold(
       // Glow runs behind the transparent header; the default SafeArea still
       // keeps content below it (Scaffold adds the bar height to the inset).
@@ -1630,11 +1783,27 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => Navigator.of(context).maybePop(),
         ),
       ),
-      body: _isLoading
+      // Save appears once there is something to save, and stays in reach.
+      bottomNavigationBar: _dirty
+          ? Container(
+              color: c.background,
+              padding: const EdgeInsets.fromLTRB(24, 10, 24, 10),
+              // A fixed height: the bar's slot is only height-limited by the whole
+              // screen, and a centred button would grow to fill it.
+              child: SafeArea(
+                top: false,
+                child: SizedBox(height: 52, child: _saveButton(context)),
+              ),
+            )
+          : null,
+      body: _loadFailed
+          ? _loadErrorView(c)
+          : _isLoading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
               padding: const EdgeInsets.all(24),
@@ -1674,9 +1843,6 @@ class _ManagePlanScreenState extends State<ManagePlanScreen> {
                   ],
 
                   const SizedBox(height: 32),
-                  _saveButton(context),
-
-                  const SizedBox(height: 32),
                   _dangerZone(context),
                   const SizedBox(height: 24),
                 ],
@@ -1701,10 +1867,7 @@ class _DashedBorderPainter extends CustomPainter {
       ..strokeWidth = 1;
     final outline = Path()
       ..addRRect(
-        RRect.fromRectAndRadius(
-          Offset.zero & size,
-          Radius.circular(radius),
-        ),
+        RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)),
       );
     for (final PathMetric metric in outline.computeMetrics()) {
       for (double d = 0; d < metric.length; d += 9) {

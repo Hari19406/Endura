@@ -229,6 +229,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -398,37 +399,41 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           constraints: const BoxConstraints(minHeight: 64),
           child: Row(
             children: [
-              GestureDetector(
-                key: ValueKey('activity-avatar-${i.actorId}-${i.runId}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _openProfile(i.actorId),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    i.actor != null
-                        ? AthleteAvatar(athlete: i.actor!, radius: 20)
-                        : CircleAvatar(
-                            radius: 20,
-                            backgroundColor: c.surfaceAlt,
-                            child: Icon(
-                              PhosphorIconsRegular.user,
-                              size: 18,
-                              color: c.textTertiary,
+              Semantics(
+                button: true,
+                label: 'Open profile',
+                child: GestureDetector(
+                  key: ValueKey('activity-avatar-${i.actorId}-${i.runId}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _openProfile(i.actorId),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      i.actor != null
+                          ? AthleteAvatar(athlete: i.actor!, radius: 20)
+                          : CircleAvatar(
+                              radius: 20,
+                              backgroundColor: c.surfaceAlt,
+                              child: Icon(
+                                PhosphorIconsRegular.user,
+                                size: 18,
+                                color: c.textTertiary,
+                              ),
                             ),
+                      Positioned(
+                        right: -4,
+                        bottom: -4,
+                        child: Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: c.surface,
+                            shape: BoxShape.circle,
                           ),
-                    Positioned(
-                      right: -4,
-                      bottom: -4,
-                      child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          color: c.surface,
-                          shape: BoxShape.circle,
+                          child: Icon(icon, size: 12, color: c.chartAccent),
                         ),
-                        child: Icon(icon, size: 12, color: c.chartAccent),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(width: 14),

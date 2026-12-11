@@ -21,6 +21,7 @@ import '../services/cloud_sync_service.dart';
 import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/glass_header_actions.dart';
+import '../widgets/tappable.dart';
 import 'activity_detail_screen.dart';
 
 /// Settings › Health Connect / Apple Health. Shows what Endura can really
@@ -38,6 +39,7 @@ class _WatchImportScreenState extends State<WatchImportScreen>
     with WidgetsBindingObserver {
   WatchImportScan? _scan;
   bool _loading = true;
+  bool _loadFailed = false;
   bool _busy = false;
 
   /// Id of the run being imported on its own, for its row spinner.
@@ -66,20 +68,59 @@ class _WatchImportScreenState extends State<WatchImportScreen>
   }
 
   Future<void> _load() async {
-    final scan = await HealthImportService.instance.scan();
-    if (!mounted) return;
+    try {
+      final scan = await HealthImportService.instance.scan();
+      if (!mounted) return;
+      setState(() {
+        _scan = scan;
+        _loading = false;
+        _loadFailed = false;
+      });
+    } catch (e) {
+      debugPrint('[WatchImport] scan failed: $e');
+      if (!mounted) return;
+      setState(() => _loading = false);
+      if (_scan == null) {
+        setState(() => _loadFailed = true);
+      } else {
+        _snack("Couldn't refresh. Try again.");
+      }
+    }
+  }
+
+  Future<void> _retryLoad() async {
     setState(() {
-      _scan = scan;
-      _loading = false;
+      _loading = true;
+      _loadFailed = false;
     });
+    await _load();
   }
 
   Future<void> _connect() async {
+    if (_busy) return;
     HapticFeedback.lightImpact();
     setState(() => _busy = true);
-    await HealthImportService.instance.enable();
-    await _load();
-    if (mounted) setState(() => _busy = false);
+    var granted = false;
+    try {
+      granted = await HealthImportService.instance.enable();
+      await _load();
+    } catch (e) {
+      debugPrint('[WatchImport] connect failed: $e');
+      if (mounted) _snack("Couldn't connect. Try again.");
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!granted && mounted) {
+      _snack(
+        Platform.isIOS
+            ? "Permission wasn't granted. Check Settings › Health › Data "
+                  'Access & Devices › Endura.'
+            : "Permission wasn't granted. Allow Exercise for Endura in "
+                  '$_platformName.',
+        actionLabel: Platform.isIOS ? null : 'Open',
+        onAction: _openHealthSettings,
+      );
+    }
   }
 
   Future<void> _openHealthSettings() async {
@@ -102,28 +143,57 @@ class _WatchImportScreenState extends State<WatchImportScreen>
       _busy = true;
       _busyId = busyId;
     });
-    final result = await HealthImportService.instance.importWorkouts([
-      for (final e in entries) e.workout,
-    ]);
-    await _load();
+    WatchImportSummary? result;
+    try {
+      result = await HealthImportService.instance.importWorkouts([
+        for (final e in entries) e.workout,
+      ]);
+      await _load();
+    } catch (e) {
+      debugPrint('[WatchImport] import failed: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _busyId = null;
+        });
+      }
+    }
     if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _busyId = null;
-    });
-    _snack(_summaryText(result));
+    _snack(
+      result == null ? "Couldn't import. Try again." : _summaryText(result),
+    );
   }
 
   Future<void> _skip(WatchRunEntry entry) async {
     HapticFeedback.selectionClick();
-    await HealthImportService.instance.skip([entry.workout]);
-    await _load();
+    try {
+      await HealthImportService.instance.skip([entry.workout]);
+      await _load();
+    } catch (e) {
+      debugPrint('[WatchImport] skip failed: $e');
+      if (mounted) _snack("Couldn't skip that run. Try again.");
+    }
   }
 
   Future<void> _disable() async {
     HapticFeedback.lightImpact();
-    await HealthImportService.instance.disable();
-    await _load();
+    try {
+      await HealthImportService.instance.disable();
+      await _load();
+      if (!mounted) return;
+      _snack(
+        'Import is off. Runs already imported stay.',
+        actionLabel: 'Undo',
+        onAction: () async {
+          await HealthImportService.instance.restore();
+          await _load();
+        },
+      );
+    } catch (e) {
+      debugPrint('[WatchImport] disable failed: $e');
+      if (mounted) _snack("Couldn't turn import off. Try again.");
+    }
   }
 
   static String _summaryText(WatchImportSummary r) {
@@ -136,8 +206,20 @@ class _WatchImportScreenState extends State<WatchImportScreen>
     return parts.join(' · ');
   }
 
-  void _snack(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  void _snack(String text, {String? actionLabel, VoidCallback? onAction}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          action: actionLabel == null
+              ? null
+              : SnackBarAction(
+                  label: actionLabel,
+                  onPressed: onAction ?? () {},
+                ),
+        ),
+      );
   }
 
   Future<void> _openRun(RunRecord record) async {
@@ -194,6 +276,7 @@ class _WatchImportScreenState extends State<WatchImportScreen>
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () {
             HapticFeedback.lightImpact();
@@ -213,7 +296,9 @@ class _WatchImportScreenState extends State<WatchImportScreen>
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const _ImportSkeleton()
+          : _loadFailed
+          ? _loadError(c)
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
@@ -224,6 +309,28 @@ class _WatchImportScreenState extends State<WatchImportScreen>
             ),
     );
   }
+
+  Widget _loadError(AppColors c) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(PhosphorIconsRegular.wifiSlash, size: 36, color: c.textTertiary),
+          const SizedBox(height: 12),
+          Text(
+            "Couldn't check $_platformName.",
+            style: TextStyle(fontSize: 14, color: c.textSecondary),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: 160,
+            child: _secondaryButton(c, 'Try again', _retryLoad),
+          ),
+        ],
+      ),
+    ),
+  );
 
   List<Widget> _content(AppColors c, WatchImportScan scan) {
     final connected = scan.enabled && scan.access.canImport;
@@ -247,6 +354,8 @@ class _WatchImportScreenState extends State<WatchImportScreen>
         const SizedBox(height: 24),
         Center(
           child: TextButton(
+            key: const Key('stop-importing'),
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
             onPressed: _busy ? null : _disable,
             child: Text(
               'Stop importing watch runs',
@@ -309,7 +418,7 @@ class _WatchImportScreenState extends State<WatchImportScreen>
       );
     }
 
-    final checked = DateFormat('HH:mm').format(scan.checkedAt);
+    final checked = DateFormat.jm().format(scan.checkedAt);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -542,7 +651,8 @@ class _WatchImportScreenState extends State<WatchImportScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    DateFormat('EEE d MMM · HH:mm').format(w.start),
+                    '${DateFormat.MMMEd().format(w.start)} · '
+                    '${DateFormat.jm().format(w.start)}',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -698,57 +808,87 @@ class _WatchImportScreenState extends State<WatchImportScreen>
     VoidCallback? onTap, {
     bool loading = false,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Opacity(
-        opacity: onTap == null && !loading ? 0.5 : 1,
-        child: Container(
-          height: 44,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            gradient: c.heroGradient,
-            borderRadius: BorderRadius.circular(28),
-          ),
-          child: loading
-              ? SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: c.onAccent,
-                  ),
-                )
-              : Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: c.onAccent,
-                  ),
-                ),
+    return Opacity(
+      opacity: onTap == null && !loading ? 0.5 : 1,
+      child: Tappable(
+        onTap: onTap,
+        semanticLabel: loading ? 'Working' : label,
+        borderRadius: BorderRadius.circular(28),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          gradient: c.heroGradient,
+          borderRadius: BorderRadius.circular(28),
         ),
+        child: loading
+            ? SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: c.onAccent,
+                ),
+              )
+            : Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: c.onAccent,
+                ),
+              ),
       ),
     );
   }
 
   Widget _secondaryButton(AppColors c, String label, VoidCallback onTap) {
-    return GestureDetector(
+    return Tappable(
       onTap: onTap,
-      child: Container(
-        height: 40,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          border: Border.all(color: c.border),
-          borderRadius: BorderRadius.circular(28),
+      semanticLabel: label,
+      borderRadius: BorderRadius.circular(28),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        border: Border.all(color: c.border),
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: c.textPrimary,
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: c.textPrimary,
-          ),
-        ),
+      ),
+    );
+  }
+}
+
+/// Card-shaped placeholders while the first check runs.
+class _ImportSkeleton extends StatelessWidget {
+  const _ImportSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = context.colors.textPrimary.withValues(alpha: 0.07);
+    Widget box(double h) => Container(
+      height: h,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(12),
+      ),
+    );
+    return Semantics(
+      label: 'Checking for watch runs',
+      child: ListView(
+        key: const Key('import-skeleton'),
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(24),
+        children: [
+          box(120),
+          const SizedBox(height: 24),
+          box(76),
+          const SizedBox(height: 8),
+          box(76),
+        ],
       ),
     );
   }

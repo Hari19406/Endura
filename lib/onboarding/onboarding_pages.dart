@@ -670,85 +670,91 @@ class _ComingSoonRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: EC.surface2,
-              content: Text(
-                '“$label” is coming soon — we\'re still building it.',
-                style: const TextStyle(color: EC.textPrimary, fontSize: 13),
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.lightImpact();
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: EC.surface2,
+                content: Text(
+                  '“$label” is coming soon — we\'re still building it.',
+                  style: const TextStyle(color: EC.textPrimary, fontSize: 13),
+                ),
+                duration: const Duration(seconds: 2),
               ),
-              duration: const Duration(seconds: 2),
+            );
+        },
+        child: Opacity(
+          opacity: 0.5,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            decoration: BoxDecoration(
+              color: EC.surface,
+              borderRadius: BorderRadius.circular(ET.cardRadius),
+              border: Border.all(color: EC.border, width: ET.borderWidth),
             ),
-          );
-      },
-      child: Opacity(
-        opacity: 0.5,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-          decoration: BoxDecoration(
-            color: EC.surface,
-            borderRadius: BorderRadius.circular(ET.cardRadius),
-            border: Border.all(color: EC.border, width: ET.borderWidth),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(10),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: iconBg,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, color: iconFg, size: 20),
                 ),
-                child: Icon(icon, color: iconFg, size: 20),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: EC.textPrimary,
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: EC.textPrimary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      sub,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: EC.textSecondary,
+                      const SizedBox(height: 3),
+                      Text(
+                        sub,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: EC.textSecondary,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: EC.surface2,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: EC.border, width: ET.borderWidth),
-                ),
-                child: const Text(
-                  'Coming soon',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: EC.muted,
+                    ],
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: EC.surface2,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: EC.border, width: ET.borderWidth),
+                  ),
+                  child: const Text(
+                    'Coming soon',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: EC.muted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

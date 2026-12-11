@@ -326,14 +326,17 @@ class WorkoutCard extends StatelessWidget {
     final card = _buildCard(context);
     if (onTap == null) return card;
     // The whole card opens the workout, not just the button.
-    return GestureDetector(
-      key: const Key('home-workout-card'),
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap!();
-      },
-      child: card,
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        key: const Key('home-workout-card'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap!();
+        },
+        child: card,
+      ),
     );
   }
 
@@ -2303,82 +2306,88 @@ class _HomeScreenState extends State<HomeScreen>
         : 0.0;
     final c = context.colors;
 
-    return GestureDetector(
-      onTap: _openPlanOverview,
-      child: _carouselShell(
-        width: width,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // Top-right affordance: the whole card opens the full plan.
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                Text(
-                  'View plan',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: c.textSecondary,
-                  ),
-                ),
-                Icon(
-                  PhosphorIconsRegular.caretRight,
-                  size: 18,
-                  color: c.textSecondary,
-                ),
-              ],
-            ),
-            // Same MaterializedWeekStrip widget PlanOverviewScreen renders
-            // its current week with — guarantees identical workout types,
-            // colors, and statuses between Home and the full plan view
-            // instead of drifting from a second, legacy data source.
-            _thisWeekMaterialized == null
-                ? const SizedBox(height: 32 + 8 + 11 + 6 + 12)
-                : MaterializedWeekStrip(
-                    week: _thisWeekMaterialized!,
-                    weekMonday: weekMonday,
-                    planStart: _thisWeekPlanStartDate,
-                    now: now,
-                    useMiles: _distanceUnit == 'miles',
-                    onDayTap: _handleThisWeekDayTap,
-                  ),
-            const Spacer(),
-            weeklyTarget == 0
-                ? Text(
-                    'No runs scheduled this week',
-                    style: TextStyle(fontSize: 14, color: c.textTertiary),
-                  )
-                : RichText(
-                    text: TextSpan(
-                      children: [
-                        TextSpan(
-                          text: '$runsThisWeek',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: c.textPrimary,
-                          ),
-                        ),
-                        TextSpan(
-                          text: ' / $weeklyTarget runs',
-                          style: TextStyle(fontSize: 14, color: c.textTertiary),
-                        ),
-                      ],
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        onTap: _openPlanOverview,
+        child: _carouselShell(
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              // Top-right affordance: the whole card opens the full plan.
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text(
+                    'View plan',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: c.textSecondary,
                     ),
                   ),
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                value: ratio,
-                minHeight: 3,
-                backgroundColor: c.divider,
-                valueColor: AlwaysStoppedAnimation<Color>(c.accent),
+                  Icon(
+                    PhosphorIconsRegular.caretRight,
+                    size: 18,
+                    color: c.textSecondary,
+                  ),
+                ],
               ),
-            ),
-          ],
+              // Same MaterializedWeekStrip widget PlanOverviewScreen renders
+              // its current week with — guarantees identical workout types,
+              // colors, and statuses between Home and the full plan view
+              // instead of drifting from a second, legacy data source.
+              _thisWeekMaterialized == null
+                  ? const SizedBox(height: 32 + 8 + 11 + 6 + 12)
+                  : MaterializedWeekStrip(
+                      week: _thisWeekMaterialized!,
+                      weekMonday: weekMonday,
+                      planStart: _thisWeekPlanStartDate,
+                      now: now,
+                      useMiles: _distanceUnit == 'miles',
+                      onDayTap: _handleThisWeekDayTap,
+                    ),
+              const Spacer(),
+              weeklyTarget == 0
+                  ? Text(
+                      'No runs scheduled this week',
+                      style: TextStyle(fontSize: 14, color: c.textTertiary),
+                    )
+                  : RichText(
+                      text: TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '$runsThisWeek',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                          TextSpan(
+                            text: ' / $weeklyTarget runs',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: c.textTertiary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: ratio,
+                  minHeight: 3,
+                  backgroundColor: c.divider,
+                  valueColor: AlwaysStoppedAnimation<Color>(c.accent),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

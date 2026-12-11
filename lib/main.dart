@@ -301,7 +301,9 @@ class _AppInitializerState extends State<AppInitializer> {
           }
           // A referral reward may have been granted while the app was closed.
           // Best-effort and never throws, so it can't hold up sign-in.
-          unawaited(ReferralService.instance.syncEntitlementIfNeeded());
+          if (referralsLive) {
+            unawaited(ReferralService.instance.syncEntitlementIfNeeded());
+          }
           await Analytics.identify(user.id);
           FirebaseCrashlytics.instance.setUserIdentifier(user.id);
           // Pull the account's saved theme preference (new-device restore).

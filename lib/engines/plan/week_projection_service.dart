@@ -133,6 +133,11 @@ class WeekProjectionService {
     double? avgRpe,
     double weeklyVolumeCompletedKm = 0.0,
     Map<String, int> ladderPositions = const {},
+
+    /// Week position inside the phase (see `WorkoutRules.phasePosition`), so
+    /// the projection shows the same rule-picked workouts the plan holds.
+    int? phaseWeekIndex,
+    int? phaseWeekCount,
     DateTime? now,
   }) {
     final today = now ?? DateTime.now();
@@ -155,6 +160,8 @@ class WeekProjectionService {
       experienceLevel: experienceLevel,
       currentWeeklyKm: weeklyTargetKm,
       ladderPositions: ladderPositions,
+      phaseWeekIndex: phaseWeekIndex,
+      phaseWeekCount: phaseWeekCount,
     );
 
     final projectedDays = <ProjectedDay>[];

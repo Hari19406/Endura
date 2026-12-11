@@ -5,6 +5,7 @@
 // created / updated / deleted, so the caller can refresh its locker.
 
 import 'package:flutter/material.dart';
+import 'tappable.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/shoe.dart';
@@ -194,17 +195,18 @@ class _ShoeEditSheetState extends State<ShoeEditSheet> {
                   child: Text('Delete', style: TextStyle(color: c.danger)),
                 ),
               const Spacer(),
-              GestureDetector(
+              Tappable(
+                key: const Key('shoe-save'),
                 onTap: _busy ? null : _save,
+                minHeight: 48,
+                alignment: Alignment.center,
+                semanticLabel: 'Save',
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                decoration: BoxDecoration(
+                  color: c.accent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: c.accent,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
                   child: _busy
                       ? const SizedBox(
                           width: 16,

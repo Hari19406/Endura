@@ -571,12 +571,14 @@ class _RunShareSheetState extends State<_RunShareSheet> {
                       color: c.accent,
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      '$_templateLabel · Change layout',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: c.textPrimary,
+                    Flexible(
+                      child: Text(
+                        '$_templateLabel · Change layout',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: c.textPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -724,30 +726,35 @@ class _RunShareSheetState extends State<_RunShareSheet> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final miles in [false, true])
-                  GestureDetector(
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      setState(() => _useMiles = miles);
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _useMiles == miles
-                            ? c.chartAccent.withValues(alpha: 0.14)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        miles ? 'mi' : 'km',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                  Semantics(
+                    button: true,
+                    selected: _useMiles == miles,
+                    label: miles ? 'Miles' : 'Kilometres',
+                    child: GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _useMiles = miles);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
                           color: _useMiles == miles
-                              ? c.textPrimary
-                              : c.textSecondary,
+                              ? c.chartAccent.withValues(alpha: 0.14)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          miles ? 'mi' : 'km',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: _useMiles == miles
+                                ? c.textPrimary
+                                : c.textSecondary,
+                          ),
                         ),
                       ),
                     ),
@@ -1085,6 +1092,7 @@ class _LayoutPickerSheet extends StatelessWidget {
                       ),
                     ),
                     IconButton(
+                      tooltip: 'Close',
                       onPressed: () => Navigator.of(context).pop(),
                       icon: Icon(
                         PhosphorIconsRegular.x,
@@ -1119,55 +1127,59 @@ class _LayoutPickerSheet extends StatelessWidget {
   Widget _buildThumbnail(BuildContext context, ShareCardTemplate t) {
     final c = context.colors;
     final isSelected = t == selected;
-    return GestureDetector(
-      onTap: () => Navigator.of(context).pop(t),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isSelected ? c.accent : c.border,
-                  width: isSelected ? 2 : 1,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: GestureDetector(
+        onTap: () => Navigator.of(context).pop(t),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: isSelected ? c.accent : c.border,
+                    width: isSelected ? 2 : 1,
+                  ),
                 ),
-              ),
-              child: CustomPaint(
-                painter: _CheckerboardPainter(),
-                child: FittedBox(
-                  fit: BoxFit.cover,
-                  child: SizedBox(
-                    width: RunShareCard.width,
-                    height: RunShareCard.height,
-                    child: IgnorePointer(
-                      child: RunShareCard(
-                        data: data,
-                        template: t,
-                        useMiles: useMiles,
-                        accent: accent,
-                        city: city,
-                        runContext: runContext,
+                child: CustomPaint(
+                  painter: _CheckerboardPainter(),
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    child: SizedBox(
+                      width: RunShareCard.width,
+                      height: RunShareCard.height,
+                      child: IgnorePointer(
+                        child: RunShareCard(
+                          data: data,
+                          template: t,
+                          useMiles: useMiles,
+                          accent: accent,
+                          city: city,
+                          runContext: runContext,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _labelOf(t),
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: c.textPrimary,
+            const SizedBox(height: 8),
+            Text(
+              _labelOf(t),
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: c.textPrimary,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1351,12 +1363,17 @@ class RunShareCard extends StatelessWidget {
       ShareCardTemplate.raceTicket => _buildRaceTicketContent(),
     };
 
-    return SizedBox(
-      width: width,
-      height: height,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(28, 32, 28, 28),
-        child: content,
+    // The card is a fixed-size design that gets exported as an image: the
+    // phone's text-size setting must not change what is shared.
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(28, 32, 28, 28),
+          child: content,
+        ),
       ),
     );
   }

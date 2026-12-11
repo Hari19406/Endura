@@ -29,6 +29,12 @@ enum WorkoutIntent {
 
 enum RaceDistance { fiveK, tenK, halfMarathon, marathon }
 
+/// Block labels the step timeline keys display copy off. Persisted in the
+/// block JSON — never rename.
+const String kFartlekLabel = 'Fartlek';
+const String kThresholdRepLabel = 'Threshold rep';
+const String kFloatLabel = 'Float';
+
 enum BlockType { warmup, main, recovery, cooldown }
 
 enum DurationType { fixedKm, fixedSeconds, percentage }
@@ -1566,6 +1572,131 @@ class WorkoutLibrary {
           note: '2 × 3km @ tempo, 120s jog recovery',
         ),
       },
+    ),
+
+    WorkoutTemplate(
+      id: 'fartlek_classic',
+      name: 'Fartlek',
+      intent: WorkoutIntent.threshold,
+      applicablePhases: {
+        TrainingPhase.base,
+        TrainingPhase.build,
+        TrainingPhase.peak,
+      },
+      applicableRaceDistances: {
+        RaceDistance.fiveK,
+        RaceDistance.tenK,
+        RaceDistance.halfMarathon,
+        RaceDistance.marathon,
+      },
+      distanceByRace: {
+        RaceDistance.fiveK: DistanceRange(minKm: 5, maxKm: 9),
+        RaceDistance.tenK: DistanceRange(minKm: 6, maxKm: 10),
+        RaceDistance.halfMarathon: DistanceRange(minKm: 7, maxKm: 12),
+        RaceDistance.marathon: DistanceRange(minKm: 8, maxKm: 14),
+      },
+      description:
+          'Timed surges at comfortably-hard effort with easy jogs between. '
+          'Run by the clock, not the track — works anywhere, even when GPS pace jumps around.',
+      blocks: [
+        BlockTemplate(
+          type: BlockType.warmup,
+          durationType: DurationType.fixedKm,
+          value: 2.0,
+          paceZone: PaceZone.aerobicEasy,
+        ),
+        BlockTemplate.mainSeconds(
+          seconds: 120,
+          zone: PaceZone.tempo,
+          reps: 8,
+          recoverySeconds: 60,
+          label: kFartlekLabel,
+        ),
+        BlockTemplate(
+          type: BlockType.cooldown,
+          durationType: DurationType.fixedKm,
+          value: 1.5,
+          paceZone: PaceZone.aerobicEasy,
+        ),
+      ],
+      phaseVariants: {
+        TrainingPhase.base: PhaseVariant(
+          reps: 6,
+          repDurationSeconds: 120,
+          recoverySeconds: 90,
+          note: '6 × 2min on, 90s easy jog',
+        ),
+        TrainingPhase.build: PhaseVariant(
+          reps: 8,
+          repDurationSeconds: 120,
+          recoverySeconds: 60,
+          note: '8 × 2min on, 60s easy jog',
+        ),
+        TrainingPhase.peak: PhaseVariant(
+          reps: 10,
+          repDurationSeconds: 120,
+          recoverySeconds: 60,
+          note: '10 × 2min on, 60s easy jog',
+        ),
+      },
+    ),
+
+    // Resolved dynamically (WorkoutResolver._resolveFloatThreshold): the blocks
+    // below are the display shape only. Each float is its own recovery block
+    // with a marathon-pace window, so the float distance counts toward the day
+    // while vDOT calibration still reads the threshold reps as the work.
+    WorkoutTemplate(
+      id: 'threshold_float',
+      name: 'Float Threshold',
+      intent: WorkoutIntent.threshold,
+      supportsScaling: false,
+      applicablePhases: {TrainingPhase.build, TrainingPhase.peak},
+      applicableRaceDistances: {
+        RaceDistance.fiveK,
+        RaceDistance.tenK,
+        RaceDistance.halfMarathon,
+        RaceDistance.marathon,
+      },
+      distanceByRace: {
+        RaceDistance.fiveK: DistanceRange(minKm: 7, maxKm: 10),
+        RaceDistance.tenK: DistanceRange(minKm: 7, maxKm: 12),
+        RaceDistance.halfMarathon: DistanceRange(minKm: 8, maxKm: 14),
+        RaceDistance.marathon: DistanceRange(minKm: 9, maxKm: 15),
+      },
+      description:
+          '1 km threshold reps joined by 400 m floats at marathon pace — no '
+          'stopping, no jogging. Teaches you to clear lactate while still moving well.',
+      blocks: [
+        BlockTemplate(
+          type: BlockType.warmup,
+          durationType: DurationType.fixedKm,
+          value: 2.0,
+          paceZone: PaceZone.aerobicEasy,
+        ),
+        BlockTemplate.mainMeters(
+          meters: 1000,
+          zone: PaceZone.cruiseIntervals,
+          label: kThresholdRepLabel,
+        ),
+        BlockTemplate(
+          type: BlockType.recovery,
+          durationType: DurationType.fixedKm,
+          value: 0.4,
+          paceZone: PaceZone.marathonPace,
+          label: kFloatLabel,
+        ),
+        BlockTemplate.mainMeters(
+          meters: 1000,
+          zone: PaceZone.cruiseIntervals,
+          label: kThresholdRepLabel,
+        ),
+        BlockTemplate(
+          type: BlockType.cooldown,
+          durationType: DurationType.fixedKm,
+          value: 1.5,
+          paceZone: PaceZone.aerobicEasy,
+        ),
+      ],
     ),
 
     // ════════════════════════════════════════════════════════════════════════

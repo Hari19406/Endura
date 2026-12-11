@@ -151,11 +151,13 @@ class _FeatureTag extends StatelessWidget {
         children: [
           Icon(icon, size: 13, color: c.textSecondary),
           const SizedBox(width: 5),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: c.textSecondary,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: c.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

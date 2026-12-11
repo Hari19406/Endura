@@ -31,6 +31,7 @@ library;
 import '../config/workout_template_library.dart';
 import '../config/archetype_table.dart';
 import 'hard_day_planner.dart';
+import 'workout_rules.dart';
 import '../../models/training_phase.dart';
 import '../../models/race_plan.dart';
 
@@ -170,6 +171,10 @@ const Map<WorkoutIntent, List<String>> ladderTemplateIds = {
     'steady_state',
     'tempo_continuous',
     'tempo_intervals',
+    // Appended, never inserted: plans store a rung index per intent, so a
+    // rung added mid-list would shift every saved plan onto another workout.
+    'fartlek_classic',
+    'threshold_float',
   ],
   WorkoutIntent.vo2max: [
     'vo2_400',
@@ -198,7 +203,10 @@ const Map<WorkoutIntent, List<String>> ladderTemplateIds = {
 
 /// Templates kept out of the normal easy-day rotation — they exist for
 /// readiness downgrades / explicit use, not week-to-week variety.
-const Set<String> _rotationDenylist = {'recovery_walk_jog', 'recovery_shakeout'};
+const Set<String> _rotationDenylist = {
+  'recovery_walk_jog',
+  'recovery_shakeout',
+};
 
 class WeekResolver {
   const WeekResolver();
@@ -230,6 +238,14 @@ class WeekResolver {
     /// ladder rung). Pass EngineMemory.sessionProgress. Echoed back unchanged
     /// today — PlanMaterializer advances them (Phase 8).
     Map<String, int> sessionProgress = const {},
+
+    /// Position of this week inside its phase (non-cutback weeks, 0-based) and
+    /// the number of such weeks in the phase — see
+    /// [WorkoutRules.phasePosition]. When both are given, threshold, VO₂max
+    /// and race-specific days are chosen by [WorkoutRules]; when null the
+    /// legacy fixed ladder is used.
+    int? phaseWeekIndex,
+    int? phaseWeekCount,
   }) {
     final sorted = List<int>.from(trainingDayIndices)..sort();
     final n = sorted.length;
@@ -297,8 +313,9 @@ class WeekResolver {
     final lrScale = weekTarget.targetKm > 0
         ? (effectiveKm / weekTarget.targetKm)
         : 1.0;
-    final lrTarget =
-        weekTarget.longRunKm > 0 ? weekTarget.longRunKm * lrScale : null;
+    final lrTarget = weekTarget.longRunKm > 0
+        ? weekTarget.longRunKm * lrScale
+        : null;
 
     final archetype = ArchetypeTable.allocate(
       effectiveKm: effectiveKm,
@@ -334,10 +351,8 @@ class WeekResolver {
               .map((e) => e.key)
               .toList()
             ..sort(
-              (a, b) => _cyclicFromLr(
-                b,
-                lrDay,
-              ).compareTo(_cyclicFromLr(a, lrDay)),
+              (a, b) =>
+                  _cyclicFromLr(b, lrDay).compareTo(_cyclicFromLr(a, lrDay)),
             );
       if (easyDays.isNotEmpty) slotMap[easyDays.first] = SlotType.mediumLong;
     }
@@ -366,8 +381,7 @@ class WeekResolver {
         slotMap.entries
             .where(
               (e) =>
-                  e.value == SlotType.quality1 ||
-                  e.value == SlotType.quality2,
+                  e.value == SlotType.quality1 || e.value == SlotType.quality2,
             )
             .map((e) => e.key)
             .toList()
@@ -396,6 +410,10 @@ class WeekResolver {
     final mutableLadderPositions = Map<String, int>.from(ladderPositions);
 
     final slots = <DaySlot>[];
+    // Templates already given to a rule-driven intent this week, so a second
+    // quality day of the same intent (marathon Q1 + Q2 are both threshold)
+    // gets the next workout instead of a copy of the first.
+    final pickedThisWeek = <WorkoutIntent, List<String>>{};
     for (int weekday = 0; weekday < 7; weekday++) {
       final slotType = slotMap[weekday] ?? SlotType.rest;
 
@@ -421,21 +439,39 @@ class WeekResolver {
       // A mediumLong always uses the dedicated template; everything else goes
       // through the phase/race ladder.
       String? templateId;
+      int? ruleStep;
       if (slotType == SlotType.mediumLong) {
         templateId = 'medium_long_run';
       } else {
-        final (picked, updatedPositions) = _pickTemplate(
-          intent: intent,
-          slotType: slotType,
-          raceDistance: raceDistance,
-          phase: phase,
-          weekNumber: weekNumber,
-          recentTemplateIds: recentTemplateIds,
-          ladderPositions: mutableLadderPositions,
-          targetKm: kmForDay[weekday] ?? 0,
-        );
-        templateId = picked;
-        mutableLadderPositions.addAll(updatedPositions);
+        final ruled = (phaseWeekIndex != null && phaseWeekCount != null)
+            ? _pickByRule(
+                intent: intent,
+                raceDistance: raceDistance,
+                phase: phase,
+                experience: experienceLevel,
+                weekIndex: phaseWeekIndex,
+                phaseWeeks: phaseWeekCount,
+                alreadyPicked: pickedThisWeek[intent] ?? const [],
+              )
+            : null;
+        if (ruled != null) {
+          templateId = ruled.$1;
+          ruleStep = ruled.$2;
+          (pickedThisWeek[intent] ??= []).add(ruled.$1);
+        } else {
+          final (picked, updatedPositions) = _pickTemplate(
+            intent: intent,
+            slotType: slotType,
+            raceDistance: raceDistance,
+            phase: phase,
+            weekNumber: weekNumber,
+            recentTemplateIds: recentTemplateIds,
+            ladderPositions: mutableLadderPositions,
+            targetKm: kmForDay[weekday] ?? 0,
+          );
+          templateId = picked;
+          mutableLadderPositions.addAll(updatedPositions);
+        }
       }
 
       slots.add(
@@ -444,7 +480,7 @@ class WeekResolver {
           slotType: slotType,
           intent: intent,
           templateId: templateId,
-          progressionStep: sessionProgress[intent.name] ?? 0,
+          progressionStep: ruleStep ?? (sessionProgress[intent.name] ?? 0),
           label: _labelForSlot(slotType),
           distanceKm: kmForDay[weekday],
         ),
@@ -530,9 +566,16 @@ class WeekResolver {
       SlotType.mediumLong => WorkoutIntent.endurance,
       // Unreachable — resolve() short-circuits rest slots before this call.
       SlotType.rest => WorkoutIntent.aerobicBase,
-      SlotType.quality1 => _primaryQualityIntent(raceDistance, phase, experience),
-      SlotType.quality2 =>
-        _secondaryQualityIntent(raceDistance, phase, experience),
+      SlotType.quality1 => _primaryQualityIntent(
+        raceDistance,
+        phase,
+        experience,
+      ),
+      SlotType.quality2 => _secondaryQualityIntent(
+        raceDistance,
+        phase,
+        experience,
+      ),
     };
   }
 
@@ -651,6 +694,53 @@ class WeekResolver {
       intent: intent,
     );
     return (picked, const {});
+  }
+
+  /// Rule-driven pick for threshold / VO₂max / race-specific days. Returns
+  /// (templateId, progressionStep), or null when no rule covers the slot (the
+  /// caller then uses the legacy ladder).
+  (String, int)? _pickByRule({
+    required WorkoutIntent intent,
+    required RaceDistance raceDistance,
+    required TrainingPhase phase,
+    required ExperienceLevel experience,
+    required int weekIndex,
+    required int phaseWeeks,
+    required List<String> alreadyPicked,
+  }) {
+    if (!WorkoutRules.ruleDrivenIntents.contains(intent)) return null;
+
+    final valid = WorkoutLibrary.forSlot(
+      intent: intent,
+      raceDistance: raceDistance,
+      phase: phase,
+    ).map((t) => t.id).toSet();
+    final rungs = WorkoutRules.rungsFor(
+      intent: intent,
+      race: raceDistance,
+      phase: phase,
+      experience: experience,
+    ).where(valid.contains).toList();
+    if (rungs.isEmpty) return null;
+
+    final at = WorkoutRules.rungIndex(
+      weekIndex: weekIndex,
+      phaseWeeks: phaseWeeks,
+      rungCount: rungs.length,
+    );
+    var chosen = at;
+    if (alreadyPicked.contains(rungs[chosen])) {
+      // Second day of the same intent: take the next entry, or the previous
+      // one when already at the end of the list.
+      final next = chosen + 1 < rungs.length ? chosen + 1 : chosen - 1;
+      if (next >= 0 && !alreadyPicked.contains(rungs[next])) chosen = next;
+    }
+    final step = WorkoutRules.progressionStep(
+      weekIndex: weekIndex,
+      phaseWeeks: phaseWeeks,
+      rungCount: rungs.length,
+    );
+    return (rungs[chosen], step);
   }
 
   (String, int) _pickFromLadder({

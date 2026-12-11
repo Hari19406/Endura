@@ -72,6 +72,7 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
                 Align(
                   alignment: Alignment.topLeft,
                   child: IconButton(
+                    tooltip: 'Close',
                     icon: Icon(PhosphorIconsRegular.x, color: c.textSecondary),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
@@ -123,9 +124,8 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'This workout is part of your premium training plan. '
-                  'Upgrade to unlock personalized workouts and reach your '
-                  'goals faster.',
+                  'The first two weeks of your plan are free. Endura Pro '
+                  'unlocks the rest of it, week by week.',
                   textAlign: TextAlign.center,
                   style: textTheme.bodyMedium?.copyWith(color: c.textSecondary),
                 ),
@@ -149,11 +149,6 @@ class UnlockTrainingBottomSheet extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      _perk(
-                        context,
-                        PhosphorIconsRegular.slidersHorizontal,
-                        'Personalized workouts tailored to your pace and goal',
-                      ),
                       _perk(
                         context,
                         PhosphorIconsRegular.chartLineUp,

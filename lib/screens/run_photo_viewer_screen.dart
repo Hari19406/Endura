@@ -5,6 +5,7 @@
 // black/white rather than theme tokens.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -42,6 +43,16 @@ class _RunPhotoViewerScreenState extends State<RunPhotoViewerScreen> {
   late final RunPhotoService _service =
       widget.service ?? RunPhotoService.instance;
 
+  void _go(int delta) {
+    final target = _index + delta;
+    if (target < 0 || target >= widget.images.length) return;
+    _pages.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
+
   bool get _canReport =>
       widget.allowReport && !_service.isOwnPhoto(widget.images[_index].photo);
 
@@ -51,6 +62,7 @@ class _RunPhotoViewerScreenState extends State<RunPhotoViewerScreen> {
       context: context,
       // The viewer is always dark, so its sheet uses the dark palette.
       backgroundColor: AppColors.dark.surface,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -94,11 +106,54 @@ class _RunPhotoViewerScreenState extends State<RunPhotoViewerScreen> {
         backgroundColor: Colors.black,
         body: Stack(
           children: [
-            PageView.builder(
-              controller: _pages,
-              itemCount: total,
-              onPageChanged: (i) => setState(() => _index = i),
-              itemBuilder: (context, i) => _Page(image: widget.images[i]),
+            // Swiping is the way to page; screen readers get the same through
+            // these actions.
+            Semantics(
+              container: true,
+              customSemanticsActions: {
+                if (_index < total - 1)
+                  const CustomSemanticsAction(label: 'Next photo'): () =>
+                      _go(1),
+                if (_index > 0)
+                  const CustomSemanticsAction(label: 'Previous photo'): () =>
+                      _go(-1),
+              },
+              child: PageView.builder(
+                controller: _pages,
+                itemCount: total,
+                onPageChanged: (i) => setState(() => _index = i),
+                itemBuilder: (context, i) => Semantics(
+                  image: true,
+                  label: total > 1 ? 'Photo ${i + 1} of $total' : 'Run photo',
+                  child: _Page(
+                    image: widget.images[i],
+                    onSwipeDown: () => Navigator.of(context).maybePop(),
+                  ),
+                ),
+              ),
+            ),
+            // A soft dark band so the buttons and counter stay readable on a
+            // bright photo.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 120,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  key: const Key('run-photo-viewer-scrim'),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.6),
+                        Colors.black.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
             SafeArea(
               child: Padding(
@@ -118,19 +173,21 @@ class _RunPhotoViewerScreenState extends State<RunPhotoViewerScreen> {
                     if (total > 1)
                       Padding(
                         padding: EdgeInsets.only(right: _canReport ? 0 : 12),
-                        child: Text(
-                          '${_index + 1} / $total',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                        child: ExcludeSemantics(
+                          child: Text(
+                            '${_index + 1} / $total',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),
                     if (_canReport)
                       IconButton(
                         key: const Key('run-photo-viewer-more'),
-                        tooltip: 'More',
+                        tooltip: 'Report photo',
                         icon: const Icon(
                           PhosphorIconsRegular.dotsThreeVertical,
                           color: Colors.white,
@@ -148,50 +205,141 @@ class _RunPhotoViewerScreenState extends State<RunPhotoViewerScreen> {
   }
 }
 
-class _Page extends StatelessWidget {
+class _Page extends StatefulWidget {
   final RunPhotoImage image;
-  const _Page({required this.image});
+
+  /// A quick downward fling while not zoomed (closes the viewer).
+  final VoidCallback onSwipeDown;
+
+  const _Page({required this.image, required this.onSwipeDown});
+
+  @override
+  State<_Page> createState() => _PageState();
+}
+
+class _PageState extends State<_Page> {
+  final TransformationController _zoom = TransformationController();
+  Offset _doubleTapAt = Offset.zero;
+
+  bool get _zoomed => _zoom.value.getMaxScaleOnAxis() > 1.01;
+
+  @override
+  void dispose() {
+    _zoom.dispose();
+    super.dispose();
+  }
+
+  /// Double-tap: zoom in around the tap, or back out when already zoomed.
+  void _toggleZoom() {
+    if (_zoomed) {
+      _zoom.value = Matrix4.identity();
+      return;
+    }
+    const scale = 2.5;
+    final p = _doubleTapAt;
+    // Column-major: uniform scale, keeping the tapped point where it is.
+    _zoom.value = Matrix4(
+      scale,
+      0,
+      0,
+      0, //
+      0,
+      scale,
+      0,
+      0, //
+      0,
+      0,
+      1,
+      0, //
+      -p.dx * (scale - 1),
+      -p.dy * (scale - 1),
+      0,
+      1,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final image = widget.image;
     final provider = image.display ?? image.thumb;
     final size = MediaQuery.sizeOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    return InteractiveViewer(
-      minScale: 1,
-      maxScale: 4,
-      child: Center(
-        child: Hero(
-          tag: 'run-photo-${image.photo.id}',
-          child: provider == null
-              ? const Icon(
-                  PhosphorIconsRegular.image,
-                  color: Colors.white54,
-                  size: 40,
-                )
-              : Image(
-                  image: ResizeImage.resizeIfNeeded(
-                    (size.longestSide * dpr).round(),
-                    null,
-                    provider,
+    return GestureDetector(
+      key: const Key('run-photo-page'),
+      behavior: HitTestBehavior.opaque,
+      onDoubleTapDown: (d) => _doubleTapAt = d.localPosition,
+      onDoubleTap: _toggleZoom,
+      child: InteractiveViewer(
+        transformationController: _zoom,
+        minScale: 1,
+        maxScale: 4,
+        onInteractionEnd: (d) {
+          final v = d.velocity.pixelsPerSecond;
+          if (!_zoomed && v.dy > 800 && v.dy.abs() > v.dx.abs()) {
+            widget.onSwipeDown();
+          }
+        },
+        child: Center(
+          child: Hero(
+            tag: 'run-photo-${image.photo.id}',
+            child: provider == null
+                ? const _PhotoProblem(text: "This photo isn't available.")
+                : Image(
+                    image: ResizeImage.resizeIfNeeded(
+                      (size.longestSide * dpr).round(),
+                      null,
+                      provider,
+                    ),
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                    // The thumbnail while the full photo loads, or a spinner
+                    // when there is none.
+                    frameBuilder: (context, child, frame, sync) {
+                      if (frame != null || sync) return child;
+                      if (image.thumb != null) {
+                        return Image(image: image.thumb!, fit: BoxFit.contain);
+                      }
+                      return const SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: CircularProgressIndicator(
+                          key: Key('run-photo-loading'),
+                          strokeWidth: 2,
+                          color: Colors.white54,
+                        ),
+                      );
+                    },
+                    errorBuilder: (_, _, _) =>
+                        const _PhotoProblem(text: "Couldn't load this photo."),
                   ),
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                  // Show the thumbnail while the full photo loads.
-                  frameBuilder: (context, child, frame, sync) {
-                    if (frame != null || sync || image.thumb == null) {
-                      return child;
-                    }
-                    return Image(image: image.thumb!, fit: BoxFit.contain);
-                  },
-                  errorBuilder: (_, _, _) => const Icon(
-                    PhosphorIconsRegular.imageBroken,
-                    color: Colors.white54,
-                    size: 40,
-                  ),
-                ),
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _PhotoProblem extends StatelessWidget {
+  final String text;
+  const _PhotoProblem({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(
+          PhosphorIconsRegular.imageBroken,
+          color: Colors.white54,
+          size: 40,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          text,
+          key: const Key('run-photo-problem'),
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+      ],
     );
   }
 }
@@ -203,42 +351,44 @@ class _ReportSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Report photo',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              "Tell us what's wrong. The athlete won't see who reported it.",
-              style: TextStyle(color: Colors.white70, fontSize: 12),
-            ),
-            const SizedBox(height: 8),
-            for (final r in ReportReason.values)
-              ListTile(
-                key: Key('report-reason-${r.code}'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  r.label,
-                  style: const TextStyle(color: Colors.white, fontSize: 15),
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Report photo',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
                 ),
-                trailing: const Icon(
-                  PhosphorIconsRegular.caretRight,
-                  color: Colors.white54,
-                  size: 18,
-                ),
-                onTap: () => Navigator.pop(context, r),
               ),
-          ],
+              const SizedBox(height: 4),
+              const Text(
+                "Tell us what's wrong. The athlete won't see who reported it.",
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              for (final r in ReportReason.values)
+                ListTile(
+                  key: Key('report-reason-${r.code}'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    r.label,
+                    style: const TextStyle(color: Colors.white, fontSize: 15),
+                  ),
+                  trailing: const Icon(
+                    PhosphorIconsRegular.caretRight,
+                    color: Colors.white54,
+                    size: 18,
+                  ),
+                  onTap: () => Navigator.pop(context, r),
+                ),
+            ],
+          ),
         ),
       ),
     );

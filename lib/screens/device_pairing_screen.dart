@@ -15,6 +15,13 @@ import '../widgets/ambient_scaffold.dart';
 
 enum DeviceType { heartRate, cadence }
 
+/// "Strong / Good / Weak" instead of a raw dBm number.
+String pairingSignalLabel(int rssi) {
+  if (rssi >= -60) return 'Strong signal';
+  if (rssi >= -75) return 'Good signal';
+  return 'Weak signal. Move closer';
+}
+
 class DevicePairingScreen extends StatefulWidget {
   final DeviceType deviceType;
   const DevicePairingScreen({super.key, required this.deviceType});
@@ -25,6 +32,9 @@ class DevicePairingScreen extends StatefulWidget {
 
 class _DevicePairingScreenState extends State<DevicePairingScreen> {
   bool _permissionDenied = false;
+
+  /// The system won't ask again: only the app's Settings can allow it.
+  bool _permissionBlocked = false;
   bool _bluetoothOff = false;
   bool _scanning = false;
   List<ScanResult> _results = [];
@@ -58,10 +68,21 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
     ].request();
     final granted = statuses.values.every((s) => s.isGranted || s.isLimited);
     if (!granted) {
-      if (statuses.values.any((s) => s.isPermanentlyDenied)) {
-        setState(() => _permissionDenied = true);
+      if (mounted) {
+        setState(() {
+          _permissionDenied = true;
+          _permissionBlocked = statuses.values.any(
+            (s) => s.isPermanentlyDenied,
+          );
+        });
       }
       return;
+    }
+    if (_permissionDenied && mounted) {
+      setState(() {
+        _permissionDenied = false;
+        _permissionBlocked = false;
+      });
     }
 
     CrashBreadcrumbs.log('ble: scan ${widget.deviceType.name}');
@@ -125,7 +146,7 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
     return false;
   }
 
-  Future<void> _connect(BluetoothDevice device) async {
+  Future<void> _connect(BluetoothDevice device, String name) async {
     HapticFeedback.mediumImpact();
     CrashBreadcrumbs.log('ble: connect ${widget.deviceType.name}');
     if (!_adapterOn) {
@@ -146,6 +167,18 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
           ? BleConnectionState.connected
           : BleConnectionState.disconnected;
     });
+    if (!ok) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              "Couldn't connect to $name. Make sure it's on and close by, "
+              'then try again.',
+            ),
+          ),
+        );
+    }
   }
 
   Future<void> _disconnect() async {
@@ -179,6 +212,7 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -245,8 +279,11 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
           ),
           const SizedBox(height: 20),
           FilledButton(
-            onPressed: openAppSettings,
-            child: const Text('Open Settings'),
+            key: const Key('pairing-permission-button'),
+            onPressed: _permissionBlocked ? openAppSettings : _startScan,
+            child: Text(
+              _permissionBlocked ? 'Open Settings' : 'Allow Bluetooth',
+            ),
           ),
         ],
       ),
@@ -377,14 +414,14 @@ class _DevicePairingScreenState extends State<DevicePairingScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'RSSI ${r.rssi}',
-                      style: TextStyle(fontSize: 11, color: c.textFaint),
+                      pairingSignalLabel(r.rssi),
+                      style: TextStyle(fontSize: 12, color: c.textTertiary),
                     ),
                   ],
                 ),
               ),
               FilledButton(
-                onPressed: connecting ? null : () => _connect(r.device),
+                onPressed: connecting ? null : () => _connect(r.device, name),
                 child: connecting
                     ? SizedBox(
                         width: 14,

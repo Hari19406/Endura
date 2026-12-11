@@ -2271,41 +2271,45 @@ class _RunScreenState extends State<RunScreen>
     final step = _countdownSteps[_countdownIndex];
     final isGo = step == 'GO!';
     return Positioned.fill(
-      child: GestureDetector(
-        onTap: _skipCountdown,
-        child: Container(
-          color: Colors.black.withValues(alpha: 0.78),
-          alignment: Alignment.center,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                transitionBuilder: (child, anim) => ScaleTransition(
-                  scale: anim,
-                  child: FadeTransition(opacity: anim, child: child),
-                ),
-                child: Text(
-                  step,
-                  key: ValueKey(_countdownIndex),
-                  style: TextStyle(
-                    fontSize: isGo ? 72 : 96,
-                    fontWeight: FontWeight.w800,
-                    color: isGo ? context.colors.accent : Colors.white,
-                    letterSpacing: -1,
+      child: Semantics(
+        button: true,
+        label: 'Skip countdown',
+        child: GestureDetector(
+          onTap: _skipCountdown,
+          child: Container(
+            color: Colors.black.withValues(alpha: 0.78),
+            alignment: Alignment.center,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  transitionBuilder: (child, anim) => ScaleTransition(
+                    scale: anim,
+                    child: FadeTransition(opacity: anim, child: child),
+                  ),
+                  child: Text(
+                    step,
+                    key: ValueKey(_countdownIndex),
+                    style: TextStyle(
+                      fontSize: isGo ? 72 : 96,
+                      fontWeight: FontWeight.w800,
+                      color: isGo ? context.colors.accent : Colors.white,
+                      letterSpacing: -1,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'Tap to skip',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.white.withValues(alpha: 0.6),
+                const SizedBox(height: 20),
+                Text(
+                  'Tap to skip',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white.withValues(alpha: 0.6),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

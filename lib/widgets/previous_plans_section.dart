@@ -191,10 +191,12 @@ class ArchivedPlanCard extends StatelessWidget {
                     color: c.textTertiary,
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    '${entry.durationWeeks} weeks · ${entry.planType}',
-                    style: textTheme.bodySmall?.copyWith(
-                      color: c.textSecondary,
+                  Flexible(
+                    child: Text(
+                      '${entry.durationWeeks} weeks · ${entry.planType}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: c.textSecondary,
+                      ),
                     ),
                   ),
                 ],

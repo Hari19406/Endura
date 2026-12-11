@@ -112,8 +112,7 @@ class RestartPlanBottomSheet extends StatefulWidget {
   const RestartPlanBottomSheet({super.key, required this.onRestarted});
 
   @override
-  State<RestartPlanBottomSheet> createState() =>
-      _RestartPlanBottomSheetState();
+  State<RestartPlanBottomSheet> createState() => _RestartPlanBottomSheetState();
 }
 
 class _RestartPlanBottomSheetState extends State<RestartPlanBottomSheet> {
@@ -187,10 +186,9 @@ class _RestartPlanBottomSheetState extends State<RestartPlanBottomSheet> {
                 Align(
                   alignment: Alignment.topLeft,
                   child: IconButton(
+                    tooltip: 'Dismiss',
                     icon: Icon(PhosphorIconsRegular.x, color: c.textSecondary),
-                    onPressed: _busy
-                        ? null
-                        : () => Navigator.of(context).pop(),
+                    onPressed: _busy ? null : () => Navigator.of(context).pop(),
                   ),
                 ),
                 Center(
@@ -242,9 +240,7 @@ class _RestartPlanBottomSheetState extends State<RestartPlanBottomSheet> {
                 Text(
                   'Move your plan forward so you pick it up from here. Every workout shifts by whole weeks, so your weeks still run Monday to Sunday.',
                   textAlign: TextAlign.center,
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: c.textSecondary,
-                  ),
+                  style: textTheme.bodyMedium?.copyWith(color: c.textSecondary),
                 ),
                 const SizedBox(height: 20),
                 Container(

@@ -60,6 +60,12 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
   /// Athletes with a follow / unfollow write in flight.
   final Set<String> _busy = {};
 
+  /// Suggestions hidden with ✕.
+  Set<String> _hidden = {};
+
+  /// A search is running (older results stay on screen meanwhile).
+  bool _searching = false;
+
   static const _debounceMs = 300;
 
   bool get _signedIn => _svc.currentUserId != null;
@@ -89,9 +95,11 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
       ..addAll(rel.followsYou);
   }
 
-  Future<void> _loadSuggested() async {
-    setState(() => _suggestState = _LoadState.loading);
+  /// [silent] (pull to refresh) keeps the current lists on screen.
+  Future<void> _loadSuggested({bool silent = false}) async {
+    if (!silent) setState(() => _suggestState = _LoadState.loading);
     try {
+      _hidden = await HiddenSuggestions.load(_svc.currentUserId);
       final recent = await RecentAthletes.load(_svc.currentUserId);
       final found = await _svc.discoverySuggestions(recentIds: recent);
       await _mergeRelationships(found.everyone.toList());
@@ -101,8 +109,76 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
         _suggestState = _LoadState.ready;
       });
     } catch (_) {
-      if (mounted) setState(() => _suggestState = _LoadState.failed);
+      if (!mounted) return;
+      if (silent) {
+        _snack("Couldn't refresh. Try again.");
+      } else {
+        setState(() => _suggestState = _LoadState.failed);
+      }
     }
+  }
+
+  /// Re-reads one person after their profile closes: a block removes them, and
+  /// a follow or unfollow there shows on the row.
+  Future<void> _refreshPerson(String id) async {
+    if (!_signedIn) return;
+    try {
+      if (await _svc.isBlocked(id)) {
+        if (mounted) _drop(id);
+        return;
+      }
+      final rel = await _svc.relationshipsAmong([id]);
+      if (!mounted) return;
+      setState(() {
+        _state[id] = rel.stateOf(id);
+        rel.followsYou.contains(id)
+            ? _followsYou.add(id)
+            : _followsYou.remove(id);
+      });
+    } catch (_) {
+      // Leave the row as it was.
+    }
+  }
+
+  /// Takes someone out of every list on screen.
+  void _drop(String id) => setState(() {
+    _results = [
+      for (final a in _results)
+        if (a.id != id) a,
+    ];
+    _suggestions = DiscoverySuggestions(
+      sections: {
+        for (final e in _suggestions.sections.entries)
+          e.key: [
+            for (final s in e.value)
+              if (s.athlete.id != id) s,
+          ],
+      },
+      failed: _suggestions.failed,
+    );
+  });
+
+  Future<void> _hide(AthleteProfile a) async {
+    final uid = _svc.currentUserId;
+    await HiddenSuggestions.set(uid, a.id, hidden: true);
+    if (!mounted) return;
+    setState(() => _hidden = {..._hidden, a.id});
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${a.name} hidden.'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              await HiddenSuggestions.set(uid, a.id, hidden: false);
+              if (mounted) {
+                setState(() => _hidden = {..._hidden}..remove(a.id));
+              }
+            },
+          ),
+        ),
+      );
   }
 
   /// A search pick goes to the top of RECENT (and leaves other sections).
@@ -153,7 +229,10 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
     _searchSeq++;
     setState(() {
       _query = q;
-      _searchState = _LoadState.loading;
+      if (q.isEmpty) _results = const [];
+      _searching = q.isNotEmpty;
+      // Keep the last results while the next ones load.
+      if (_results.isEmpty) _searchState = _LoadState.loading;
     });
     if (q.isEmpty) return;
     _debounce = Timer(
@@ -164,7 +243,10 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
 
   Future<void> _runSearch(String q) async {
     final seq = ++_searchSeq;
-    setState(() => _searchState = _LoadState.loading);
+    setState(() {
+      _searching = true;
+      if (_results.isEmpty) _searchState = _LoadState.loading;
+    });
     try {
       final people = await _svc.searchAthletes(q);
       await _mergeRelationships(people);
@@ -172,10 +254,15 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
       setState(() {
         _results = rankSearchResults(q, people, connected: _connected);
         _searchState = _LoadState.ready;
+        _searching = false;
       });
     } catch (_) {
       if (!mounted || seq != _searchSeq) return;
-      setState(() => _searchState = _LoadState.failed);
+      setState(() {
+        _searchState = _LoadState.failed;
+        _results = const [];
+        _searching = false;
+      });
     }
   }
 
@@ -198,6 +285,9 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
       return;
     }
     final from = _state[a.id] ?? FollowState.none;
+    if (from == FollowState.following && !a.isPublic) {
+      if (!await confirmUnfollowPrivate(context, a.name) || !mounted) return;
+    }
     setState(() => _busy.add(a.id));
     final next = await _svc.toggleFollow(a.id, from: from, source: source);
     if (!mounted) return;
@@ -233,46 +323,50 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
         titleSpacing: 0,
         title: Padding(
           padding: const EdgeInsets.only(right: 16),
-          child: TextField(
-            controller: _controller,
-            onChanged: _onChanged,
-            autofocus: true,
-            textInputAction: TextInputAction.search,
-            style: TextStyle(color: c.textPrimary, fontSize: 15),
-            decoration: InputDecoration(
-              hintText: 'Search runners by name',
-              hintStyle: TextStyle(color: c.textFaint, fontSize: 14),
-              prefixIcon: Icon(
-                PhosphorIconsRegular.magnifyingGlass,
-                size: 20,
-                color: c.textTertiary,
-              ),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: Icon(
-                        PhosphorIconsRegular.x,
-                        size: 18,
-                        color: c.textTertiary,
-                      ),
-                      onPressed: _clear,
-                      tooltip: 'Clear',
-                    ),
-              isDense: true,
-              filled: true,
-              fillColor: c.surface,
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: c.border),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: c.border),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: c.accent),
+          child: MergeSemantics(
+            child: Semantics(
+              label: 'Search runners by name',
+              child: TextField(
+                controller: _controller,
+                onChanged: _onChanged,
+                textInputAction: TextInputAction.search,
+                style: TextStyle(color: c.textPrimary, fontSize: 15),
+                decoration: InputDecoration(
+                  hintText: 'Search runners by name',
+                  hintStyle: TextStyle(color: c.textFaint, fontSize: 14),
+                  prefixIcon: Icon(
+                    PhosphorIconsRegular.magnifyingGlass,
+                    size: 20,
+                    color: c.textTertiary,
+                  ),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: Icon(
+                            PhosphorIconsRegular.x,
+                            size: 18,
+                            color: c.textTertiary,
+                          ),
+                          onPressed: _clear,
+                          tooltip: 'Clear',
+                        ),
+                  isDense: true,
+                  filled: true,
+                  fillColor: c.surface,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: c.border),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: c.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: c.accent),
+                  ),
+                ),
               ),
             ),
           ),
@@ -289,6 +383,7 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
     String? highlight,
     VoidCallback? onOpened,
     VoidCallback? onDismiss,
+    VoidCallback? onHide,
   }) => AthleteRow(
     key: ValueKey('$source-${a.id}'),
     athlete: a,
@@ -296,6 +391,8 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
     highlight: highlight,
     onOpened: onOpened,
     onDismiss: onDismiss,
+    onHide: onHide,
+    onClosed: () => _refreshPerson(a.id),
     followsYou: _followsYou.contains(a.id),
     followState: _state[a.id] ?? FollowState.none,
     followBusy: _busy.contains(a.id),
@@ -370,60 +467,88 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
             onRetry: _loadSuggested,
           );
         case _LoadState.ready:
-          if (_suggestions.isEmpty && _suggestions.failed.isEmpty) {
-            return const _Hint(
-              icon: PhosphorIconsRegular.magnifyingGlass,
-              text: 'No suggestions right now.\nSearch runners by name.',
-            );
-          }
-          return ListView(
-            padding: const EdgeInsets.only(top: 8, bottom: 24),
-            children: [
-              for (final section in SuggestionSection.values)
-                if (_suggestions[section].isNotEmpty) ...[
-                  _header(c, section),
-                  for (final s in _suggestions[section])
-                    _row(
-                      s.athlete,
-                      source: _sources[section]!,
-                      reason: s.reason,
-                      onDismiss: section == SuggestionSection.recent
-                          ? () => _dismissRecent(s.athlete)
-                          : null,
-                    ),
-                ],
-              if (_suggestions.failed.isNotEmpty)
-                Padding(
-                  key: const Key('suggestions-partial-failure'),
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          "Some suggestions couldn't load.",
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: c.textSecondary,
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(88, 44),
-                        ),
-                        onPressed: _loadSuggested,
-                        child: Text(
-                          'Try again',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: c.textPrimary,
-                          ),
+          List<SuggestedAthlete> shown(SuggestionSection x) => [
+            for (final s in _suggestions[x])
+              if (x == SuggestionSection.recent ||
+                  !_hidden.contains(s.athlete.id))
+                s,
+          ];
+          final nothing =
+              SuggestionSection.values.every((x) => shown(x).isEmpty) &&
+              _suggestions.failed.isEmpty;
+          return RefreshIndicator(
+            onRefresh: () => _loadSuggested(silent: true),
+            child: nothing
+                ? const CustomScrollView(
+                    physics: AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _Hint(
+                          icon: PhosphorIconsRegular.magnifyingGlass,
+                          text:
+                              'No suggestions right now.\nSearch runners by name.',
                         ),
                       ),
                     ],
+                  )
+                : ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.only(top: 8, bottom: 24),
+                    children: [
+                      for (final section in SuggestionSection.values)
+                        if (shown(section).isNotEmpty) ...[
+                          _header(c, section),
+                          for (final s in shown(section))
+                            _row(
+                              s.athlete,
+                              source: _sources[section]!,
+                              reason: s.reason,
+                              onDismiss: section == SuggestionSection.recent
+                                  ? () => _dismissRecent(s.athlete)
+                                  : null,
+                              onHide:
+                                  section == SuggestionSection.recent ||
+                                      !_signedIn
+                                  ? null
+                                  : () => _hide(s.athlete),
+                            ),
+                        ],
+                      if (_suggestions.failed.isNotEmpty)
+                        Padding(
+                          key: const Key('suggestions-partial-failure'),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  "Some suggestions couldn't load.",
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: c.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(88, 44),
+                                ),
+                                onPressed: _loadSuggested,
+                                child: Text(
+                                  'Try again',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: c.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
-                ),
-            ],
           );
       }
     }
@@ -443,15 +568,28 @@ class _AthleteDiscoveryScreenState extends State<AthleteDiscoveryScreen> {
             text: "No runners found matching '$_query'.",
           );
         }
-        return ListView.builder(
-          padding: const EdgeInsets.only(top: 8, bottom: 24),
-          itemCount: _results.length,
-          itemBuilder: (context, i) => _row(
-            _results[i],
-            source: 'search',
-            highlight: _query,
-            onOpened: () => _rememberOpened(_results[i]),
-          ),
+        return Column(
+          children: [
+            // Older results stay put under a thin bar while searching.
+            SizedBox(
+              height: 2,
+              child: _searching ? const LinearProgressIndicator() : null,
+            ),
+            Expanded(
+              child: ListView.builder(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.only(top: 6, bottom: 24),
+                itemCount: _results.length,
+                itemBuilder: (context, i) => _row(
+                  _results[i],
+                  source: 'search',
+                  highlight: _query,
+                  onOpened: () => _rememberOpened(_results[i]),
+                ),
+              ),
+            ),
+          ],
         );
     }
   }

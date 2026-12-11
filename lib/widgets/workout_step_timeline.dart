@@ -65,6 +65,21 @@ class StepPaceBand {
       );
     }
 
+    // Float between threshold reps: a steady marathon-pace window, not a jog.
+    if (block.label == kFloatLabel) {
+      return StepPaceBand(
+        zone: 'Marathon pace',
+        value: effortBased || block.isRpeOnly
+            ? 'Steady — keep moving'
+            : _window(
+                block.paceMinSecondsPerKm,
+                block.paceMaxSecondsPerKm,
+                useMiles,
+              ),
+        effortOnly: effortBased || block.isRpeOnly,
+      );
+    }
+
     // Recovery jogs between reps are always by feel.
     if (block.type == BlockType.recovery) {
       return const StepPaceBand(
@@ -110,7 +125,8 @@ class StepPaceBand {
       );
     }
 
-    final easy = _easyIntents.contains(intent) &&
+    final easy =
+        _easyIntents.contains(intent) &&
         (block.paceMaxSecondsPerKm - block.paceMinSecondsPerKm) >= 30;
     if (easy) {
       return StepPaceBand(
@@ -132,23 +148,22 @@ class StepPaceBand {
   }
 
   static String _zoneFor(WorkoutIntent intent) => switch (intent) {
-        WorkoutIntent.aerobicBase => 'Easy',
-        WorkoutIntent.endurance => 'Endurance',
-        WorkoutIntent.threshold => 'Threshold',
-        WorkoutIntent.vo2max => 'VO2 / Interval',
-        WorkoutIntent.speed => 'Repetition',
-        WorkoutIntent.raceSpecific => 'Race pace',
-      };
+    WorkoutIntent.aerobicBase => 'Easy',
+    WorkoutIntent.endurance => 'Endurance',
+    WorkoutIntent.threshold => 'Threshold',
+    WorkoutIntent.vo2max => 'VO2 / Interval',
+    WorkoutIntent.speed => 'Repetition',
+    WorkoutIntent.raceSpecific => 'Race pace',
+  };
 
   static String _effortCue(WorkoutIntent intent) => switch (intent) {
-        WorkoutIntent.aerobicBase ||
-        WorkoutIntent.endurance =>
-          'Conversational — you could chat the whole way',
-        WorkoutIntent.threshold => 'Comfortably hard, sustainable',
-        WorkoutIntent.vo2max => 'Hard but controlled — strong breathing',
-        WorkoutIntent.speed => 'Fast & relaxed, full recovery',
-        WorkoutIntent.raceSpecific => 'Goal race effort',
-      };
+    WorkoutIntent.aerobicBase ||
+    WorkoutIntent.endurance => 'Conversational — you could chat the whole way',
+    WorkoutIntent.threshold => 'Comfortably hard, sustainable',
+    WorkoutIntent.vo2max => 'Hard but controlled — strong breathing',
+    WorkoutIntent.speed => 'Fast & relaxed, full recovery',
+    WorkoutIntent.raceSpecific => 'Goal race effort',
+  };
 
   static String _ceiling(int paceMinSecondsPerKm, bool useMiles) {
     final rounded = (paceMinSecondsPerKm / 5).round() * 5;
@@ -165,8 +180,10 @@ class StepPaceBand {
   }
 
   static String _fmt(int secondsPerKm, bool useMiles) {
-    final display =
-        UnitUtils.displayPaceSeconds(secondsPerKm.toDouble(), useMiles).round();
+    final display = UnitUtils.displayPaceSeconds(
+      secondsPerKm.toDouble(),
+      useMiles,
+    ).round();
     return UnitUtils.formatSeconds(display);
   }
 }
@@ -276,23 +293,28 @@ class _StepRow extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        _phaseLabel(),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
-                          color: accent,
+                      Flexible(
+                        child: Text(
+                          _phaseLabel(),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            color: accent,
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      Text(
-                        _quantity(),
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _quantity(),
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: c.textPrimary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
                     ],
@@ -355,11 +377,15 @@ class _StepRow extends StatelessWidget {
       case BlockType.cooldown:
         return 'COOLDOWN';
       case BlockType.recovery:
-        return 'RECOVERY';
+        return block.label == kFloatLabel ? 'FLOAT' : 'RECOVERY';
       case BlockType.main:
+        if (block.label == kFartlekLabel) return 'FARTLEK';
+        if (block.label == kThresholdRepLabel) return 'THRESHOLD REP';
         if (block.isRpeOnly && intent == WorkoutIntent.speed) return 'STRIDES';
         if ((block.reps ?? 1) > 1) {
-          return intent == WorkoutIntent.threshold ? 'CRUISE INTERVAL' : 'INTERVAL';
+          return intent == WorkoutIntent.threshold
+              ? 'CRUISE INTERVAL'
+              : 'INTERVAL';
         }
         return switch (intent) {
           WorkoutIntent.threshold => 'TEMPO',
@@ -422,8 +448,16 @@ class _StepRow extends StatelessWidget {
       case BlockType.cooldown:
         return 'Flush the legs. Loose and easy, no pace pressure.';
       case BlockType.recovery:
+        if (block.label == kFloatLabel) {
+          return 'Don\'t stop or jog — settle to marathon pace and roll '
+              'straight into the next rep.';
+        }
         return 'Keep jogging — breathing settles before the next rep.';
       case BlockType.main:
+        if (block.label == kFartlekLabel) {
+          return 'Surge to comfortably hard for the time, then jog easy. '
+              'Effort over exact pace.';
+        }
         if (effortBased) {
           return 'Run by feel today — smooth and sustainable, finish knowing '
               'you had more.';
@@ -488,13 +522,15 @@ class _Badge extends StatelessWidget {
         children: [
           Icon(icon, size: 12, color: color),
           const SizedBox(width: 5),
-          Text(
-            text,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: color,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          Flexible(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],

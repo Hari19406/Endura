@@ -375,36 +375,7 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen> {
 
     // Unfollowing a private athlete loses access — confirm first.
     if (from == FollowState.following && !p.isPublic) {
-      final c = context.colors;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          backgroundColor: c.surface,
-          title: Text(
-            'Unfollow ${p.name}?',
-            style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700),
-          ),
-          content: Text(
-            "Their account is private. You'll need to send a new request "
-            'to see their runs again.',
-            style: TextStyle(color: c.textSecondary, height: 1.4),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(
-                'Unfollow',
-                style: TextStyle(color: c.danger, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
-      );
-      if (ok != true || !mounted) return;
+      if (!await confirmUnfollowPrivate(context, p.name) || !mounted) return;
     }
 
     // Optimistic: flip the button (and the follower count, which only an
@@ -896,13 +867,16 @@ class _AthleteProfileScreenState extends State<AthleteProfileScreen> {
 
   // ── small helpers ────────────────────────────────────────────────────────
 
-  Widget _cardLabel(BuildContext context, String text) => Text(
-    text,
-    style: TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.w600,
-      color: context.colors.textTertiary,
-      letterSpacing: 1.2,
+  Widget _cardLabel(BuildContext context, String text) => Semantics(
+    header: true,
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: context.colors.textTertiary,
+        letterSpacing: 1.2,
+      ),
     ),
   );
 

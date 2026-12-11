@@ -16,6 +16,7 @@ import '../theme/app_colors.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/redeem_referral_code_sheet.dart';
+import '../widgets/tappable.dart';
 
 String _shortDate(DateTime date) => DateFormat('d MMM y').format(date);
 
@@ -123,6 +124,7 @@ class _InviteFriendsScreenState extends State<InviteFriendsScreen> {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -135,8 +137,20 @@ class _InviteFriendsScreenState extends State<InviteFriendsScreen> {
     final overview = _overview;
     if (overview == null) {
       return _failed
-          ? _LoadFailure(onRetry: _load)
-          : const Center(child: CircularProgressIndicator());
+          ? RefreshIndicator(
+              color: context.colors.accent,
+              onRefresh: _load,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: _LoadFailure(onRetry: _load),
+                  ),
+                ],
+              ),
+            )
+          : const _InviteSkeleton();
     }
     final c = context.colors;
     final activeUntil = overview.activeRewardUntil(DateTime.now());
@@ -222,6 +236,13 @@ class _InviteFriendsScreenState extends State<InviteFriendsScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          Text(
+            '${overview.usedThisYear} of ${overview.yearlyLimit} referrals '
+            'used this year',
+            key: const Key('referral-yearly-count'),
+            style: TextStyle(fontSize: 12, color: c.textTertiary),
+          ),
           if (overview.canRedeem) ...[
             const SizedBox(height: 12),
             _HaveCodeRow(onTap: () => _enterCode(overview.rewardDays)),
@@ -256,8 +277,7 @@ class _InviteFriendsScreenState extends State<InviteFriendsScreen> {
             ],
           const SizedBox(height: 14),
           Text(
-            '${overview.usedThisYear} of ${overview.yearlyLimit} referrals used '
-            'this year. Each code works once and expires after '
+            'Each code works once and expires after '
             '${overview.codeExpiryDays} days. If you already subscribe, your '
             'free days are added after your current period, and your billing '
             "isn't paused.",
@@ -285,33 +305,33 @@ class _PrimaryPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return GestureDetector(
+    return Tappable(
       onTap: busy ? null : onTap,
-      child: Container(
-        height: 52,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          gradient: c.heroGradient,
-          borderRadius: BorderRadius.circular(28),
-        ),
-        child: busy
-            ? SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: c.onAccent,
-                ),
-              )
-            : Text(
-                label,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: c.onAccent,
-                ),
-              ),
+      semanticLabel: busy ? 'Working' : label,
+      minHeight: 52,
+      borderRadius: BorderRadius.circular(28),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        gradient: c.heroGradient,
+        borderRadius: BorderRadius.circular(28),
       ),
+      child: busy
+          ? SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: c.onAccent,
+              ),
+            )
+          : Text(
+              label,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: c.onAccent,
+              ),
+            ),
     );
   }
 }
@@ -535,34 +555,43 @@ class _OlderCodesState extends State<_OlderCodes> {
       decoration: glassCardDecoration(c),
       child: Column(
         children: [
-          InkWell(
-            key: const Key('referral-older-codes'),
+          Semantics(
+            button: true,
+            expanded: _open,
+            label: count == 1
+                ? '1 other unused code'
+                : '$count other unused codes',
             onTap: () => setState(() => _open = !_open),
-            borderRadius: BorderRadius.circular(10),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      count == 1
-                          ? '1 other unused code'
-                          : '$count other unused codes',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: c.textPrimary,
+            excludeSemantics: true,
+            child: InkWell(
+              key: const Key('referral-older-codes'),
+              onTap: () => setState(() => _open = !_open),
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        count == 1
+                            ? '1 other unused code'
+                            : '$count other unused codes',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: c.textPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                  Icon(
-                    _open
-                        ? PhosphorIconsRegular.caretUp
-                        : PhosphorIconsRegular.caretDown,
-                    size: 20,
-                    color: c.textFaint,
-                  ),
-                ],
+                    Icon(
+                      _open
+                          ? PhosphorIconsRegular.caretUp
+                          : PhosphorIconsRegular.caretDown,
+                      size: 20,
+                      color: c.textFaint,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -814,7 +843,53 @@ class _LoadFailure extends StatelessWidget {
             style: TextStyle(fontSize: 14, color: c.textSecondary),
           ),
           const SizedBox(height: 8),
-          TextButton(onPressed: onRetry, child: const Text('Try again')),
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(96, 48)),
+            onPressed: onRetry,
+            child: const Text('Try again'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Card-shaped placeholders while the overview loads.
+class _InviteSkeleton extends StatelessWidget {
+  const _InviteSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = context.colors.textPrimary.withValues(alpha: 0.07);
+    Widget box(double h) => Container(
+      height: h,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(12),
+      ),
+    );
+    return Semantics(
+      label: 'Loading referrals',
+      child: ListView(
+        key: const Key('invite-skeleton'),
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        children: [
+          box(32),
+          const SizedBox(height: 16),
+          box(150),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(child: box(76)),
+              const SizedBox(width: 12),
+              Expanded(child: box(76)),
+            ],
+          ),
+          const SizedBox(height: 24),
+          box(64),
+          const SizedBox(height: 10),
+          box(64),
         ],
       ),
     );

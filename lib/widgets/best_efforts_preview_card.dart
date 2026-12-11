@@ -72,7 +72,11 @@ class BestEffortsPreviewCard extends StatelessWidget {
                         color: c.accent,
                       ),
                     ),
-                    Icon(PhosphorIconsRegular.caretRight, size: 16, color: c.accent),
+                    Icon(
+                      PhosphorIconsRegular.caretRight,
+                      size: 16,
+                      color: c.accent,
+                    ),
                   ],
                 ),
               ),
@@ -88,52 +92,58 @@ class BestEffortsPreviewCard extends StatelessWidget {
               itemBuilder: (context, index) {
                 final category = previewCategories[index];
                 final record = bestEfforts[category];
-                return GestureDetector(
-                  onTap: () => onCategoryTap(category),
-                  child: Container(
-                    width: 116,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: c.background,
-                      border: Border.all(color: c.divider),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          category.label.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: c.textTertiary,
-                            letterSpacing: 0.6,
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          record != null
-                              ? BestEffortsService.formatElapsed(
-                                  record.elapsedSeconds,
-                                )
-                              : '--:--',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                            color: c.textPrimary,
-                            fontFeatures: const [
-                              FontFeature.tabularFigures(),
-                            ],
-                          ),
-                        ),
-                        if (record != null) ...[
-                          const SizedBox(height: 2),
+                return Semantics(
+                  button: true,
+                  child: GestureDetector(
+                    onTap: () => onCategoryTap(category),
+                    child: Container(
+                      width: 116,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: c.background,
+                        border: Border.all(color: c.divider),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            formatDate(record.recordedAt),
-                            style: TextStyle(fontSize: 10, color: c.textFaint),
+                            category.label.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: c.textTertiary,
+                              letterSpacing: 0.6,
+                            ),
                           ),
+                          const Spacer(),
+                          Text(
+                            record != null
+                                ? BestEffortsService.formatElapsed(
+                                    record.elapsedSeconds,
+                                  )
+                                : '--:--',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: c.textPrimary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          if (record != null) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              formatDate(record.recordedAt),
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: c.textFaint,
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 );

@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../engines/memory/engine_memory_service.dart';
 import '../engines/plan/plan_store.dart';
 import '../engines/plan/week_projection_service.dart';
+import '../engines/plan/workout_rules.dart';
 import '../models/scheduled_workout_context.dart';
 import '../engines/plan/workout_resolver.dart';
 import '../engines/core/pace_table.dart';
@@ -1432,17 +1433,19 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
               children: [
-                Text(
-                  level?.name ??
-                      (_rpeSkipped
-                          ? 'Skipped. Tap a number to rate after all.'
-                          : 'Tap to rate your effort'),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: level != null
-                        ? level.color
-                        : context.colors.textTertiary,
+                Flexible(
+                  child: Text(
+                    level?.name ??
+                        (_rpeSkipped
+                            ? 'Skipped. Tap a number to rate after all.'
+                            : 'Tap to rate your effort'),
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: level != null
+                          ? level.color
+                          : context.colors.textTertiary,
+                    ),
                   ),
                 ),
                 if (level != null)
@@ -1833,6 +1836,13 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
       final experienceLevel = _toExperienceLevel(experienceLevelStr);
       final is3to1Cutback = weekNum % 4 == 0;
 
+      final phasePos = memory.hasRacePlan && memory.racePlan != null
+          ? WorkoutRules.phasePosition(
+              weeks: memory.racePlan!.weeks,
+              weekNumber: weekNum,
+            )
+          : null;
+
       final service = WeekProjectionService();
       final projection = service.projectWeek(
         weekNumber: weekNum,
@@ -1850,6 +1860,8 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
         lastCompletedTemplateId: memory.lastCompletedTemplateId,
         avgRpe: memory.averageRecentRpe(3),
         ladderPositions: memory.ladderPositions,
+        phaseWeekIndex: phasePos?.index,
+        phaseWeekCount: phasePos?.count,
       );
 
       final maxPreviousDist = runHistoryTyped.isEmpty
@@ -1996,18 +2008,22 @@ class _RunSummaryScreenState extends State<RunSummaryScreen> {
       ),
     );
     // Static inline map (the page scrolls); tap → full-screen, zoomable map.
-    return GestureDetector(
-      key: const Key('summary-route-map-tap'),
-      behavior: HitTestBehavior.opaque,
-      onTap: () => RouteMapFullscreenScreen.open(context, widget.routePoints),
-      child: SizedBox(
-        height: 240,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            IgnorePointer(child: _staticMap(bounds)),
-            const Positioned(top: 10, right: 10, child: MapExpandHint()),
-          ],
+    return Semantics(
+      button: true,
+      label: 'Open full-screen map',
+      child: GestureDetector(
+        key: const Key('summary-route-map-tap'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => RouteMapFullscreenScreen.open(context, widget.routePoints),
+        child: SizedBox(
+          height: 240,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              IgnorePointer(child: _staticMap(bounds)),
+              const Positioned(top: 10, right: 10, child: MapExpandHint()),
+            ],
+          ),
         ),
       ),
     );

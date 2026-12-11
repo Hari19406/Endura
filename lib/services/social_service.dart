@@ -351,11 +351,13 @@ class SupabaseProfileStore implements ProfileStore {
 /// with an in-memory fake.
 abstract class PeopleStore {
   /// Ids at the other end of [userId]'s follow edges: who follows them when
-  /// [followers] is true, otherwise whom they follow. At most [limit].
+  /// [followers] is true, otherwise whom they follow. Newest follow first;
+  /// at most [limit], skipping the first [offset].
   Future<List<String>> relatedIds(
     String userId, {
     required bool followers,
     required int limit,
+    int offset = 0,
   });
 
   /// `public_profiles` rows for [ids] — never the owner-only base table.
@@ -370,6 +372,7 @@ class SupabasePeopleStore implements PeopleStore {
     String userId, {
     required bool followers,
     required int limit,
+    int offset = 0,
   }) async {
     final column = followers ? 'follower_id' : 'following_id';
     final matchColumn = followers ? 'following_id' : 'follower_id';
@@ -378,7 +381,10 @@ class SupabasePeopleStore implements PeopleStore {
         .select(column)
         .eq(matchColumn, userId)
         .eq('status', 'accepted')
-        .limit(limit);
+        // Newest first; the id keeps pages stable when times tie.
+        .order('created_at', ascending: false)
+        .order(column)
+        .range(offset, offset + limit - 1);
     return (edges as List)
         .map((e) => (e as Map<String, dynamic>)[column] as String)
         .toList();
@@ -1475,6 +1481,80 @@ class SocialService {
   Future<List<AthleteProfile>> following(String userId, {int limit = 100}) =>
       _peopleVia(userId: userId, followers: false, limit: limit);
 
+  /// One page of a followers / following list, newest follow first. [hasMore]
+  /// counts follow edges, so a hidden profile never ends the list early.
+  /// Throws [SocialLoadException].
+  Future<({List<AthleteProfile> people, bool hasMore})> peoplePage(
+    String userId, {
+    required bool followers,
+    int offset = 0,
+    int limit = peoplePageSize,
+  }) async {
+    try {
+      final ids = await _peopleStore.relatedIds(
+        userId,
+        followers: followers,
+        limit: limit,
+        offset: offset,
+      );
+      if (ids.isEmpty) return (people: <AthleteProfile>[], hasMore: false);
+      final rows = await _peopleStore.publicProfiles(ids);
+      final byId = {
+        for (final r in rows) r['id'] as String: AthleteProfile.fromMap(r),
+      };
+      return (
+        people: [
+          for (final id in ids)
+            if (byId[id] != null) byId[id]!,
+        ],
+        hasMore: ids.length >= limit,
+      );
+    } catch (e) {
+      debugPrint('[SocialService] peoplePage error: $e');
+      throw SocialLoadException(e);
+    }
+  }
+
+  static const peoplePageSize = 30;
+
+  /// People in [userId]'s followers / following whose name matches [query],
+  /// including ones not paged in yet (from the first 50 name matches).
+  /// Throws [SocialLoadException].
+  Future<List<AthleteProfile>> searchConnections(
+    String userId, {
+    required bool followers,
+    required String query,
+  }) async {
+    final q = query.trim();
+    if (q.isEmpty) return [];
+    try {
+      final found = _publicAthletes(
+        await _discoveryStore.searchPublic(q, excludeIds: {}, limit: 50),
+        exclude: const {},
+      );
+      if (found.isEmpty) return [];
+      final edges = await _discoveryStore.edgesWith(userId, [
+        for (final a in found)
+          if (a.id != userId) a.id,
+      ]);
+      final connected = {
+        for (final e in edges)
+          if (e.status == 'accepted')
+            if (followers && e.following == userId)
+              e.follower
+            else if (!followers && e.follower == userId)
+              e.following,
+      };
+      return [
+        for (final a in found)
+          if (connected.contains(a.id)) a,
+      ];
+    } catch (e) {
+      debugPrint('[SocialService] searchConnections error: $e');
+      throw SocialLoadException(e);
+    }
+  }
+
   Future<List<AthleteProfile>> _peopleVia({
     required String userId,
     required bool followers,
@@ -1701,8 +1781,9 @@ class SocialService {
   // ── Comments ─────────────────────────────────────────────────────────────
 
   /// All comments on [runId], oldest first, each carrying the commenter's
-  /// display name + avatar. `[]` on error or when the run isn't visible.
-  Future<List<ActivityComment>> fetchComments(int runId) async {
+  /// display name + avatar. Throws [SocialLoadException] on failure, so the
+  /// sheet can tell "no comments" from "couldn't load".
+  Future<List<ActivityComment>> loadComments(int runId) async {
     try {
       final rows = await _client
           .from('activity_comments')
@@ -1717,8 +1798,45 @@ class SocialService {
           .map((r) => ActivityComment.fromRows(r, profiles[r['user_id']]))
           .toList();
     } catch (e) {
-      debugPrint('[SocialService] fetchComments error: $e');
+      debugPrint('[SocialService] loadComments error: $e');
+      throw SocialLoadException(e);
+    }
+  }
+
+  /// Like [loadComments], but `[]` on error or when the run isn't visible.
+  Future<List<ActivityComment>> fetchComments(int runId) async {
+    try {
+      return await loadComments(runId);
+    } on SocialLoadException {
       return [];
+    }
+  }
+
+  /// Reports someone else's comment for moderators to review. Never throws.
+  /// The database rejects reports on your own comments and ones you can't see.
+  Future<ReportResult> reportComment(
+    String commentId,
+    ReportReason reason,
+  ) async {
+    if (_uid == null) return ReportResult.failed;
+    try {
+      await _client.from('content_reports').insert({
+        'target_type': 'comment',
+        'target_id': commentId,
+        'reason': reason.code,
+      });
+      Analytics.capture(
+        'comment_reported',
+        properties: {'reason': reason.code},
+      );
+      return ReportResult.reported;
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') return ReportResult.alreadyReported;
+      debugPrint('[SocialService] reportComment failed: ${e.code}');
+      return ReportResult.failed;
+    } catch (e) {
+      debugPrint('[SocialService] reportComment failed: $e');
+      return ReportResult.failed;
     }
   }
 

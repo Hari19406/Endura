@@ -81,10 +81,8 @@ class InMemoryFeedStore implements FeedStore {
   int runsForUsersCalls = 0;
 
   @override
-  Future<List<String>> followingIds(String me) async => follows
-      .where((e) => e.follower == me)
-      .map((e) => e.following)
-      .toList();
+  Future<List<String>> followingIds(String me) async =>
+      follows.where((e) => e.follower == me).map((e) => e.following).toList();
 
   @override
   Future<List<Map<String, dynamic>>> runsForUsers(
@@ -184,11 +182,14 @@ class InMemoryPeopleStore implements PeopleStore {
     String userId, {
     required bool followers,
     required int limit,
+    int offset = 0,
   }) async {
     if (fail) throw Exception('network down');
     return (followers
             ? follows.where((e) => e.following == userId).map((e) => e.follower)
-            : follows.where((e) => e.follower == userId).map((e) => e.following))
+            : follows
+                  .where((e) => e.follower == userId)
+                  .map((e) => e.following))
         .take(limit)
         .toList();
   }
@@ -248,36 +249,39 @@ void main() {
       expect(await social.isFollowing(other), isTrue);
     });
 
-    test('a second toggle unfollows — deletes only the (me → other) edge',
-        () async {
-      await social.toggleFollow(other, from: FollowState.none); // follow
-      final nowFollowing = await social.toggleFollow(
-        other,
-        from: FollowState.following,
-      ); // unfollow
+    test(
+      'a second toggle unfollows — deletes only the (me → other) edge',
+      () async {
+        await social.toggleFollow(other, from: FollowState.none); // follow
+        final nowFollowing = await social.toggleFollow(
+          other,
+          from: FollowState.following,
+        ); // unfollow
 
-      expect(nowFollowing, FollowState.none);
-      expect(store.edges, isEmpty);
-      expect(store.deleteLog, [const FollowEdge(me, other)]);
-      expect(await social.isFollowing(other), isFalse);
-    });
+        expect(nowFollowing, FollowState.none);
+        expect(store.edges, isEmpty);
+        expect(store.deleteLog, [const FollowEdge(me, other)]);
+        expect(await social.isFollowing(other), isFalse);
+      },
+    );
 
-    test('following back is independent — two distinct edges, no auto-pairing',
-        () async {
-      // me follows other
-      await social.toggleFollow(other, from: FollowState.none);
-      // other follows me (simulated via the other athlete's own service)
-      final otherSideSocial =
-          SocialService.forTest(store: store, uid: other);
-      await otherSideSocial.toggleFollow(me, from: FollowState.none);
+    test(
+      'following back is independent — two distinct edges, no auto-pairing',
+      () async {
+        // me follows other
+        await social.toggleFollow(other, from: FollowState.none);
+        // other follows me (simulated via the other athlete's own service)
+        final otherSideSocial = SocialService.forTest(store: store, uid: other);
+        await otherSideSocial.toggleFollow(me, from: FollowState.none);
 
-      expect(store.edges, {
-        const FollowEdge(me, other),
-        const FollowEdge(other, me),
-      });
-      // Each follow was an explicit, separate insert.
-      expect(store.insertLog.length, 2);
-    });
+        expect(store.edges, {
+          const FollowEdge(me, other),
+          const FollowEdge(other, me),
+        });
+        // Each follow was an explicit, separate insert.
+        expect(store.insertLog.length, 2);
+      },
+    );
 
     test('cannot follow yourself', () async {
       final result = await social.toggleFollow(me, from: FollowState.none);
@@ -288,22 +292,26 @@ void main() {
   });
 
   group('getFollowerIdsAmong', () {
-    test('returns only candidates who follow me, ignoring who I follow',
-        () async {
-      store.edges.addAll(const [
-        FollowEdge('C', me), // C follows me
-        FollowEdge('D', me), // D follows me
-        FollowEdge(me, 'E'), // I follow E (must NOT count)
-        FollowEdge('C', 'D'), // unrelated edge
-      ]);
+    test(
+      'returns only candidates who follow me, ignoring who I follow',
+      () async {
+        store.edges.addAll(const [
+          FollowEdge('C', me), // C follows me
+          FollowEdge('D', me), // D follows me
+          FollowEdge(me, 'E'), // I follow E (must NOT count)
+          FollowEdge('C', 'D'), // unrelated edge
+        ]);
 
-      final result =
-          await social.getFollowerIdsAmong(['C', 'D', 'E', 'F']);
+        final result = await social.getFollowerIdsAmong(['C', 'D', 'E', 'F']);
 
-      expect(result, {'C', 'D'});
-      expect(result.contains('E'), isFalse); // I follow E, E doesn't follow me
-      expect(result.contains('F'), isFalse); // no edge at all
-    });
+        expect(result, {'C', 'D'});
+        expect(
+          result.contains('E'),
+          isFalse,
+        ); // I follow E, E doesn't follow me
+        expect(result.contains('F'), isFalse); // no edge at all
+      },
+    );
 
     test('empty candidate list short-circuits to empty set', () async {
       store.edges.add(const FollowEdge('C', me));
@@ -347,19 +355,21 @@ void main() {
       expect(result.map((r) => r.athleteId), [other, me]);
     });
 
-    test('a failed load throws instead of looking like an empty feed',
-        () async {
-      final failing = RunsFailingFeedStore();
-      final svc = SocialService.forTest(
-        store: InMemoryFollowStore(),
-        uid: me,
-        feedStore: failing,
-      );
-      await expectLater(
-        svc.fetchFriendsFeed(),
-        throwsA(isA<SocialLoadException>()),
-      );
-    });
+    test(
+      'a failed load throws instead of looking like an empty feed',
+      () async {
+        final failing = RunsFailingFeedStore();
+        final svc = SocialService.forTest(
+          store: InMemoryFollowStore(),
+          uid: me,
+          feedStore: failing,
+        );
+        await expectLater(
+          svc.fetchFriendsFeed(),
+          throwsA(isA<SocialLoadException>()),
+        );
+      },
+    );
 
     test('only surfaces runs by athletes I follow', () async {
       feed.follows.add(const FollowEdge(me, other)); // I follow B
@@ -406,66 +416,72 @@ void main() {
       expect(result[1].commentCount, 0);
     });
 
-    test('batch-loads reaction counts + the viewer\'s own reaction state',
-        () async {
-      feed.follows.add(const FollowEdge(me, other));
-      final base = DateTime.utc(2026, 9, 1);
-      final popular = _runRow(other, base.add(const Duration(days: 1)));
-      final unreacted = _runRow(other, base);
-      feed.runs.addAll([popular, unreacted]);
-      feed.reactionCounts[popular['id'] as int] = 5;
-      feed.reactedPairs.add('$me:${popular['id']}');
+    test(
+      'batch-loads reaction counts + the viewer\'s own reaction state',
+      () async {
+        feed.follows.add(const FollowEdge(me, other));
+        final base = DateTime.utc(2026, 9, 1);
+        final popular = _runRow(other, base.add(const Duration(days: 1)));
+        final unreacted = _runRow(other, base);
+        feed.runs.addAll([popular, unreacted]);
+        feed.reactionCounts[popular['id'] as int] = 5;
+        feed.reactedPairs.add('$me:${popular['id']}');
 
-      final result = await svc.fetchFriendsFeed();
+        final result = await svc.fetchFriendsFeed();
 
-      expect(result[0].runId, popular['id']);
-      expect(result[0].reactionCount, 5);
-      expect(result[0].viewerReacted, isTrue);
-      expect(result[1].reactionCount, 0);
-      expect(result[1].viewerReacted, isFalse);
-    });
+        expect(result[0].runId, popular['id']);
+        expect(result[0].reactionCount, 5);
+        expect(result[0].viewerReacted, isTrue);
+        expect(result[1].reactionCount, 0);
+        expect(result[1].viewerReacted, isFalse);
+      },
+    );
 
-    test('keyset pagination with `before` — no overlap, limit honoured',
-        () async {
-      feed.follows.add(const FollowEdge(me, other));
-      final base = DateTime.utc(2026, 9, 1);
-      for (var i = 0; i < 3; i++) {
-        feed.runs.add(
-          _runRow(other, base.add(Duration(days: i)), km: (i + 1).toDouble()),
+    test(
+      'keyset pagination with `before` — no overlap, limit honoured',
+      () async {
+        feed.follows.add(const FollowEdge(me, other));
+        final base = DateTime.utc(2026, 9, 1);
+        for (var i = 0; i < 3; i++) {
+          feed.runs.add(
+            _runRow(other, base.add(Duration(days: i)), km: (i + 1).toDouble()),
+          );
+        }
+
+        final page1 = await svc.fetchFriendsFeed(limit: 2);
+        expect(page1.map((r) => r.distanceKm), [3, 2]); // days 2, 1
+
+        final page2 = await svc.fetchFriendsFeed(
+          before: page1.last.date,
+          limit: 2,
         );
-      }
+        expect(page2.map((r) => r.distanceKm), [1]); // day 0 only
+      },
+    );
 
-      final page1 = await svc.fetchFriendsFeed(limit: 2);
-      expect(page1.map((r) => r.distanceKm), [3, 2]); // days 2, 1
+    test(
+      'runs survive a failed profile lookup — "Runner", no avatar',
+      () async {
+        final failing = ProfileFailingFeedStore();
+        final svc = SocialService.forTest(
+          store: InMemoryFollowStore(),
+          uid: me,
+          feedStore: failing,
+        );
+        failing.follows.add(const FollowEdge(me, other));
+        failing.runs.add(_runRow(other, DateTime.utc(2026, 9, 1), km: 7));
+        failing.commentCounts[_runSeq] = 2;
 
-      final page2 = await svc.fetchFriendsFeed(
-        before: page1.last.date,
-        limit: 2,
-      );
-      expect(page2.map((r) => r.distanceKm), [1]); // day 0 only
-    });
+        final result = await svc.fetchFriendsFeed();
 
-    test('runs survive a failed profile lookup — "Runner", no avatar',
-        () async {
-      final failing = ProfileFailingFeedStore();
-      final svc = SocialService.forTest(
-        store: InMemoryFollowStore(),
-        uid: me,
-        feedStore: failing,
-      );
-      failing.follows.add(const FollowEdge(me, other));
-      failing.runs.add(_runRow(other, DateTime.utc(2026, 9, 1), km: 7));
-      failing.commentCounts[_runSeq] = 2;
-
-      final result = await svc.fetchFriendsFeed();
-
-      expect(result, hasLength(1));
-      expect(result.single.athleteId, other);
-      expect(result.single.distanceKm, 7);
-      expect(result.single.displayName, 'Runner');
-      expect(result.single.avatarUrl, isNull);
-      expect(result.single.commentCount, 2);
-    });
+        expect(result, hasLength(1));
+        expect(result.single.athleteId, other);
+        expect(result.single.distanceKm, 7);
+        expect(result.single.displayName, 'Runner');
+        expect(result.single.avatarUrl, isNull);
+        expect(result.single.commentCount, 2);
+      },
+    );
   });
 
   group('followers / following', () {
@@ -491,31 +507,35 @@ void main() {
       });
     });
 
-    test('followers lists who follows the user, not whom they follow',
-        () async {
-      people.follows.addAll(const [
-        FollowEdge(other, me),
-        FollowEdge('user-C', me),
-        FollowEdge(me, 'user-D'),
-      ]);
+    test(
+      'followers lists who follows the user, not whom they follow',
+      () async {
+        people.follows.addAll(const [
+          FollowEdge(other, me),
+          FollowEdge('user-C', me),
+          FollowEdge(me, 'user-D'),
+        ]);
 
-      final result = await svc.followers(me);
+        final result = await svc.followers(me);
 
-      expect(result.map((p) => p.name).toSet(), {'Bee', 'Cee'});
-    });
+        expect(result.map((p) => p.name).toSet(), {'Bee', 'Cee'});
+      },
+    );
 
-    test('following lists whom the user follows, not their followers',
-        () async {
-      people.follows.addAll(const [
-        FollowEdge(me, other),
-        FollowEdge(me, 'user-D'),
-        FollowEdge('user-C', me),
-      ]);
+    test(
+      'following lists whom the user follows, not their followers',
+      () async {
+        people.follows.addAll(const [
+          FollowEdge(me, other),
+          FollowEdge(me, 'user-D'),
+          FollowEdge('user-C', me),
+        ]);
 
-      final result = await svc.following(me);
+        final result = await svc.following(me);
 
-      expect(result.map((p) => p.name).toSet(), {'Bee', 'Dee'});
-    });
+        expect(result.map((p) => p.name).toSet(), {'Bee', 'Dee'});
+      },
+    );
 
     test('private athletes stay excluded from the list', () async {
       people.profiles['user-P'] = profile('Private Pat', isPublic: false);
@@ -529,20 +549,22 @@ void main() {
       expect(result.map((p) => p.id), [other]);
     });
 
-    test('private athletes are listed too (shown with a lock), in edge order',
-        () async {
-      final leaky = _LeakyPeopleStore();
-      final svc = SocialService.forTest(
-        store: InMemoryFollowStore(),
-        uid: me,
-        peopleStore: leaky,
-      );
+    test(
+      'private athletes are listed too (shown with a lock), in edge order',
+      () async {
+        final leaky = _LeakyPeopleStore();
+        final svc = SocialService.forTest(
+          store: InMemoryFollowStore(),
+          uid: me,
+          peopleStore: leaky,
+        );
 
-      final result = await svc.followers(me);
+        final result = await svc.followers(me);
 
-      expect(result.map((p) => p.id), [other, 'user-P']);
-      expect(result.last.isPublic, isFalse);
-    });
+        expect(result.map((p) => p.id), [other, 'user-P']);
+        expect(result.last.isPublic, isFalse);
+      },
+    );
 
     test('no edges → genuinely empty list, not an error', () async {
       expect(await svc.followers(me), isEmpty);
@@ -553,14 +575,8 @@ void main() {
       people.follows.add(const FollowEdge(other, me));
       people.fail = true;
 
-      await expectLater(
-        svc.followers(me),
-        throwsA(isA<SocialLoadException>()),
-      );
-      await expectLater(
-        svc.following(me),
-        throwsA(isA<SocialLoadException>()),
-      );
+      await expectLater(svc.followers(me), throwsA(isA<SocialLoadException>()));
+      await expectLater(svc.following(me), throwsA(isA<SocialLoadException>()));
     });
   });
 }
@@ -572,6 +588,7 @@ class _LeakyPeopleStore implements PeopleStore {
     String userId, {
     required bool followers,
     required int limit,
+    int offset = 0,
   }) async => ['user-B', 'user-P'];
 
   @override

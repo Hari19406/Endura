@@ -12,6 +12,7 @@ import 'package:run_app/engines/core/pace_table.dart';
 import 'package:run_app/engines/config/workout_template_library.dart';
 import 'package:run_app/engines/config/archetype_table.dart';
 import 'package:run_app/engines/plan/week_resolver.dart';
+import 'package:run_app/engines/plan/workout_rules.dart';
 import 'package:run_app/engines/memory/engine_memory.dart';
 import 'package:run_app/engines/planner/race_plan_builder.dart';
 import 'package:run_app/models/training_phase.dart';
@@ -674,6 +675,9 @@ class PlanSimulator {
     final midWeek = weekStart.add(const Duration(days: 3));
     TrainingPhase phase = TrainingPhase.base;
     double targetKm = persona.weeklyKm;
+    // Week position inside the phase — the same input PlanMaterializer gives
+    // the resolver, so the simulation picks the same rule-driven workouts.
+    ({int index, int count})? phasePos;
 
     if (memory.isInMaintenance) {
       phase = TrainingPhase.maintenance;
@@ -683,6 +687,10 @@ class PlanSimulator {
       if (raceWeek != null) {
         phase = raceWeek.phase;
         targetKm = raceWeek.targetKm;
+        phasePos = WorkoutRules.phasePosition(
+          weeks: memory.racePlan!.weeks,
+          weekNumber: raceWeek.week,
+        );
       }
     }
 
@@ -722,6 +730,8 @@ class PlanSimulator {
       currentWeeklyKm: targetKm,
       ladderPositions: ladderPositions,
       taperWeekNumber: taperWeekNumber,
+      phaseWeekIndex: phasePos?.index,
+      phaseWeekCount: phasePos?.count,
     );
 
     final trainingSlots = resolution.days.where((d) => d.isTraining).toList();

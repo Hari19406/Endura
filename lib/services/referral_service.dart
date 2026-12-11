@@ -21,11 +21,18 @@ typedef ReferralRpc =
 const _kPlayStoreUrl =
     'https://play.google.com/store/apps/details?id=com.hari.endura';
 
+/// Master switch for the referral programme's entry points (Settings, You,
+/// onboarding). OFF until the referral database changes
+/// (supabase/migrations/20261106182631_referral_system.sql) are applied to
+/// production: without them every referral call fails. Turn it on when they
+/// are.
+bool referralsLive = false;
+
 /// Android only for now: Apple bars apps from using their own codes to unlock
 /// content (guideline 3.1.1), so check with App Review before opening this on
 /// iOS. Gates the entry points; the server rules don't depend on it.
 bool get referralsAvailableOnThisPlatform =>
-    defaultTargetPlatform == TargetPlatform.android;
+    referralsLive && defaultTargetPlatform == TargetPlatform.android;
 
 /// The invitation people send. The first-person voice is the referrer's own,
 /// since they're the one sending it.

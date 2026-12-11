@@ -37,8 +37,15 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
   late final TextEditingController _country;
   late bool _isPublic;
 
+  final _scroll = ScrollController();
+  final _nameFocus = FocusNode();
+
   bool _saving = false;
   String? _error;
+  String? _nameError;
+
+  /// The photo was removed here; it is cleared when you tap Save.
+  bool _photoRemoved = false;
 
   String? _avatarUrl;
   Uint8List? _avatarPreview; // freshly picked, not yet on the profile object
@@ -57,6 +64,86 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
     _country = TextEditingController(text: p.country ?? '');
     _isPublic = p.isPublic;
     _avatarUrl = p.avatarUrl;
+    // PopScope reads [_dirty] when it builds, so typing must rebuild.
+    for (final c in [_displayName, _bio, _city, _country]) {
+      c.addListener(_onEdited);
+    }
+  }
+
+  bool _wasDirty = false;
+
+  void _onEdited() {
+    final dirty = _dirty;
+    if (dirty != _wasDirty) setState(() => _wasDirty = dirty);
+  }
+
+  /// Anything typed or switched that Save would still write. (A new photo is
+  /// already saved the moment it's picked.)
+  bool get _dirty {
+    final p = widget.profile;
+    return _displayName.text != (p.displayName ?? '') ||
+        _bio.text != (p.bio ?? '') ||
+        _city.text != (p.city ?? '') ||
+        _country.text != (p.country ?? '') ||
+        _isPublic != p.isPublic ||
+        _photoRemoved;
+  }
+
+  Future<bool> _confirmDiscard() async {
+    final c = context.colors;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: c.surface,
+        title: Text(
+          'Discard changes?',
+          style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          "You have changes that aren't saved.",
+          style: TextStyle(color: c.textSecondary, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text('Keep editing', style: TextStyle(color: c.textPrimary)),
+          ),
+          TextButton(
+            key: const Key('discard-profile-changes'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              'Discard',
+              style: TextStyle(color: c.danger, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+    return leave == true;
+  }
+
+  void _removePhoto() {
+    setState(() {
+      _photoRemoved = true;
+      _avatarUrl = null;
+      _avatarPreview = null;
+    });
+  }
+
+  /// Shows [message] at the top and brings it into view, since Save sits in
+  /// the app bar while the form may be scrolled.
+  void _fail(String message) {
+    setState(() {
+      _saving = false;
+      _error = message;
+    });
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   Future<void> _pickAvatar() async {
@@ -102,10 +189,8 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
       final jpeg = AvatarCompressor.toAvatarJpeg(raw);
       if (!mounted) return;
       if (jpeg == null) {
-        setState(() {
-          _avatarBusy = false;
-          _error = 'That image could not be processed.';
-        });
+        setState(() => _avatarBusy = false);
+        _fail('That image could not be processed.');
         return;
       }
       final url = await ProfileService.instance.uploadAvatar(jpeg);
@@ -115,16 +200,14 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
         if (url != null) {
           _avatarUrl = url;
           _avatarPreview = jpeg;
-        } else {
-          _error = 'Avatar upload failed. Try again.';
+          _photoRemoved = false;
         }
       });
+      if (url == null) _fail('Avatar upload failed. Try again.');
     } catch (e) {
       if (mounted) {
-        setState(() {
-          _avatarBusy = false;
-          _error = 'Could not open the image picker.';
-        });
+        setState(() => _avatarBusy = false);
+        _fail('Could not open the image picker.');
       }
     }
   }
@@ -178,18 +261,27 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
     _bio.dispose();
     _city.dispose();
     _country.dispose();
+    _scroll.dispose();
+    _nameFocus.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
+    if (_displayName.text.trim().isEmpty) {
+      setState(() => _nameError = 'Enter a name so runners can find you.');
+      _nameFocus.requestFocus();
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
+      _nameError = null;
     });
 
     String? nullIfBlank(String s) => s.trim().isEmpty ? null : s.trim();
 
-    final updated = widget.profile.copyWith(
+    final updated = widget.profile.withFields(
       displayName: nullIfBlank(_displayName.text),
       bio: nullIfBlank(_bio.text),
       city: nullIfBlank(_city.text),
@@ -205,16 +297,25 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
       UserNameService.set(updated.displayName);
       Navigator.pop(context, updated);
     } else {
-      setState(() {
-        _saving = false;
-        _error = 'Could not save. Check your connection and try again.';
-      });
+      _fail('Could not save. Check your connection and try again.');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    return PopScope(
+      canPop: !_dirty || _saving,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final navigator = Navigator.of(context);
+        if (await _confirmDiscard()) navigator.pop();
+      },
+      child: _scaffold(context, c),
+    );
+  }
+
+  Widget _scaffold(BuildContext context, AppColors c) {
     return AmbientScaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
@@ -250,25 +351,42 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
         ],
       ),
       body: ListView(
+        controller: _scroll,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(24),
         children: [
           if (_error != null) ...[
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: c.danger.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                _error!,
-                style: TextStyle(color: c.danger, fontSize: 13),
+            Semantics(
+              liveRegion: true,
+              child: Container(
+                key: const Key('profile-error'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: c.danger.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: c.danger, fontSize: 13),
+                ),
               ),
             ),
             const SizedBox(height: 16),
           ],
           Center(child: _avatarPicker(context)),
           const SizedBox(height: 24),
-          _field(context, 'Display name', _displayName, maxLength: 40),
+          _field(
+            context,
+            'Display name',
+            _displayName,
+            maxLength: 40,
+            focusNode: _nameFocus,
+            errorText: _nameError,
+            textInputAction: TextInputAction.next,
+            onChanged: (_) {
+              if (_nameError != null) setState(() => _nameError = null);
+            },
+          ),
           _field(
             context,
             'Bio (optional)',
@@ -284,6 +402,7 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
             _city,
             maxLength: 60,
             hint: 'Shown under your name to tell runners apart',
+            textInputAction: TextInputAction.done,
           ),
           _countryField(context),
           const SizedBox(height: 8),
@@ -300,11 +419,24 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
               ),
             ),
             subtitle: Text(
-              'When off, only you can see your profile, stats and gear.',
+              key: const Key('privacy-note'),
+              _isPublic
+                  ? 'Anyone can see your runs, stats and gear.'
+                  : 'Everyone still sees your name, photo and bio. Only '
+                        'followers you approve see your runs, stats and gear.',
               style: TextStyle(fontSize: 12, color: c.textTertiary),
             ),
             activeThumbColor: c.accent,
           ),
+          if (_isPublic && !widget.profile.isPublic)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Going public accepts any pending follow requests.',
+                key: const Key('going-public-note'),
+                style: TextStyle(fontSize: 12, color: c.textTertiary),
+              ),
+            ),
         ],
       ),
     );
@@ -318,39 +450,68 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
     } else if (_avatarUrl != null && _avatarUrl!.isNotEmpty) {
       image = NetworkImage(_avatarUrl!);
     }
-    return GestureDetector(
-      onTap: _avatarBusy ? null : _pickAvatar,
-      child: Stack(
-        alignment: Alignment.bottomRight,
-        children: [
-          CircleAvatar(
-            radius: 44,
-            backgroundColor: c.surfaceAlt,
-            backgroundImage: image,
-            child: image == null
-                ? Icon(PhosphorIconsRegular.user, size: 40, color: c.textTertiary)
-                : null,
-          ),
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: c.accent,
-              shape: BoxShape.circle,
-              border: Border.all(color: c.background, width: 2),
-            ),
-            child: _avatarBusy
-                ? SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(c.onAccent),
-                    ),
-                  )
-                : Icon(PhosphorIconsRegular.camera, size: 14, color: c.onAccent),
-          ),
-        ],
+    final picker = Semantics(
+      container: true,
+      button: true,
+      label: 'Change profile photo',
+      child: GestureDetector(
+        key: const Key('avatar-picker'),
+        onTap: _avatarBusy ? null : _pickAvatar,
+        child: _avatarStack(c, image),
       ),
+    );
+    return Column(
+      children: [
+        picker,
+        if (image != null)
+          TextButton(
+            key: const Key('remove-photo'),
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: _avatarBusy ? null : _removePhoto,
+            child: Text(
+              'Remove photo',
+              style: TextStyle(fontSize: 13, color: c.textSecondary),
+            ),
+          ),
+        Text(
+          'Your photo saves as soon as you choose it.',
+          style: TextStyle(fontSize: 12, color: c.textTertiary),
+        ),
+      ],
+    );
+  }
+
+  Widget _avatarStack(AppColors c, ImageProvider? image) {
+    return Stack(
+      alignment: Alignment.bottomRight,
+      children: [
+        CircleAvatar(
+          radius: 44,
+          backgroundColor: c.surfaceAlt,
+          backgroundImage: image,
+          child: image == null
+              ? Icon(PhosphorIconsRegular.user, size: 40, color: c.textTertiary)
+              : null,
+        ),
+        Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: c.accent,
+            shape: BoxShape.circle,
+            border: Border.all(color: c.background, width: 2),
+          ),
+          child: _avatarBusy
+              ? SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(c.onAccent),
+                  ),
+                )
+              : Icon(PhosphorIconsRegular.camera, size: 14, color: c.onAccent),
+        ),
+      ],
     );
   }
 
@@ -409,16 +570,18 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
                         color: done ? c.success : c.chartAccent,
                       ),
                     const SizedBox(width: 10),
-                    Text(
-                      _locating
-                          ? 'Finding your city…'
-                          : done
-                          ? 'Filled from your location'
-                          : 'Use my location',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: done ? c.textSecondary : c.chartAccent,
+                    Expanded(
+                      child: Text(
+                        _locating
+                            ? 'Finding your city…'
+                            : done
+                            ? 'Filled from your location'
+                            : 'Use my location',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: done ? c.textSecondary : c.chartAccent,
+                        ),
                       ),
                     ),
                   ],
@@ -429,7 +592,7 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
           const SizedBox(height: 6),
           Text(
             'Only your city and country are saved, never your exact location.',
-            style: TextStyle(fontSize: 11.5, color: c.textFaint),
+            style: TextStyle(fontSize: 12, color: c.textTertiary),
           ),
         ],
       ),
@@ -492,7 +655,6 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
     );
   }
 
-
   Widget _field(
     BuildContext context,
     String label,
@@ -500,48 +662,80 @@ class _EditAthleteProfileScreenState extends State<EditAthleteProfileScreen> {
     int? maxLength,
     int maxLines = 1,
     String? hint,
+    FocusNode? focusNode,
+    String? errorText,
+    TextInputAction? textInputAction,
+    ValueChanged<String>? onChanged,
   }) {
     final c = context.colors;
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label.toUpperCase(),
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: c.textTertiary,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: controller,
-            maxLength: maxLength,
-            maxLines: maxLines,
-            style: TextStyle(color: c.textPrimary, fontSize: 15),
-            decoration: InputDecoration(
-              hintText: hint,
-              hintStyle: TextStyle(color: c.textFaint, fontSize: 13),
-              counterText: '',
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 12,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: c.border),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: c.accent),
+      // One node for screen readers: "<label>, text field, <value>".
+      child: MergeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label.toUpperCase(),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: c.textTertiary,
+                letterSpacing: 1.2,
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            TextField(
+              controller: controller,
+              focusNode: focusNode,
+              onChanged: onChanged,
+              textInputAction: textInputAction,
+              maxLength: maxLength,
+              maxLines: maxLines,
+              style: TextStyle(color: c.textPrimary, fontSize: 15),
+              // The count appears only when you're close to the limit.
+              buildCounter:
+                  (
+                    context, {
+                    required currentLength,
+                    required isFocused,
+                    required maxLength,
+                  }) => maxLength != null && currentLength >= maxLength * 0.8
+                  ? Text(
+                      '$currentLength/$maxLength',
+                      style: TextStyle(fontSize: 12, color: c.textTertiary),
+                    )
+                  : null,
+              decoration: InputDecoration(
+                hintText: hint,
+                hintStyle: TextStyle(color: c.textFaint, fontSize: 13),
+                errorText: errorText,
+                errorStyle: TextStyle(color: c.danger, fontSize: 12),
+                errorBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: c.danger),
+                ),
+                focusedErrorBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: c.danger),
+                ),
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: c.border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: c.accent),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

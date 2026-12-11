@@ -21,7 +21,8 @@ import '../widgets/ambient_scaffold.dart';
 import '../widgets/feed_media_carousel.dart';
 import '../widgets/route_trace_painter.dart';
 import '../widgets/run_comments_sheet.dart';
-import '../widgets/run_photos_section.dart' show resolveRunPhotoImages;
+import '../widgets/run_photos_section.dart'
+    show RunPhotoImage, resolveRunPhotoImages;
 import '../widgets/run_share_card.dart' show showRunShareSheet;
 import '../widgets/stats/stats_card.dart' show StatsPalette;
 import 'activity_detail_screen.dart';
@@ -380,6 +381,9 @@ class _RunFeedCardState extends State<RunFeedCard> {
   late int _reactionCount = widget.run.reactionCount;
   late int _comments = widget.run.commentCount;
 
+  /// A photo is being opened (the signed links are fetched first).
+  bool _openingPhoto = false;
+
   FeedRun get run => widget.run;
 
   void _snack(String msg) {
@@ -473,11 +477,28 @@ class _RunFeedCardState extends State<RunFeedCard> {
 
   /// Full-screen photo viewer, starting at [index].
   Future<void> _openPhoto(int index) async {
+    if (_openingPhoto) return;
     HapticFeedback.lightImpact();
     Analytics.runPhotoOpened(own: widget.isOwn);
     final service = RunPhotoService.instance;
-    final images = await resolveRunPhotoImages(service, run.photos);
-    if (!mounted || images.isEmpty) return;
+    setState(() => _openingPhoto = true);
+    final List<RunPhotoImage> images;
+    try {
+      images = await resolveRunPhotoImages(service, run.photos);
+    } catch (e) {
+      debugPrint('[Feed] open photo failed: $e');
+      if (mounted) {
+        setState(() => _openingPhoto = false);
+        _snack("Couldn't open the photo. Try again.");
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _openingPhoto = false);
+    if (images.isEmpty) {
+      _snack("Couldn't open the photo. Try again.");
+      return;
+    }
     await Navigator.of(context).push(
       PageRouteBuilder(
         pageBuilder: (_, _, _) => RunPhotoViewerScreen(
@@ -580,13 +601,37 @@ class _RunFeedCardState extends State<RunFeedCard> {
                         ],
                         if (run.photos.isNotEmpty) ...[
                           const SizedBox(height: 12),
-                          FeedMediaCarousel(
-                            photos: run.photos,
-                            mapSlide: points.length > 1
-                                ? _map(points, height: null)
-                                : null,
-                            onPhotoTap: _openPhoto,
-                            onDoubleTap: _doubleTapReact,
+                          Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              FeedMediaCarousel(
+                                photos: run.photos,
+                                mapSlide: points.length > 1
+                                    ? _map(points, height: null)
+                                    : null,
+                                onPhotoTap: _openPhoto,
+                                onDoubleTap: _doubleTapReact,
+                              ),
+                              if (_openingPhoto)
+                                const Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: ColoredBox(
+                                      color: Color(0x33000000),
+                                      child: Center(
+                                        child: SizedBox(
+                                          key: Key('feed-photo-opening'),
+                                          width: 28,
+                                          height: 28,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ] else if (points.length > 1) ...[
                           const SizedBox(height: 12),

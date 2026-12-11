@@ -9,6 +9,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'tappable.dart';
 
 import '../services/analytics_service.dart';
 import '../services/cloud_sync_service.dart';
@@ -53,12 +54,12 @@ class _RenameRunSheet extends StatefulWidget {
 }
 
 class _RenameRunSheetState extends State<_RenameRunSheet> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.currentTitle,
-  )..selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: widget.currentTitle.length,
-    );
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.currentTitle)
+        ..selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: widget.currentTitle.length,
+        );
   bool _busy = false;
 
   @override
@@ -93,9 +94,9 @@ class _RenameRunSheetState extends State<_RenameRunSheet> {
     if (!mounted) return;
     if (!ok) {
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Couldn't rename this run")),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text("Couldn't rename this run")));
       return;
     }
     // A run that hasn't uploaded yet carries the new title on its local row,
@@ -163,53 +164,71 @@ class _RenameRunSheetState extends State<_RenameRunSheet> {
           const SizedBox(height: 12),
           Row(
             children: [
-              Text(
-                '${_controller.text.length}/${RunTitle.maxLength}',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: c.textTertiary,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              const Spacer(),
-              TextButton(
-                onPressed: _busy ? null : () => Navigator.pop(context),
-                child: Text(
-                  'Cancel',
-                  style: TextStyle(color: c.textSecondary),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Opacity(
-                opacity: _canSave ? 1 : 0.4,
-                child: GestureDetector(
-                  onTap: _canSave ? _save : null,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 10,
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${_controller.text.length}/${RunTitle.maxLength}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: c.textTertiary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                    decoration: BoxDecoration(
-                      gradient: c.heroGradient,
-                      borderRadius: BorderRadius.circular(28),
-                    ),
-                    child: _busy
-                        ? SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: c.onAccent,
-                            ),
-                          )
-                        : Text(
-                            'Save',
-                            style: TextStyle(
-                              color: c.onAccent,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
                   ),
+                ),
+              ),
+              Flexible(
+                flex: 2,
+                // Cancel and Save stack on two lines when large text leaves
+                // no room for them side by side.
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 4,
+                  children: [
+                    TextButton(
+                      onPressed: _busy ? null : () => Navigator.pop(context),
+                      child: Text(
+                        'Cancel',
+                        style: TextStyle(color: c.textSecondary),
+                      ),
+                    ),
+                    Opacity(
+                      opacity: _canSave ? 1 : 0.4,
+                      child: Tappable(
+                        key: const Key('rename-save'),
+                        onTap: _canSave ? _save : null,
+                        minHeight: 48,
+                        alignment: Alignment.center,
+                        semanticLabel: 'Save',
+                        borderRadius: BorderRadius.circular(28),
+                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                        decoration: BoxDecoration(
+                          gradient: c.heroGradient,
+                          borderRadius: BorderRadius.circular(28),
+                        ),
+                        child: Container(
+                          child: _busy
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: c.onAccent,
+                                  ),
+                                )
+                              : Text(
+                                  'Save',
+                                  style: TextStyle(
+                                    color: c.onAccent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

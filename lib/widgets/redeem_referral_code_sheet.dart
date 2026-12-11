@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import '../models/referral_models.dart';
 import '../services/referral_service.dart';
 import '../theme/app_colors.dart';
+import 'tappable.dart';
 import 'glass_surface.dart';
 
 /// Opens the sheet. Returns true once a code has been redeemed; the caller shows
@@ -105,62 +106,68 @@ class _RedeemSheetState extends State<_RedeemSheet> {
             style: TextStyle(fontSize: 13, color: c.textSecondary),
           ),
           const SizedBox(height: 12),
-          TextField(
-            key: const Key('referral-code-field'),
-            controller: _controller,
-            autofocus: true,
-            enabled: !_busy,
-            maxLength: 12,
-            maxLines: 1,
-            autocorrect: false,
-            enableSuggestions: false,
-            textCapitalization: TextCapitalization.characters,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _submit(),
-            cursorColor: c.accent,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.5,
-              color: c.textPrimary,
-            ),
-            decoration: InputDecoration(
-              isDense: true,
-              counterText: '',
-              hintText: 'END-K7X92P',
-              hintStyle: TextStyle(
+          Semantics(
+            label: 'Referral code',
+            child: TextField(
+              key: const Key('referral-code-field'),
+              controller: _controller,
+              autofocus: true,
+              enabled: !_busy,
+              maxLength: 12,
+              maxLines: 1,
+              autocorrect: false,
+              enableSuggestions: false,
+              textCapitalization: TextCapitalization.characters,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              cursorColor: c.accent,
+              style: TextStyle(
                 fontSize: 16,
+                fontWeight: FontWeight.w700,
                 letterSpacing: 1.5,
-                color: c.textFaint,
+                color: c.textPrimary,
               ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 12,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(
-                  color: error == null ? c.border : c.danger,
+              decoration: InputDecoration(
+                isDense: true,
+                counterText: '',
+                hintText: 'END-K7X92P',
+                hintStyle: TextStyle(
+                  fontSize: 16,
+                  letterSpacing: 1.5,
+                  color: c.textFaint,
                 ),
-              ),
-              disabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: c.border),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(
-                  color: error == null ? c.accent : c.danger,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(
+                    color: error == null ? c.border : c.danger,
+                  ),
+                ),
+                disabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: c.border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(
+                    color: error == null ? c.accent : c.danger,
+                  ),
                 ),
               ),
             ),
           ),
           if (error != null) ...[
             const SizedBox(height: 8),
-            Text(
-              error,
-              key: const Key('referral-code-error'),
-              style: TextStyle(fontSize: 12, color: c.danger),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                key: const Key('referral-code-error'),
+                style: TextStyle(fontSize: 12, color: c.danger),
+              ),
             ),
           ],
           const SizedBox(height: 12),
@@ -174,18 +181,19 @@ class _RedeemSheetState extends State<_RedeemSheet> {
               const SizedBox(width: 4),
               Opacity(
                 opacity: _canSubmit || _busy ? 1 : 0.4,
-                child: GestureDetector(
+                child: Tappable(
                   key: const Key('referral-code-apply'),
                   onTap: _canSubmit ? _submit : null,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: c.heroGradient,
-                      borderRadius: BorderRadius.circular(28),
-                    ),
+                  semanticLabel: _busy ? 'Applying' : 'Apply',
+                  borderRadius: BorderRadius.circular(28),
+                  padding: EdgeInsets.zero,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    gradient: c.heroGradient,
+                    borderRadius: BorderRadius.circular(28),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 22),
                     child: _busy
                         ? SizedBox(
                             width: 16,

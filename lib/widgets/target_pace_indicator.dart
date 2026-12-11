@@ -175,7 +175,7 @@ class TargetPaceIndicator extends StatelessWidget {
                 Text(
                   'TARGET',
                   style: TextStyle(
-                    fontSize: 9,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: context.colors.textTertiary,
                     letterSpacing: 1.2,
@@ -205,21 +205,25 @@ class TargetPaceIndicator extends StatelessWidget {
           ),
 
           // ── Status badge ─────────────────────────────────────────────────
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 16, color: color),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: color,
-                  letterSpacing: 0.8,
+          Flexible(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 16, color: color),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: color,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -239,7 +243,11 @@ class TargetPaceIndicator extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(PhosphorIconsRegular.personSimpleRun, size: 15, color: c.textTertiary),
+              Icon(
+                PhosphorIconsRegular.personSimpleRun,
+                size: 15,
+                color: c.textTertiary,
+              ),
               const SizedBox(width: 8),
               Text(
                 'FREE RUN',
@@ -250,10 +258,13 @@ class TargetPaceIndicator extends StatelessWidget {
                   letterSpacing: 1,
                 ),
               ),
-              const Spacer(),
-              Text(
-                'No target pace',
-                style: TextStyle(fontSize: 11, color: c.textFaint),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'No target pace',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 11, color: c.textTertiary),
+                ),
               ),
             ],
           ),

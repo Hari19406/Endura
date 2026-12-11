@@ -411,6 +411,7 @@ class _PlanOverviewScreenState extends State<PlanOverviewScreen> {
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -790,121 +791,127 @@ class _WeekCard extends StatelessWidget {
     final volume = UnitUtils.displayDistance(resolution.targetKm, useMiles);
     final unit = UnitUtils.unitLabel(useMiles);
 
-    return GestureDetector(
-      onTap: onLockedTap,
-      child: Container(
-        decoration: glassCardDecoration(
-          c,
-          borderRadius: BorderRadius.circular(16),
-          borderColor: isCurrent ? c.accent : null,
-        ),
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isCurrent
-                            ? 'WEEK ${week.week} · THIS WEEK'
-                            : 'WEEK ${week.week}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: isCurrent ? c.accent : c.textTertiary,
-                          letterSpacing: 1.0,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _dateRangeLabel(weekStart),
-                        style: TextStyle(fontSize: 12, color: c.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      week.phase.displayName,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: c.textTertiary,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        onTap: onLockedTap,
+        child: Container(
+          decoration: glassCardDecoration(
+            c,
+            borderRadius: BorderRadius.circular(16),
+            borderColor: isCurrent ? c.accent : null,
+          ),
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (isLocked) ...[
-                          Icon(
-                            PhosphorIconsRegular.lock,
-                            size: 14,
-                            color: c.textTertiary,
-                          ),
-                          const SizedBox(width: 4),
-                        ],
                         Text(
-                          '${volume.toStringAsFixed(1)} $unit',
+                          isCurrent
+                              ? 'WEEK ${week.week} · THIS WEEK'
+                              : 'WEEK ${week.week}',
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: c.textPrimary,
+                            color: isCurrent ? c.accent : c.textTertiary,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _dateRangeLabel(weekStart),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: c.textSecondary,
                           ),
                         ),
                       ],
                     ),
-                  ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        week.phase.displayName,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: c.textTertiary,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          if (isLocked) ...[
+                            Icon(
+                              PhosphorIconsRegular.lock,
+                              size: 14,
+                              color: c.textTertiary,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            '${volume.toStringAsFixed(1)} $unit',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              if (!isLocked) ...[
+                const SizedBox(height: 14),
+                _WeekStatsRow(
+                  materializedWeek: materializedWeek,
+                  resolution: resolution,
+                  useMiles: useMiles,
+                  // Only week 1 can start mid-week; every other week's Monday
+                  // is after the plan start, which clamps this to 0.
+                  firstActiveWeekday: planStart == null
+                      ? 0
+                      : PlanCalendar.daysBetween(
+                          weekMonday,
+                          planStart!,
+                        ).clamp(0, 6),
                 ),
               ],
-            ),
-            if (!isLocked) ...[
-              const SizedBox(height: 14),
-              _WeekStatsRow(
-                materializedWeek: materializedWeek,
-                resolution: resolution,
-                useMiles: useMiles,
-                // Only week 1 can start mid-week; every other week's Monday
-                // is after the plan start, which clamps this to 0.
-                firstActiveWeekday: planStart == null
-                    ? 0
-                    : PlanCalendar.daysBetween(
-                        weekMonday,
-                        planStart!,
-                      ).clamp(0, 6),
-              ),
+              const SizedBox(height: 16),
+              // Locked weeks still show the day strip — shape only, via the
+              // projected resolution rather than the real materialized data —
+              // so tapping any dot reads as a deliberate paywall teaser
+              // instead of the week simply vanishing.
+              materializedWeek != null
+                  ? MaterializedWeekStrip(
+                      week: materializedWeek!,
+                      weekMonday: weekMonday,
+                      planStart: planStart,
+                      now: now,
+                      useMiles: useMiles,
+                      onDayTap: onDayTap,
+                    )
+                  : _ProjectedDayStrip(
+                      resolution: resolution,
+                      weekMonday: weekMonday,
+                      now: now,
+                      useMiles: useMiles,
+                      onLockedDayTap: isLocked
+                          ? onLockedDayTap
+                          : onUnavailableTap,
+                    ),
             ],
-            const SizedBox(height: 16),
-            // Locked weeks still show the day strip — shape only, via the
-            // projected resolution rather than the real materialized data —
-            // so tapping any dot reads as a deliberate paywall teaser
-            // instead of the week simply vanishing.
-            materializedWeek != null
-                ? MaterializedWeekStrip(
-                    week: materializedWeek!,
-                    weekMonday: weekMonday,
-                    planStart: planStart,
-                    now: now,
-                    useMiles: useMiles,
-                    onDayTap: onDayTap,
-                  )
-                : _ProjectedDayStrip(
-                    resolution: resolution,
-                    weekMonday: weekMonday,
-                    now: now,
-                    useMiles: useMiles,
-                    onLockedDayTap: isLocked
-                        ? onLockedDayTap
-                        : onUnavailableTap,
-                  ),
-          ],
+          ),
         ),
       ),
     );

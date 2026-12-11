@@ -37,7 +37,7 @@ class MapAttribution extends StatelessWidget {
           // Fixed size: a large system text scale would otherwise blow the
           // credit up over the route.
           textScaler: TextScaler.noScaling,
-          style: TextStyle(fontSize: 10, color: c.textSecondary),
+          style: TextStyle(fontSize: 11, color: c.textSecondary),
         ),
       ),
     );

@@ -66,6 +66,7 @@ class _YouScreenState extends State<YouScreen>
   List<Run> _prRuns = const [];
   Map<DistanceCategory, BestEffortRecord> _bestEfforts = {};
   List<achieve.Achievement> _achievements = [];
+  List<achieve.UpcomingMilestone> _upNext = const [];
   List<String> _newAchievements = [];
   List<dynamic> _runHistory = [];
   List<dynamic> _runRecords = [];
@@ -235,6 +236,7 @@ class _YouScreenState extends State<YouScreen>
           _prRuns = prRuns;
           _bestEfforts = bestEfforts;
           _achievements = achievements;
+          _upNext = achieveEngine.upcoming();
           _newAchievements = newlyUnlocked;
           _runRecords = records;
           _heatmap = _buildHeatmap(records, weeklyTarget);
@@ -838,8 +840,10 @@ class _YouScreenState extends State<YouScreen>
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) =>
-                            MilestonesScreen(achievements: _achievements),
+                        builder: (_) => MilestonesScreen(
+                          achievements: _achievements,
+                          upNext: _upNext,
+                        ),
                       ),
                     ),
                   )

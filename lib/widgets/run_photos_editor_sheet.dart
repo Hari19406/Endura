@@ -210,29 +210,33 @@ class _RunPhotosEditorSheetState extends State<RunPhotosEditorSheet> {
                               Positioned(
                                 right: 0,
                                 top: 0,
-                                child: GestureDetector(
-                                  key: Key(
-                                    'run-photo-delete-${image.photo.id}',
-                                  ),
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => _delete(image),
-                                  // 32px target around the 24px badge.
-                                  child: SizedBox(
-                                    width: 32,
-                                    height: 32,
-                                    child: Center(
-                                      child: Container(
-                                        width: 24,
-                                        height: 24,
-                                        decoration: BoxDecoration(
-                                          color: c.surface,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(color: c.border),
-                                        ),
-                                        child: Icon(
-                                          PhosphorIconsBold.x,
-                                          size: 12,
-                                          color: c.textPrimary,
+                                child: Semantics(
+                                  button: true,
+                                  label: 'Delete photo',
+                                  child: GestureDetector(
+                                    key: Key(
+                                      'run-photo-delete-${image.photo.id}',
+                                    ),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => _delete(image),
+                                    // 44px target around the 24px badge.
+                                    child: SizedBox(
+                                      width: 44,
+                                      height: 44,
+                                      child: Center(
+                                        child: Container(
+                                          width: 24,
+                                          height: 24,
+                                          decoration: BoxDecoration(
+                                            color: c.surface,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(color: c.border),
+                                          ),
+                                          child: Icon(
+                                            PhosphorIconsBold.x,
+                                            size: 12,
+                                            color: c.textPrimary,
+                                          ),
                                         ),
                                       ),
                                     ),

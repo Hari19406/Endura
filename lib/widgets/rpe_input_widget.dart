@@ -53,33 +53,42 @@ class _RpeInputWidgetState extends State<RpeInputWidget> {
           children: List.generate(10, (i) {
             final value = i + 1;
             final isSelected = _selected == value;
-            return GestureDetector(
-              onTap: () {
-                setState(() => _selected = value);
-                widget.onRpeSelected(value);
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                width: 28,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? _rpeColor(context, value)
-                      : _rpeColor(context, value).withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(6),
-                  border: isSelected
-                      ? Border.all(color: _rpeColor(context, value), width: 1.5)
-                      : null,
-                ),
-                child: Center(
-                  child: Text(
-                    '$value',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: isSelected
-                          ? context.colors.onAccent
-                          : _rpeColor(context, value).withOpacity(0.7),
+            return Semantics(
+              button: true,
+              selected: isSelected,
+              label: 'Effort $value of 10',
+              child: GestureDetector(
+                onTap: () {
+                  setState(() => _selected = value);
+                  widget.onRpeSelected(value);
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  width: 28,
+                  // 48 tall for a finger; ten across a phone only leave ~30 wide.
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? _rpeColor(context, value)
+                        : _rpeColor(context, value).withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: isSelected
+                        ? Border.all(
+                            color: _rpeColor(context, value),
+                            width: 1.5,
+                          )
+                        : null,
+                  ),
+                  child: Center(
+                    child: Text(
+                      '$value',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: isSelected
+                            ? context.colors.onAccent
+                            : _rpeColor(context, value).withOpacity(0.7),
+                      ),
                     ),
                   ),
                 ),

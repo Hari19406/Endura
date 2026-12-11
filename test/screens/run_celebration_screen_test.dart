@@ -1,4 +1,4 @@
-/// Run-finish celebration: the line → "Into the number" intro, copy that fits
+/// Run-finish celebration: the ribbon intro with km markers, copy that fits
 /// the run, the week row, the new-best badge, waiting for a tap, and reduce
 /// motion.
 library;
@@ -78,7 +78,7 @@ void main() {
     await t.tap(find.byKey(const Key('celebration-tap')));
     expect(continued, 0);
 
-    await t.pump(const Duration(milliseconds: 1600));
+    await t.pump(const Duration(milliseconds: 2800));
     expect(find.text('8.04'), findsOneWidget);
     expect(find.text('Nice run, Hari.'), findsOneWidget);
     expect(find.text('RUN SAVED'), findsOneWidget);
@@ -108,7 +108,7 @@ void main() {
       ),
     );
     await t.pump();
-    await t.pump(const Duration(milliseconds: 3100));
+    await t.pump(const Duration(milliseconds: 4300));
 
     expect(find.text('WORKOUT COMPLETE'), findsOneWidget);
     expect(find.text('Tempo done.'), findsOneWidget);
@@ -130,7 +130,7 @@ void main() {
       ),
     );
     await t.pump();
-    await t.pump(const Duration(milliseconds: 3100));
+    await t.pump(const Duration(milliseconds: 4300));
 
     expect(find.text('That was your fastest 5K.'), findsOneWidget);
     expect(find.text('★ New 5K best · 24:10'), findsOneWidget);
@@ -141,7 +141,7 @@ void main() {
       _host(_screen(onContinue: () {}, name: '', pace: '--:--')),
     );
     await t.pump();
-    await t.pump(const Duration(milliseconds: 3100));
+    await t.pump(const Duration(milliseconds: 4300));
 
     expect(find.text('Nice run.'), findsOneWidget);
     expect(find.text('42:31'), findsOneWidget);
@@ -169,6 +169,34 @@ void main() {
     await nav.maybePop();
     await t.pump();
     expect(continued, 1);
+  });
+
+  group('ribbon', () {
+    test('one marker per whole kilometre, in step with the count', () {
+      final m = celebrationMarkerFractions(5.02, 0.97);
+      expect(m.length, 5);
+      // Marker i sits where the count reads i, on the 97% mark of the ribbon.
+      expect(m.first, closeTo(1 / 5.02 * 0.97, 1e-9));
+      expect(m.last, closeTo(5 / 5.02 * 0.97, 1e-9));
+    });
+
+    test('no markers under one kilometre, at most twelve on a long run', () {
+      expect(celebrationMarkerFractions(0.8, 0.97), isEmpty);
+      expect(
+        celebrationMarkerFractions(42.2, 0.97).length,
+        lessThanOrEqualTo(12),
+      );
+    });
+
+    test('geometry runs from top right to bottom left', () {
+      final g = RibbonGeometry.forSize(const Size(300, 650));
+      final first = g.at(0).p, last = g.at(1).p;
+      expect(first.dx, greaterThan(300));
+      expect(first.dy, lessThan(650 * 0.2));
+      expect(last.dx, lessThan(0));
+      expect(last.dy, greaterThan(650 * 0.8));
+      expect(g.upTo(0.5).last.u, 0.5);
+    });
   });
 
   group('pickNewBest', () {

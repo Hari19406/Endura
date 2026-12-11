@@ -140,10 +140,18 @@ class _TrendsCardState extends State<TrendsCard> {
 
   Widget _content(AppColors c, StatsPalette p) {
     final isEffort = _metric == TrendMetric.bestEffort;
+    // Beside the title at normal sizes; on its own row when large text would
+    // squeeze the four range buttons.
+    final stackRange = MediaQuery.textScalerOf(context).scale(12) > 16;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        StatsCardHeader('Trends', trailing: _rangeControl(c, p)),
+        StatsCardHeader(
+          'Trends',
+          trailing: stackRange ? null : _rangeControl(c, p),
+        ),
+        if (stackRange)
+          Align(alignment: Alignment.centerLeft, child: _rangeControl(c, p)),
         const SizedBox(height: 4),
         _metricButton(c, p),
         if (isEffort) ...[
@@ -174,7 +182,21 @@ class _TrendsCardState extends State<TrendsCard> {
 
   /// 8W / 6M / 1Y / All as one compact segmented control. Each segment is
   /// 26px tall visually but its tap area fills the 44px header row.
-  Widget _rangeControl(AppColors c, StatsPalette p) => Container(
+  Widget _rangeControl(AppColors c, StatsPalette p) {
+    // Tighter segments at large text so all four still fit a small phone.
+    final big = MediaQuery.textScalerOf(context).scale(12) > 16;
+    final box = _rangeBox(c, p, big);
+    // Last resort on the narrowest phones: shrink the group, never clip it.
+    return big
+        ? FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: box,
+          )
+        : box;
+  }
+
+  Widget _rangeBox(AppColors c, StatsPalette p, bool big) => Container(
     padding: const EdgeInsets.all(2),
     decoration: BoxDecoration(
       border: Border.all(color: c.border),
@@ -192,9 +214,11 @@ class _TrendsCardState extends State<TrendsCard> {
               behavior: HitTestBehavior.opaque,
               onTap: () => _setRange(r),
               child: Container(
-                constraints: const BoxConstraints(minWidth: 40),
-                height: 26,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                constraints: BoxConstraints(
+                  minWidth: big ? 0 : 40,
+                  minHeight: 26,
+                ),
+                padding: EdgeInsets.symmetric(horizontal: big ? 5 : 8),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: r == _range ? p.chart.withValues(alpha: 0.08) : null,
@@ -225,7 +249,7 @@ class _TrendsCardState extends State<TrendsCard> {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Container(
-          height: 32,
+          constraints: const BoxConstraints(minHeight: 32),
           padding: const EdgeInsets.only(left: 12, right: 8),
           decoration: BoxDecoration(
             border: Border.all(color: c.border),
@@ -234,12 +258,14 @@ class _TrendsCardState extends State<TrendsCard> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                _metric.label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: c.textPrimary,
+              Flexible(
+                child: Text(
+                  _metric.label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
                 ),
               ),
               const SizedBox(width: 4),

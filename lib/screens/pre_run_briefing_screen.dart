@@ -1064,6 +1064,7 @@ class _PreRunBriefingScreenState extends State<PreRunBriefingScreen>
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(PhosphorIconsRegular.arrowLeft, color: c.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),

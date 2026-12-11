@@ -93,7 +93,9 @@ class CheerSummary extends StatelessWidget {
               child: Text(
                 text,
                 key: const Key('cheer-summary-text'),
-                maxLines: 1,
+                // Two lines: "You and 2 others cheered" must stay readable at
+                // large text sizes.
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: c.textSecondary),
               ),

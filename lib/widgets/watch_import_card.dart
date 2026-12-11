@@ -10,6 +10,7 @@ import '../services/health_import_service.dart';
 import '../screens/watch_import_screen.dart';
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
+import 'tappable.dart';
 
 /// "2 new runs from Garmin Connect — Import". Shows only while there are watch
 /// runs in Health Connect / Apple Health that aren't in Endura yet, and only
@@ -68,7 +69,19 @@ class _WatchImportCardState extends State<WatchImportCard>
     if (_busy) return;
     HapticFeedback.lightImpact();
     setState(() => _busy = true);
-    final r = await HealthImportService.instance.importWorkouts(_pending);
+    final WatchImportSummary r;
+    try {
+      r = await HealthImportService.instance.importWorkouts(_pending);
+    } catch (e) {
+      debugPrint('[WatchImportCard] import failed: $e');
+      if (mounted) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't import. Try again.")),
+        );
+      }
+      return;
+    }
     if (!mounted) return;
     setState(() => _busy = false);
     if (r.imported > 0) await widget.onImported();
@@ -172,15 +185,18 @@ class _WatchImportCardState extends State<WatchImportCard>
             Row(
               children: [
                 Expanded(
-                  child: GestureDetector(
+                  child: Tappable(
+                    key: const Key('watch-import-button'),
                     onTap: _busy ? null : _import,
+                    minHeight: 48,
+                    alignment: Alignment.center,
+                    semanticLabel: 'Import',
+                    borderRadius: BorderRadius.circular(28),
+                    decoration: BoxDecoration(
+                      gradient: c.heroGradient,
+                      borderRadius: BorderRadius.circular(28),
+                    ),
                     child: Container(
-                      height: 40,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        gradient: c.heroGradient,
-                        borderRadius: BorderRadius.circular(28),
-                      ),
                       child: _busy
                           ? SizedBox(
                               width: 18,

@@ -298,4 +298,28 @@ void main() {
       expect(find.textContaining('SLOWEST · KM'), findsOneWidget);
     });
   });
+
+  testWidgets('the exported card ignores the phone text size', (tester) async {
+    Future<Size> sizeAt(double scale) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (c, w) => MediaQuery(
+            data: MediaQuery.of(
+              c,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: w!,
+          ),
+          home: Center(
+            child: RunShareCard(
+              data: _data,
+              template: ShareCardTemplate.bigNumber,
+            ),
+          ),
+        ),
+      );
+      return tester.getSize(find.text('ENDURA').first);
+    }
+
+    expect(await sizeAt(2), await sizeAt(1));
+  });
 }

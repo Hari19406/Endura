@@ -14,6 +14,7 @@ import '../../utils/plan_calendar.dart';
 import 'materialized_plan.dart';
 import 'walk_run_program.dart';
 import 'week_resolver.dart';
+import 'workout_rules.dart';
 import 'workout_resolver.dart';
 
 class PlanMaterializer {
@@ -101,6 +102,12 @@ class PlanMaterializer {
       final weekNumber = target.week;
       final phase = target.phase;
       final isCutback = weekNumber % 4 == 0;
+      // Which week of its phase this is (non-cutback weeks): drives the rule
+      // table that picks threshold / VO₂max / race-specific workouts.
+      final phasePos = WorkoutRules.phasePosition(
+        weeks: skeleton.weeks,
+        weekNumber: weekNumber,
+      );
 
       // Carry a completed week over untouched.
       final prior = previous?.weekByNumber(weekNumber);
@@ -127,6 +134,8 @@ class PlanMaterializer {
         taperWeekNumber: taperWeekNumber,
         ladderPositions: ladderState,
         sessionProgress: sessionProgress,
+        phaseWeekIndex: phasePos.index,
+        phaseWeekCount: phasePos.count,
       );
 
       ladderState.addAll(resolution.updatedLadderPositions);

@@ -5,6 +5,7 @@ import '../engines/memory/engine_memory.dart';
 import '../theme/app_colors.dart';
 import '../utils/unit_utils.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/tappable.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PLAN COMPLETE SCREEN
@@ -76,15 +77,17 @@ class PlanCompleteCard extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('🎉', style: TextStyle(fontSize: 13)),
+                  Icon(PhosphorIconsFill.confetti, size: 14, color: c.success),
                   const SizedBox(width: 6),
-                  Text(
-                    'PLAN COMPLETE',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: c.success,
-                      letterSpacing: 1.0,
+                  Flexible(
+                    child: Text(
+                      'PLAN COMPLETE',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: c.success,
+                        letterSpacing: 1.0,
+                      ),
                     ),
                   ),
                 ],
@@ -94,7 +97,7 @@ class PlanCompleteCard extends StatelessWidget {
 
             // ── Headline ───────────────────────────────────────────────────
             Text(
-              'You finished your\n$completedRaceLabel plan 🎉',
+              'You finished your\n$completedRaceLabel plan',
               style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w700,
@@ -115,7 +118,9 @@ class PlanCompleteCard extends StatelessWidget {
             const SizedBox(height: 20),
 
             // ── Stats row ──────────────────────────────────────────────────
-            Row(
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
               children: [
                 _statChip(
                   context,
@@ -123,7 +128,6 @@ class PlanCompleteCard extends StatelessWidget {
                   value: '$totalRuns',
                   icon: PhosphorIconsRegular.personSimpleRun,
                 ),
-                const SizedBox(width: 10),
                 _statChip(
                   context,
                   label: UnitUtils.unitLabel(useMiles),
@@ -134,7 +138,6 @@ class PlanCompleteCard extends StatelessWidget {
                   icon: PhosphorIconsRegular.ruler,
                 ),
                 if (vdotGain > 0) ...[
-                  const SizedBox(width: 10),
                   _statChip(
                     context,
                     label: 'vDOT',
@@ -150,26 +153,26 @@ class PlanCompleteCard extends StatelessWidget {
             // ── Primary CTA ────────────────────────────────────────────────
             SizedBox(
               width: double.infinity,
-              child: GestureDetector(
+              child: Tappable(
+                key: const Key('plan-complete-next'),
                 onTap: () {
                   HapticFeedback.mediumImpact();
                   onStartNextPlan();
                 },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  decoration: BoxDecoration(
-                    color: c.accent,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Center(
-                    child: Text(
-                      'Start your next plan',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: c.onAccent,
-                      ),
-                    ),
+                minHeight: 48,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(vertical: 15),
+                borderRadius: BorderRadius.circular(12),
+                decoration: BoxDecoration(
+                  color: c.accent,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  'Start your next plan',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: c.onAccent,
                   ),
                 ),
               ),
@@ -212,7 +215,8 @@ class PlanCompleteCard extends StatelessWidget {
     bool highlight = false,
   }) {
     final c = context.colors;
-    return Expanded(
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 88),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
@@ -238,7 +242,7 @@ class PlanCompleteCard extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 color: c.textTertiary,
                 fontWeight: FontWeight.w500,
               ),

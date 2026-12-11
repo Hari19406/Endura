@@ -966,151 +966,160 @@ class _PlanCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = colors;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-        decoration: BoxDecoration(
-          color: isSelected ? c.goldAccent.withValues(alpha: 0.08) : c.surface,
-          borderRadius: BorderRadius.circular(_kCardRadius),
-          border: Border.all(
-            color: isSelected ? c.goldAccent : c.border,
-            width: 1,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? c.goldAccent.withValues(alpha: 0.08)
+                : c.surface,
+            borderRadius: BorderRadius.circular(_kCardRadius),
+            border: Border.all(
+              color: isSelected ? c.goldAccent : c.border,
+              width: 1,
+            ),
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (badge != null) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: c.goldAccent.withValues(alpha: 0.15),
-                  border: Border.all(color: c.goldAccent),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      PhosphorIconsFill.sparkle,
-                      color: c.goldAccent,
-                      size: 12,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      badge!,
-                      style: TextStyle(
-                        color: c.goldAccent,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-            Row(
-              children: [
-                Icon(
-                  isSelected
-                      ? PhosphorIconsFill.checkCircle
-                      : PhosphorIconsRegular.circle,
-                  color: isSelected ? c.goldAccent : c.textTertiary,
-                  size: 24,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (badge != null) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: c.goldAccent.withValues(alpha: 0.15),
+                    border: Border.all(color: c.goldAccent),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      Icon(
+                        PhosphorIconsFill.sparkle,
+                        color: c.goldAccent,
+                        size: 12,
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(width: 4),
                       Text(
-                        subtitle,
-                        style: TextStyle(color: c.textTertiary, fontSize: 12),
+                        badge!,
+                        style: TextStyle(
+                          color: c.goldAccent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.3,
+                        ),
                       ),
                     ],
                   ),
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      price,
-                      style: _numeralStyle(c.textPrimary, fontSize: 17),
-                    ),
-                    if (priceCaption != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        priceCaption!,
-                        style: _numeralStyle(
-                          c.textTertiary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.normal,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                const SizedBox(height: 10),
               ],
-            ),
-            if (trialTag != null) ...[
-              const SizedBox(height: 10),
               Row(
                 children: [
                   Icon(
-                    PhosphorIconsRegular.clockCountdown,
-                    color: c.goldAccent,
-                    size: 14,
+                    isSelected
+                        ? PhosphorIconsFill.checkCircle
+                        : PhosphorIconsRegular.circle,
+                    color: isSelected ? c.goldAccent : c.textTertiary,
+                    size: 24,
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    trialTag!,
-                    style: TextStyle(
-                      color: c.goldAccent,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: TextStyle(color: c.textTertiary, fontSize: 12),
+                        ),
+                      ],
                     ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        price,
+                        style: _numeralStyle(c.textPrimary, fontSize: 17),
+                      ),
+                      if (priceCaption != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          priceCaption!,
+                          style: _numeralStyle(
+                            c.textTertiary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.normal,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),
-            ],
-            if (highlight != null) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Icon(
-                    PhosphorIconsFill.sparkle,
-                    color: c.goldAccent,
-                    size: 14,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      highlight!,
+              if (trialTag != null) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Icon(
+                      PhosphorIconsRegular.clockCountdown,
+                      color: c.goldAccent,
+                      size: 14,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      trialTag!,
                       style: TextStyle(
                         color: c.goldAccent,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
+              ],
+              if (highlight != null) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Icon(
+                      PhosphorIconsFill.sparkle,
+                      color: c.goldAccent,
+                      size: 14,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        highlight!,
+                        style: TextStyle(
+                          color: c.goldAccent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1559,18 +1568,22 @@ class _LegalLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-      },
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 11,
-          decoration: TextDecoration.underline,
-          decorationColor: color,
+    return Semantics(
+      button: true,
+      link: true,
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.lightImpact();
+          launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+        },
+        child: Text(
+          label,
+          style: TextStyle(
+            color: color,
+            fontSize: 11,
+            decoration: TextDecoration.underline,
+            decorationColor: color,
+          ),
         ),
       ),
     );

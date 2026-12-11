@@ -112,10 +112,11 @@ class FakePeopleStore implements PeopleStore {
     String userId, {
     required bool followers,
     required int limit,
+    int offset = 0,
   }) async => [
     for (final (f, t) in world.edges)
       if (followers ? t == userId : f == userId) followers ? f : t,
-  ].take(limit).toList();
+  ].skip(offset).take(limit).toList();
 
   @override
   Future<List<Map<String, dynamic>>> publicProfiles(List<String> ids) async => [

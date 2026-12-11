@@ -11,9 +11,9 @@ import 'package:run_app/theme/app_colors.dart';
 import 'package:run_app/widgets/workout_step_timeline.dart';
 
 Widget _wrap(Widget child) => MaterialApp(
-      theme: ThemeData(extensions: const [AppColors.light]),
-      home: Scaffold(body: SingleChildScrollView(child: child)),
-    );
+  theme: ThemeData(extensions: const [AppColors.light]),
+  home: Scaffold(body: SingleChildScrollView(child: child)),
+);
 
 ResolvedBlock _block({
   required BlockType type,
@@ -22,16 +22,15 @@ ResolvedBlock _block({
   int? reps,
   int? recoverySeconds,
   bool rpeOnly = false,
-}) =>
-    ResolvedBlock(
-      type: type,
-      distanceKm: km,
-      paceMinSecondsPerKm: pace.$1,
-      paceMaxSecondsPerKm: pace.$2,
-      reps: reps,
-      recoverySeconds: recoverySeconds,
-      isRpeOnly: rpeOnly,
-    );
+}) => ResolvedBlock(
+  type: type,
+  distanceKm: km,
+  paceMinSecondsPerKm: pace.$1,
+  paceMaxSecondsPerKm: pace.$2,
+  reps: reps,
+  recoverySeconds: recoverySeconds,
+  isRpeOnly: rpeOnly,
+);
 
 /// A VO2-max interval session baked from [vdot]: warm-up, 5 × 1 km @ I-pace,
 /// cool-down — the shape PlanMaterializer produces for a quality day.
@@ -139,9 +138,9 @@ void main() {
       tester,
     ) async {
       const vdot = 50;
-      await tester.pumpWidget(_wrap(
-        WorkoutStepTimeline(workout: _vo2Workout(vdot)),
-      ));
+      await tester.pumpWidget(
+        _wrap(WorkoutStepTimeline(workout: _vo2Workout(vdot))),
+      );
 
       expect(tester.takeException(), isNull);
 
@@ -166,28 +165,47 @@ void main() {
     });
 
     testWidgets('effortBased hides numeric targets', (tester) async {
-      await tester.pumpWidget(_wrap(
-        WorkoutStepTimeline(workout: _vo2Workout(45), effortBased: true),
-      ));
+      await tester.pumpWidget(
+        _wrap(WorkoutStepTimeline(workout: _vo2Workout(45), effortBased: true)),
+      );
       expect(tester.takeException(), isNull);
       expect(find.textContaining('/km'), findsNothing);
       expect(find.textContaining('controlled'), findsWidgets);
     });
 
     testWidgets('empty workout degrades gracefully', (tester) async {
-      await tester.pumpWidget(_wrap(
-        const WorkoutStepTimeline(
-          workout: ResolvedWorkout(
-            templateId: 'rest',
-            name: 'Rest',
-            intent: WorkoutIntent.aerobicBase,
-            phase: TrainingPhase.base,
-            blocks: [],
+      await tester.pumpWidget(
+        _wrap(
+          const WorkoutStepTimeline(
+            workout: ResolvedWorkout(
+              templateId: 'rest',
+              name: 'Rest',
+              intent: WorkoutIntent.aerobicBase,
+              phase: TrainingPhase.base,
+              blocks: [],
+            ),
           ),
         ),
-      ));
+      );
       expect(tester.takeException(), isNull);
       expect(find.textContaining('rest day'), findsOneWidget);
+    });
+
+    testWidgets('2x text on a 320dp phone: no overflow', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 900),
+            textScaler: TextScaler.linear(2),
+          ),
+          child: _wrap(WorkoutStepTimeline(workout: _vo2Workout(45))),
+        ),
+      );
+      expect(tester.takeException(), isNull);
     });
   });
 }

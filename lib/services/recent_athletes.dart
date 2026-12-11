@@ -41,3 +41,28 @@ class RecentAthletes {
     await prefs.setStringList(_key(uid), ids);
   }
 }
+
+/// Suggestions you hid on the discovery screen, kept on this phone per
+/// account. Search still finds them.
+class HiddenSuggestions {
+  HiddenSuggestions._();
+
+  static String _key(String? uid) =>
+      'hidden_suggestions_${uid ?? 'signed_out'}';
+
+  static Future<Set<String>> load(String? uid) async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_key(uid)) ?? const []).toSet();
+  }
+
+  static Future<void> set(
+    String? uid,
+    String athleteId, {
+    required bool hidden,
+  }) async {
+    final ids = await load(uid);
+    hidden ? ids.add(athleteId) : ids.remove(athleteId);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_key(uid), ids.toList());
+  }
+}

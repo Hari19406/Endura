@@ -2,17 +2,6 @@
 
 Screens not yet audited (do these in the next audit round):
 
-- Find Runners / Athlete Discovery (`athlete_discovery_screen.dart`)
-- Athlete list (followers / following)
-- Manage Plan (`manage_plan_screen.dart`)
-- Invite Friends (`invite_friends_screen.dart`)
-- Best Efforts detail (`best_efforts_detail_screen.dart`)
-- Milestones
-- Edit Profile (`edit_athlete_profile_screen.dart`)
-- Feedback & Support (`feedback_screen.dart`)
-- Watch / Health import (`watch_import_screen.dart`)
-- Full-screen route map, Run photo viewer
-- Auth / sign-in (`auth_screen.dart`)
 
 ## Pending fixes (deferred)
 
@@ -40,3 +29,13 @@ All fixes below were committed on 2026-12-04 (older "Not committed" notes are hi
 Done: 01 Feed · 02 Run · 03 Home · 04 Activity detail · 05 Run summary · 06 You · 07 Pre-Run Briefing · 08 Plan Overview · 09 Settings · 10 Notifications · 11 Paywall · 12 Onboarding · 13 Edit Activity
 
 14 Athlete Profile — all 9 fixed 2026-12-04 (includes Feed #5 block). Block migration not applied; not device-checked.
+
+15 Find Runners (8) and 16 Followers / Following (10) — all fixed 2026-12-04. Not committed, not device-checked.
+
+17 Edit Profile and 18 Sign-in — fixed 2026-12-09 (see docs). Not committed, not device-checked.
+
+19 Manage Plan, 20 Invite Friends, 21 Best Efforts — fixed 2026-12-09. Not committed, not device-checked. Referral entry points are hidden by `referralsLive` until the migration is applied.
+
+22 Milestones, 23 Feedback & Support, 24 Health import — fixed 2026-12-09. Not committed, not device-checked. Left to audit: full-screen route map and run photo viewer.
+
+25 Route map, 26 Photo viewer — fixed 2026-12-09. Not committed, not device-checked. These were the last two screens in the list.

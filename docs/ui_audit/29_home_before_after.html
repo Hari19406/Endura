@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home widgets: before / after (illustration)</title>
+<style>
+  :root{--bg:#0b0b0e;--surface:#16161b;--alt:#1d1d24;--border:#2a2a33;--t1:#f4f4f6;--t2:#b4b4bd;--t3:#8c8c96;--accent:#00e5cc;--ok:#00e676;--bad:#ff4d6d;--grad:linear-gradient(90deg,#00e5cc,#2f7bff)}
+  *{box-sizing:border-box}
+  body{margin:0;background:#050507;color:var(--t1);font-family:system-ui,Segoe UI,Roboto,sans-serif;padding:24px}
+  h1{font-size:20px;margin:0 0 4px} p.sub{color:var(--t3);margin:0 0 20px;font-size:13px}
+  h2{font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--t2);margin:28px 0 10px}
+  .row{display:flex;gap:20px;flex-wrap:wrap}
+  .col{flex:0 0 320px}
+  .label{font-size:11px;font-weight:700;letter-spacing:.1em;margin-bottom:6px}
+  .before .label{color:var(--bad)} .after .label{color:var(--ok)}
+  .phone{width:320px;background:var(--bg);border:1px solid var(--border);border-radius:18px;padding:14px;overflow:hidden}
+  /* 2x text */
+  .big{font-size:2em}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px}
+  .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .tag{display:inline-flex;align-items:center;gap:5px;background:var(--alt);border:1px solid var(--border);border-radius:20px;padding:6px 10px;font-size:11px;font-weight:600;color:var(--t2)}
+  .tag i{width:13px;height:13px;border-radius:3px;background:var(--t3);flex:none}
+  .before .tag{white-space:nowrap;font-size:22px;min-width:max-content}
+  .before .tagwrap{overflow:hidden;position:relative}
+  .before .tagwrap:after{content:"overflow";position:absolute;right:0;top:0;background:var(--bad);color:#000;font-size:10px;font-weight:800;padding:2px 6px;border-radius:4px}
+  .after .tag{font-size:22px;max-width:100%}
+  .after .tag span{overflow-wrap:anywhere}
+  .badge{display:inline-flex;align-items:center;gap:6px;background:rgba(0,230,118,.12);color:var(--ok);border-radius:8px;padding:6px 12px;font-size:22px;font-weight:700;letter-spacing:.1em}
+  .before .badge{white-space:nowrap;min-width:max-content;position:relative;display:flex;overflow:hidden}
+  .after .badge{max-width:100%}
+  .meta{display:flex;align-items:center;gap:6px;color:var(--t2);font-size:22px;margin-top:6px}
+  .before .meta{white-space:nowrap;overflow:hidden}
+  .after .meta span{min-width:0}
+  .bar{height:4px;background:var(--border);border-radius:3px;margin-top:10px}.bar b{display:block;height:100%;width:82%;background:var(--accent);border-radius:3px}
+  .cta{margin-top:14px;border-radius:12px;background:var(--accent);color:#031;font-weight:700;text-align:center}
+  .cta.small{padding:15px 0;font-size:14px}
+  .chips{display:flex;gap:10px;margin-top:14px}.chips div{flex:1;background:var(--alt);border-radius:10px;padding:8px;font-size:13px;min-width:0}
+  .chips.wrap{flex-wrap:wrap}.chips.wrap div{flex:1 1 88px;min-width:88px}
+  .chips small{display:block;color:var(--t3);font-size:10px}.after .chips small{font-size:11px}
+  .note{margin-top:14px;font-size:13px;color:var(--t2);line-height:1.5}
+  ul{padding-left:18px;color:var(--t2);font-size:13px;line-height:1.7}
+  code{background:#1a1a22;padding:1px 6px;border-radius:4px;font-size:12px}
+  .sheet{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px;font-size:13px;color:var(--t2);line-height:1.5}
+  .sheet b{color:var(--t1)} .strike{text-decoration:line-through;color:var(--t3)}
+</style>
+</head>
+<body>
+<h1>Home widgets: what changed</h1>
+<p class="sub">Illustration of the Flutter widgets, not a screenshot. Shown at 320px wide with the phone's text size set to 200%.</p>
+
+<h2>1. Hero card feature tags ("Schedule-friendly" …)</h2>
+<div class="row">
+  <div class="col before"><div class="label">BEFORE · text could not shrink</div>
+    <div class="phone"><div class="card"><b>Build your plan</b>
+      <div class="tagwrap"><div class="tags"><span class="tag"><i></i>Adaptive</span><span class="tag"><i></i>Schedule-friendly</span><span class="tag"><i></i>Coach-backed</span></div></div></div></div></div>
+  <div class="col after"><div class="label">AFTER · text shrinks/wraps inside the tag</div>
+    <div class="phone"><div class="card"><b>Build your plan</b>
+      <div class="tags"><span class="tag"><i></i><span>Adaptive</span></span><span class="tag"><i></i><span>Schedule-friendly</span></span><span class="tag"><i></i><span>Coach-backed</span></span></div></div></div></div>
+</div>
+
+<h2>2. Archived plan card ("16 weeks · race")</h2>
+<div class="row">
+  <div class="col before"><div class="label">BEFORE</div>
+    <div class="phone"><div class="card"><b>Half Marathon · 16 weeks</b>
+      <div class="meta"><span>▣</span><span>16 weeks · race plan complete</span></div>
+      <div class="bar"><b></b></div></div></div></div>
+  <div class="col after"><div class="label">AFTER</div>
+    <div class="phone"><div class="card"><b>Half Marathon · 16 weeks</b>
+      <div class="meta"><span>▣</span><span style="overflow-wrap:anywhere">16 weeks · race plan complete</span></div>
+      <div class="bar"><b></b></div></div></div></div>
+</div>
+
+<h2>3. Plan complete card</h2>
+<div class="row">
+  <div class="col before"><div class="label">BEFORE</div>
+    <div class="phone"><div class="card">
+      <div class="badge">🎉 PLAN COMPLETE</div>
+      <p style="font-size:20px;margin:14px 0 4px"><b>You finished your Half Marathon plan 🎉</b></p>
+      <div class="chips"><div>93<small>Runs</small></div><div>412<small>km</small></div><div>44 → 48<small>vDOT</small></div></div>
+      <div class="cta small">Start your next plan</div>
+      <div class="note">• emoji used as icons<br>• three stat chips squeezed in one row<br>• 10px labels<br>• button was a bare tap area, no ripple, not announced</div></div></div></div>
+  <div class="col after"><div class="label">AFTER</div>
+    <div class="phone"><div class="card">
+      <div class="badge" style="font-size:22px">✺ <span style="overflow-wrap:anywhere">PLAN COMPLETE</span></div>
+      <p style="font-size:20px;margin:14px 0 4px"><b>You finished your Half Marathon plan</b></p>
+      <div class="chips wrap"><div>93<small>Runs</small></div><div>412<small>km</small></div><div>44 → 48<small>vDOT</small></div></div>
+      <div class="cta small" style="min-height:48px;display:flex;align-items:center;justify-content:center">Start your next plan</div>
+      <div class="note">• icon instead of emoji<br>• chips wrap to a second line<br>• 11px labels<br>• 48px button with ripple, announced as a button</div></div></div></div>
+</div>
+
+<h2>4. Unlock sheet (shown when tapping a locked workout)</h2>
+<div class="row">
+  <div class="col before"><div class="label">BEFORE</div>
+    <div class="sheet"><b>Unlock your training</b><br>This workout is part of your premium training plan. Upgrade to unlock personalized workouts and reach your goals faster.<br><br><span class="strike">Personalized workouts tailored to your pace and goal</span><br>A plan that adapts week to week as you progress<br>Your full multi-week training calendar, unlocked<br><br>✕ (close button had no name)</div></div>
+  <div class="col after"><div class="label">AFTER</div>
+    <div class="sheet"><b>Unlock your training</b><br>The first two weeks of your plan are free. Endura Pro unlocks the rest of it, week by week.<br><br>A plan that adapts week to week as you progress<br>Your full multi-week training calendar, unlocked<br><br>✕ (close button is named "Close")</div></div>
+</div>
+
+<h2>Also on Home, no change needed at 2×</h2>
+<ul>
+  <li>Coaching insight card, plan adaptation banner, header action buttons, Today's workout card, refresh states</li>
+  <li>Workout card, "View plan" card, bell: now announced as buttons (earlier sweep)</li>
+</ul>
+<p class="sub">Files: <code>build_plan_hero_card.dart</code>, <code>previous_plans_section.dart</code>, <code>plan_complete_screen.dart</code>, <code>unlock_training_bottom_sheet.dart</code>. Test: <code>test/widgets/home_widgets_large_text_test.dart</code>.</p>
+</body>
+</html>
