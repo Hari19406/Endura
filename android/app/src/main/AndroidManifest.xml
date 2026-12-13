@@ -36,6 +36,10 @@
     <uses-permission android:name="android.permission.health.READ_DISTANCE"/>
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
 
+    <!-- A portrait-locked activity implies this feature as required, which
+         hides the app from landscape-only devices. -->
+    <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
+
 
     <!-- allowBackup: Android Auto Backup copies the run database to the
          user's Google account, a safety net behind the cloud sync for a
