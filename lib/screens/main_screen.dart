@@ -20,6 +20,7 @@ import '../services/crash_breadcrumbs.dart';
 import '../services/profile_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/refreshable.dart';
+import '../services/run_reminder_service.dart';
 import '../widgets/glass_surface.dart';
 import 'feed_screen.dart';
 import 'home_screen.dart';
@@ -66,10 +67,20 @@ class _MainScreenState extends State<MainScreen> {
     super.initState();
     // The You tab shows the user's profile photo.
     ProfileService.instance.refreshMyAvatar();
+    RunReminderService.instance.openRequests.addListener(_onReminderTapped);
+  }
+
+  /// A tapped run reminder lands on the Coach tab, unless a run is going or
+  /// another screen is on top.
+  void _onReminderTapped() {
+    if (!mounted || _isRunTrackingActive) return;
+    if (Navigator.of(context).canPop()) return;
+    if (_currentIndex != _coachTab) _goToTab(_coachTab);
   }
 
   @override
   void dispose() {
+    RunReminderService.instance.openRequests.removeListener(_onReminderTapped);
     _freeRunSignal.dispose();
     _pageController.dispose();
     super.dispose();
@@ -154,6 +165,7 @@ class _MainScreenState extends State<MainScreen> {
             onCoachMessageReady: _onCoachMessageReady,
             onScheduledContextReady: _onScheduledContextReady,
             onQuickStartFreeRun: _startFreeRun,
+            isVisible: () => _currentIndex == _coachTab,
           ),
           RunScreenWrapper(
             isTabActive: _currentIndex == _recordTab,
@@ -185,6 +197,7 @@ class HomeScreenWrapper extends StatefulWidget {
   final VoidCallback onQuickStartFreeRun;
   final void Function(message.CoachMessage?) onCoachMessageReady;
   final void Function(ScheduledWorkoutContext?) onScheduledContextReady;
+  final bool Function() isVisible;
 
   const HomeScreenWrapper({
     super.key,
@@ -193,6 +206,7 @@ class HomeScreenWrapper extends StatefulWidget {
     required this.onQuickStartFreeRun,
     required this.onCoachMessageReady,
     required this.onScheduledContextReady,
+    required this.isVisible,
   });
 
   @override
@@ -219,6 +233,7 @@ class _HomeScreenWrapperState extends State<HomeScreenWrapper> {
       onCoachMessageReady: widget.onCoachMessageReady,
       onScheduledContextReady: widget.onScheduledContextReady,
       onQuickStartFreeRun: widget.onQuickStartFreeRun,
+      isVisible: widget.isVisible,
     );
   }
 }
@@ -399,6 +414,7 @@ class _GlassLens extends StatelessWidget {
     );
   }
 }
+
 class _NavButton extends StatelessWidget {
   final _NavItem item;
   final bool selected;
@@ -424,10 +440,7 @@ class _NavButton extends StatelessWidget {
         onTap: onTap,
         child: Center(
           child: item.showsAvatar
-              ? _NavAvatar(
-                  selected: selected,
-                  fallback: _icon(c, reduceMotion),
-                )
+              ? _NavAvatar(selected: selected, fallback: _icon(c, reduceMotion))
               : _icon(c, reduceMotion),
         ),
       ),

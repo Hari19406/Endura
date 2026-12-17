@@ -3,6 +3,8 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:run_app/engines/plan/materialized_plan.dart';
+import 'package:run_app/models/training_phase.dart';
 import 'package:run_app/services/consistency_service.dart';
 
 final _now = DateTime(2026, 11, 4, 12); // Wednesday
@@ -21,7 +23,67 @@ const _full = [0, 1, 3, 6];
 ConsistencyData _compute(List<DateTime> dates, {int target = 4}) =>
     ConsistencyService.fromRunDates(dates, now: _now, weeklyTarget: target);
 
+/// A plan whose week 1 starts 2 weeks before [_now]; each week plans Monday
+/// and Thursday, and [done] says how many of the two were run.
+MaterializedPlan _plan(List<int> done) => MaterializedPlan(
+  planId: 'p',
+  builtAt: _monday(done.length - 1),
+  builtFromVdot: 45,
+  inputsFingerprint: 'fp',
+  ladderState: const {},
+  weeks: [
+    for (var w = 0; w < done.length; w++)
+      MaterializedWeek(
+        weekNumber: w + 1,
+        phase: TrainingPhase.build,
+        targetKm: 20,
+        isCutback: false,
+        isFrozen: false,
+        days: [
+          for (var d = 0; d < 7; d++)
+            MaterializedDay(
+              weekday: d,
+              slot: d == 0 || d == 3
+                  ? MaterializedSlot.quality1
+                  : MaterializedSlot.rest,
+              completion: (d == 0 && done[w] > 0) || (d == 3 && done[w] > 1)
+                  ? DayCompletion(completedAt: _monday(0), actualKm: 5)
+                  : null,
+            ),
+        ],
+      ),
+  ],
+);
+
 void main() {
+  test('a week with every planned run done counts below the usual target', () {
+    final weeks = ConsistencyService.completedPlanWeeks(
+      _plan([2, 2, 2]),
+      now: _now,
+    );
+    final s = ConsistencyService.fromRunDates(
+      [
+        ..._week(2, [0, 3]),
+        ..._week(1, [0, 3]),
+        ..._week(0, [0, 3]),
+      ],
+      now: _now,
+      weeklyTarget: 4,
+      completedPlanWeeks: weeks,
+    );
+    expect(s.currentStreak, 3);
+    expect(s.longestStreak, 3);
+    expect(s.targetHitThisWeek, isTrue);
+  });
+
+  test('a plan week with a run still missing does not count', () {
+    final weeks = ConsistencyService.completedPlanWeeks(
+      _plan([2, 1, 1]),
+      now: _now,
+    );
+    expect(weeks, {_monday(2)});
+  });
+
   test('no runs → no streak', () {
     final s = _compute(const []);
     expect(s.currentStreak, 0);

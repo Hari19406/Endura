@@ -374,6 +374,16 @@ class Analytics {
   static Future<void> statsHeatmapDayTapped({required bool hasRun}) =>
       capture('stats_heatmap_day_tapped', properties: {'has_run': hasRun});
 
+  // ── Run reminders ──────────────────────────────────────────────────────────
+  static Future<void> runReminderToggled({required bool on}) =>
+      capture('run_reminder_toggled', properties: {'on': on});
+
+  static Future<void> runReminderOpened() => capture('run_reminder_opened');
+
+  /// The one-time "want reminders?" sheet was answered.
+  static Future<void> runReminderAsked({required bool accepted}) =>
+      capture('run_reminder_asked', properties: {'accepted': accepted});
+
   // ── Errors ─────────────────────────────────────────────────────────────────
   static Future<void> runSaveFailed(String reason) =>
       capture('run_save_failed', properties: {'reason': reason});

@@ -30,6 +30,7 @@ import '../models/weekly_plan.dart';
 import '../screens/pre_run_briefing_screen.dart';
 import 'calendar_day_status.dart';
 import '../services/consistency_service.dart';
+import '../services/run_reminder_service.dart';
 import '../utils/refreshable.dart';
 import '../services/coach_message_builder.dart' as message;
 import '../engines/planner/weekly_generator.dart';
@@ -59,6 +60,8 @@ import '../utils/unit_utils.dart';
 // Import the shortened onboarding for post-plan re-onboarding.
 import '../onboarding/onboarding_screen.dart' show OnboardingScreen;
 import '../widgets/glass_card.dart';
+import '../widgets/week_progress_tiles.dart';
+import '../widgets/run_reminder_ask_sheet.dart';
 import '../widgets/glass_header_actions.dart';
 
 enum WorkoutCategory { easy, tempo, interval, long, rest }
@@ -580,6 +583,9 @@ class HomeScreen extends StatefulWidget {
   /// Coach tab → "Free Run": jump to the Record tab and start an unguided run.
   final VoidCallback? onQuickStartFreeRun;
 
+  /// False while another tab is showing, so nothing pops up over it.
+  final bool Function()? isVisible;
+
   const HomeScreen({
     super.key,
     this.onNavigateToYou,
@@ -588,6 +594,7 @@ class HomeScreen extends StatefulWidget {
     this.onCoachMessageReady,
     this.onScheduledContextReady,
     this.onQuickStartFreeRun,
+    this.isVisible,
   });
 
   @override
@@ -627,6 +634,7 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _slowLoadTimer;
   Timer? _giveUpTimer;
   Timer? _retryTimer;
+  Timer? _reminderAskTimer;
   bool _slowLoad = false;
 
   /// Pending follow requests — the dot on the bell (same as Feed).
@@ -681,6 +689,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// The owning plan's id/build-anchor for [_thisWeekMaterialized] — needed to
   /// build a [ScheduledWorkoutContext] when a day-dot tap starts a run.
   String? _thisWeekPlanId;
+  MaterializedPlan? _thisWeekPlan;
   DateTime? _thisWeekPlanBuiltAt;
 
   /// The plan's first day — week-1 days before it are pre-plan and render
@@ -745,6 +754,7 @@ class _HomeScreenState extends State<HomeScreen>
     _userName = UserNameService.nameNotifier.value;
     UserNameService.nameNotifier.addListener(_onNameChanged);
     NotificationsService.instance.seenTick.addListener(_loadPendingRequests);
+    RunReminderService.instance.openRequests.addListener(_openFromReminder);
   }
 
   void _onNameChanged() {
@@ -776,6 +786,8 @@ class _HomeScreenState extends State<HomeScreen>
     NotificationsService.instance.seenTick.removeListener(_loadPendingRequests);
     UnitUtils.useMilesNotifier.removeListener(_onUnitPrefChanged);
     UserNameService.nameNotifier.removeListener(_onNameChanged);
+    RunReminderService.instance.openRequests.removeListener(_openFromReminder);
+    _reminderAskTimer?.cancel();
     super.dispose();
   }
 
@@ -1006,6 +1018,7 @@ class _HomeScreenState extends State<HomeScreen>
         _thisWeekPlanId = dayContext?.plan.planId;
         _thisWeekPlanBuiltAt = dayContext?.plan.builtAt;
         _thisWeekPlanStartDate = dayContext?.plan.planStartDate;
+        _thisWeekPlan = dayContext?.plan;
 
         if (dayContext == null) {
           _coachMessage = null;
@@ -1095,7 +1108,7 @@ class _HomeScreenState extends State<HomeScreen>
         _adaptationPrompt = null;
       }
 
-      _consistencyData = await ConsistencyService.compute();
+      _consistencyData = await ConsistencyService.compute(plan: _thisWeekPlan);
       // Reached the end: clears a give-up the 15 s watchdog set while this
       // load was still running, so the late result replaces the error card.
       _loadFailed = false;
@@ -1115,6 +1128,9 @@ class _HomeScreenState extends State<HomeScreen>
     } finally {
       _hasLoadedOnce = true;
       if (mounted) _settleLoadingScreen();
+      _syncReminders();
+      _openFromReminder();
+      _scheduleReminderAsk();
     }
 
     // Fire-and-forget — never blocks initial paint, chip just appears late.
@@ -1200,6 +1216,56 @@ class _HomeScreenState extends State<HomeScreen>
   /// End of a load. A failure with no plan on screen retries quietly while
   /// the loading screen is inside its 15 s window; otherwise the screen
   /// settles on the dashboard (or the error card).
+  /// Rewrites the phone's run reminders from what was just loaded. A failed
+  /// load leaves the ones already scheduled alone.
+  void _syncReminders() {
+    if (_loadFailed || !mounted) return;
+    if (_engineMemory?.hasRacePlan != true) {
+      unawaited(RunReminderService.instance.cancelAll());
+    } else if (_thisWeekPlan != null) {
+      unawaited(RunReminderService.instance.refresh(_thisWeekPlan!));
+    }
+  }
+
+  /// A tapped reminder opens today's workout, once Home has it and nothing
+  /// else is on top.
+  void _openFromReminder() {
+    final reminders = RunReminderService.instance;
+    if (!mounted || !reminders.hasOpenRequest) return;
+    if (_isLoading || _coachMessage == null) return;
+    // Wait for the frame so a tab switch or first build has settled.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !reminders.takeOpenRequest()) return;
+      if (Navigator.of(context).canPop()) return;
+      if (_isTodayLocked(RevenueCatService.isProNotifier.value)) return;
+      _openTodaysWorkout();
+    });
+  }
+
+  /// Asks once whether to turn run reminders on, a moment after the plan is
+  /// on screen.
+  void _scheduleReminderAsk() {
+    _reminderAskTimer?.cancel();
+    _reminderAskTimer = Timer(const Duration(seconds: 1), _askForReminders);
+  }
+
+  Future<void> _askForReminders() async {
+    final plan = _thisWeekPlan;
+    if (plan == null || !_canAskForReminders) return;
+    if (!await RunReminderService.instance.shouldAsk(plan)) return;
+    if (!mounted || !_canAskForReminders) return;
+    await askForRunReminders(context);
+  }
+
+  /// Only over a loaded plan, on the tab in view, with nothing else on top.
+  bool get _canAskForReminders =>
+      mounted &&
+      !_isLoading &&
+      !_loadFailed &&
+      _engineMemory?.hasRacePlan == true &&
+      (widget.isVisible?.call() ?? true) &&
+      (ModalRoute.of(context)?.isCurrent ?? true);
+
   void _settleLoadingScreen() {
     final since = _loadingScreenSince;
     final noPlanOnScreen = _engineMemory?.hasRacePlan != true;
@@ -2196,33 +2262,39 @@ class _HomeScreenState extends State<HomeScreen>
             const SizedBox(height: 14),
             Container(
               width: double.infinity,
-              height: 190,
+              height: 150,
               decoration: glassCardDecoration(c),
               padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 30),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      for (var i = 0; i < 7; i++)
-                        Container(
-                          width: 30,
-                          height: 30,
-                          decoration: BoxDecoration(
-                            color: c.divider,
-                            shape: BoxShape.circle,
-                          ),
+              child: Center(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (var i = 0; i < 7; i++)
+                      Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: c.divider,
+                          shape: BoxShape.circle,
                         ),
-                    ],
-                  ),
-                  const Spacer(),
-                  bar(90, 14),
-                  const SizedBox(height: 10),
-                  bar(double.infinity, 3),
-                ],
+                      ),
+                  ],
+                ),
               ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                for (var i = 0; i < 2; i++) ...[
+                  if (i > 0) const SizedBox(width: 12),
+                  Expanded(
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: DecoratedBox(decoration: glassCardDecoration(c)),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ],
         ),
@@ -2249,16 +2321,6 @@ class _HomeScreenState extends State<HomeScreen>
     return _buildWeeklyCarouselCard(cardWidth);
   }
 
-  Widget _carouselShell({required Widget child, required double width}) {
-    return Container(
-      width: width,
-      height: 190,
-      decoration: glassCardDecoration(context.colors),
-      padding: const EdgeInsets.all(18),
-      child: child,
-    );
-  }
-
   Widget _buildWeeklyCarouselCard(double width) {
     final now = DateTime.now();
     // Monday of the *plan* week being shown, from the plan's own Monday
@@ -2279,25 +2341,17 @@ class _HomeScreenState extends State<HomeScreen>
     // target frequency only while no materialized week has loaded.
     int runsThisWeek;
     int weeklyTarget;
+    var hasOpenRuns = true;
     if (shownWeek != null) {
-      var scheduled = 0;
-      var completed = 0;
-      for (final d in shownWeek.days) {
-        final status = calendarDayStatus(
-          d,
-          scheduledDate: weekMonday.add(Duration(days: d.weekday)),
-          now: now,
-          planStart: _thisWeekPlanStartDate,
-        );
-        if (status == CalendarDayStatus.restDay ||
-            status == CalendarDayStatus.prePlan) {
-          continue;
-        }
-        scheduled++;
-        if (status == CalendarDayStatus.completed) completed++;
-      }
-      runsThisWeek = completed;
-      weeklyTarget = scheduled;
+      final progress = planWeekProgress(
+        shownWeek,
+        weekMonday: weekMonday,
+        now: now,
+        planStart: _thisWeekPlanStartDate,
+      );
+      runsThisWeek = progress.done;
+      weeklyTarget = progress.scheduled;
+      hasOpenRuns = progress.open > 0;
     } else {
       runsThisWeek =
           _consistencyData?.runsThisWeek ??
@@ -2307,20 +2361,18 @@ class _HomeScreenState extends State<HomeScreen>
           }).length;
       weeklyTarget = _trainingDayIndices.length;
     }
-    final ratio = weeklyTarget > 0
-        ? (runsThisWeek / weeklyTarget).clamp(0.0, 1.0)
-        : 0.0;
     final c = context.colors;
 
-    return Semantics(
+    final weekCard = Semantics(
       button: true,
       child: GestureDetector(
         onTap: _openPlanOverview,
-        child: _carouselShell(
+        child: Container(
           width: width,
+          decoration: glassCardDecoration(c),
+          padding: const EdgeInsets.all(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               // Top-right affordance: the whole card opens the full plan.
               Row(
@@ -2341,6 +2393,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ],
               ),
+              const SizedBox(height: 14),
               // Same MaterializedWeekStrip widget PlanOverviewScreen renders
               // its current week with — guarantees identical workout types,
               // colors, and statuses between Home and the full plan view
@@ -2355,47 +2408,24 @@ class _HomeScreenState extends State<HomeScreen>
                       useMiles: _distanceUnit == 'miles',
                       onDayTap: _handleThisWeekDayTap,
                     ),
-              const Spacer(),
-              weeklyTarget == 0
-                  ? Text(
-                      'No runs scheduled this week',
-                      style: TextStyle(fontSize: 14, color: c.textTertiary),
-                    )
-                  : RichText(
-                      text: TextSpan(
-                        children: [
-                          TextSpan(
-                            text: '$runsThisWeek',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: c.textPrimary,
-                            ),
-                          ),
-                          TextSpan(
-                            text: ' / $weeklyTarget runs',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: c.textTertiary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(3),
-                child: LinearProgressIndicator(
-                  value: ratio,
-                  minHeight: 3,
-                  backgroundColor: c.divider,
-                  valueColor: AlwaysStoppedAnimation<Color>(c.accent),
-                ),
-              ),
             ],
           ),
         ),
       ),
+    );
+
+    return Column(
+      children: [
+        weekCard,
+        const SizedBox(height: 12),
+        WeekProgressTiles(
+          done: runsThisWeek,
+          target: weeklyTarget,
+          hasOpenRuns: hasOpenRuns,
+          streakWeeks: _consistencyData?.currentStreak ?? 0,
+          onRingTap: _openPlanOverview,
+        ),
+      ],
     );
   }
 
@@ -2421,6 +2451,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// loadData(): a load already in flight (fired by ManagePlanScreen) reads
   /// the freshly-reset memory itself and its `finally` clears the spinner.
   void _clearPlanFromScreen() {
+    unawaited(RunReminderService.instance.cancelAll());
     setState(() {
       _isLoading = false;
       _engineMemory = _engineMemory?.copyWith(
@@ -2436,6 +2467,7 @@ class _HomeScreenState extends State<HomeScreen>
       _thisWeekPlanId = null;
       _thisWeekPlanBuiltAt = null;
       _thisWeekPlanStartDate = null;
+      _thisWeekPlan = null;
       _adaptationPrompt = null;
       _raceDate = null;
       _showPlanComplete = false;

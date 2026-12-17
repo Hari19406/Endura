@@ -2,6 +2,7 @@ import CoreLocation
 import Flutter
 import HealthKit
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
@@ -11,6 +12,8 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // Lets run reminders show while the app is open.
+    UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
     GeneratedPluginRegistrant.register(with: self)
     if let registrar = self.registrar(forPlugin: "EnduraHealthRoutes") {
       healthRoutes.register(with: registrar.messenger())

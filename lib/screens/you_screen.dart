@@ -37,6 +37,8 @@ import '../utils/trend_analytics.dart';
 import '../utils/activity_heatmap.dart';
 import '../services/analytics_service.dart';
 import '../services/consistency_service.dart';
+import '../engines/plan/materialized_plan.dart';
+import '../engines/plan/plan_store.dart';
 import 'milestones_screen.dart';
 import 'history_tab.dart';
 import '../services/athlete_pace_zones.dart';
@@ -154,6 +156,7 @@ class _YouScreenState extends State<YouScreen>
       final weatherRuns = await DatabaseService.instance.getWeatherRuns();
       final bestEfforts = await DatabaseService.instance.getAllCategoryPRs();
       final weeklyTarget = await ConsistencyService.weeklyTarget();
+      final plan = await PlanStore.instance.load();
 
       // ── Athlete identity header ──────────────────────────────────────────
       // Isolated: a Supabase hiccup here must not abort the whole load and
@@ -239,7 +242,7 @@ class _YouScreenState extends State<YouScreen>
           _upNext = achieveEngine.upcoming();
           _newAchievements = newlyUnlocked;
           _runRecords = records;
-          _heatmap = _buildHeatmap(records, weeklyTarget);
+          _heatmap = _buildHeatmap(records, weeklyTarget, plan);
           _trendRuns = trendRuns;
           _weatherRuns = weatherRuns;
           _runHistory = runs;
@@ -319,15 +322,22 @@ class _YouScreenState extends State<YouScreen>
     if (mounted) setState(() => _runRecords = records);
   }
 
-  ActivityHeatmapData _buildHeatmap(List<RunRecord> records, int target) =>
-      ActivityHeatmapData.build(
-        runs: [
-          for (final r in records)
-            HeatmapRun(date: r.date, km: r.distanceKm, runId: r.id),
-        ],
-        now: DateTime.now(),
-        weeklyTarget: target,
-      );
+  ActivityHeatmapData _buildHeatmap(
+    List<RunRecord> records,
+    int target,
+    MaterializedPlan? plan,
+  ) => ActivityHeatmapData.build(
+    runs: [
+      for (final r in records)
+        HeatmapRun(date: r.date, km: r.distanceKm, runId: r.id),
+    ],
+    now: DateTime.now(),
+    weeklyTarget: target,
+    completedPlanWeeks: ConsistencyService.completedPlanWeeks(
+      plan,
+      now: DateTime.now(),
+    ),
+  );
 
   void _navigateToSettings() {
     Navigator.push(

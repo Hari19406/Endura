@@ -300,7 +300,9 @@ class _StreakRow extends StatelessWidget {
                         WidgetSpan(
                           alignment: PlaceholderAlignment.middle,
                           child: _TargetDots(
-                            done: s.runsThisWeek,
+                            done: s.targetHitThisWeek
+                                ? s.weeklyTarget
+                                : s.runsThisWeek,
                             target: s.weeklyTarget,
                             on: p.chart,
                             off: heat.empty,

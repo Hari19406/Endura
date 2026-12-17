@@ -42,10 +42,15 @@ CalendarDayStatus calendarDayStatus(
 }) {
   if (day.completion != null) return CalendarDayStatus.completed;
 
-  final sched =
-      DateTime(scheduledDate.year, scheduledDate.month, scheduledDate.day);
+  final sched = DateTime(
+    scheduledDate.year,
+    scheduledDate.month,
+    scheduledDate.day,
+  );
   if (planStart != null &&
-      sched.isBefore(DateTime(planStart.year, planStart.month, planStart.day))) {
+      sched.isBefore(
+        DateTime(planStart.year, planStart.month, planStart.day),
+      )) {
     return CalendarDayStatus.prePlan;
   }
 
@@ -55,4 +60,38 @@ CalendarDayStatus calendarDayStatus(
   final today = DateTime(now.year, now.month, now.day);
   if (sched.isBefore(today)) return CalendarDayStatus.missed;
   return CalendarDayStatus.upcoming;
+}
+
+/// Planned runs in [week], as Home's ring and the weekly streak both count
+/// them: rest days and pre-plan slots don't count. [open] is how many are
+/// still today or ahead.
+({int done, int scheduled, int open}) planWeekProgress(
+  MaterializedWeek week, {
+  required DateTime weekMonday,
+  required DateTime now,
+  DateTime? planStart,
+}) {
+  var done = 0;
+  var scheduled = 0;
+  var open = 0;
+  for (final d in week.days) {
+    final status = calendarDayStatus(
+      d,
+      scheduledDate: DateTime(
+        weekMonday.year,
+        weekMonday.month,
+        weekMonday.day + d.weekday,
+      ),
+      now: now,
+      planStart: planStart,
+    );
+    if (status == CalendarDayStatus.restDay ||
+        status == CalendarDayStatus.prePlan) {
+      continue;
+    }
+    scheduled++;
+    if (status == CalendarDayStatus.completed) done++;
+    if (status == CalendarDayStatus.upcoming) open++;
+  }
+  return (done: done, scheduled: scheduled, open: open);
 }

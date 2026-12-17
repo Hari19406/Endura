@@ -9,6 +9,8 @@ import '../utils/database_service.dart';
 import '../services/cloud_sync_service.dart';
 import '../services/run_photo_service.dart';
 import '../services/push_notification_service.dart';
+import '../services/run_reminder_service.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../services/training_days_service.dart';
 import '../services/profile_service.dart';
 import '../services/theme_service.dart';
@@ -134,6 +136,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _keepScreenOn = ScreenAwake.defaultOn;
   bool _useFahrenheit = TemperatureUnit.useFahrenheitNotifier.value;
   bool _socialPush = true;
+  bool _runReminders = false;
+  bool _remindersBlocked = false;
+  TimeOfDay _reminderTime = RunReminderService.defaultTime;
 
   /// "1.0.7 (21)", read from the installed app; null until loaded.
   String? _appVersion;
@@ -156,6 +161,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadAppVersion();
     _loadDeviceState();
     _loadWatchImportStatus();
+    _loadReminderState();
     CloudSyncService.instance.refreshPendingRunCount();
   }
 
@@ -362,6 +368,97 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _loadReminderState() async {
+    final reminders = RunReminderService.instance;
+    final on = await reminders.isEnabled();
+    final time = await reminders.reminderTime();
+    final blocked = on && !await reminders.isAllowed();
+    if (!mounted) return;
+    setState(() {
+      _runReminders = on;
+      _reminderTime = time;
+      _remindersBlocked = blocked;
+    });
+  }
+
+  Future<void> _setRunReminders(bool on) async {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _runReminders = on;
+      _remindersBlocked = false;
+    });
+    if (!on) return RunReminderService.instance.disable();
+    final granted = await RunReminderService.instance.enable();
+    if (granted || !mounted) return;
+    setState(() => _runReminders = false);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Notifications are off for Endura on this phone.',
+          ),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: 'Open settings',
+            onPressed: openAppSettings,
+          ),
+        ),
+      );
+  }
+
+  Future<void> _pickReminderTime() async {
+    HapticFeedback.lightImpact();
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _reminderTime,
+      helpText: 'Remind me at',
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _reminderTime = picked);
+    await RunReminderService.instance.setTime(picked);
+  }
+
+  Widget _buildNotificationsCard() {
+    final c = context.colors;
+    return _buildCard(
+      child: Column(
+        children: [
+          _buildSwitchRow(
+            key: const Key('settings-run-reminders'),
+            label: 'Run reminders',
+            subtitle: _remindersBlocked
+                ? "Turned off in your phone's settings"
+                : 'A nudge on your run days',
+            value: _runReminders,
+            onChanged: _setRunReminders,
+          ),
+          if (_runReminders) ...[
+            Divider(height: 24, color: c.divider),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: _deviceRow(
+                key: const Key('settings-reminder-time'),
+                icon: PhosphorIconsRegular.clock,
+                title: 'Reminder time',
+                subtitle: _reminderTime.format(context),
+                onTap: _pickReminderTime,
+              ),
+            ),
+          ],
+          Divider(height: 24, color: c.divider),
+          _buildSwitchRow(
+            key: const Key('settings-social-push'),
+            label: 'Social notifications',
+            subtitle: 'New followers, cheers and comments',
+            value: _socialPush,
+            onChanged: _setSocialPush,
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _openLink(String url) async {
     HapticFeedback.lightImpact();
     final ok = await launchUrl(
@@ -431,6 +528,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (confirmed == true) {
       await CloudSyncService.instance.syncPendingRuns();
       await PushNotificationService.instance.clearOnSignOut();
+      await RunReminderService.instance.clear();
       await Supabase.instance.client.auth.signOut();
       await DatabaseService.instance.deleteAllRuns();
       await RunPhotoService.instance.deleteAllLocalFiles();
@@ -570,6 +668,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await RunPhotoService.instance.deleteAllLocalFiles();
       await DatabaseService.instance.clearPendingCloudDeletes();
       await DatabaseService.instance.deleteAllSnapshots();
+      await RunReminderService.instance.clear();
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
 
@@ -747,15 +846,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     // NOTIFICATIONS
                     _buildSectionHeader('NOTIFICATIONS'),
                     const SizedBox(height: 12),
-                    _buildCard(
-                      child: _buildSwitchRow(
-                        key: const Key('settings-social-push'),
-                        label: 'Social notifications',
-                        subtitle: 'New followers, cheers and comments',
-                        value: _socialPush,
-                        onChanged: _setSocialPush,
-                      ),
-                    ),
+                    _buildNotificationsCard(),
                     const SizedBox(height: 24),
 
                     // DEVICES

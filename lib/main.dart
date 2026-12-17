@@ -25,6 +25,7 @@ import 'theme/app_theme.dart';
 import 'theme/app_colors.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'services/push_router.dart';
+import 'services/run_reminder_service.dart';
 import 'utils/temperature_unit.dart';
 import 'utils/unit_utils.dart';
 
@@ -201,6 +202,7 @@ class _AppInitializerState extends State<AppInitializer> {
   /// [PushRouter] (cheer/comment → the run, follow → the profile).
   void _listenPushMessages() {
     PushRouter.start();
+    RunReminderService.instance.start();
   }
 
   Future<void> _initialize() async {
