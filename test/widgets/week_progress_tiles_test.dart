@@ -72,6 +72,31 @@ void main() {
     expect(find.text('Finish this week'), findsOneWidget);
   });
 
+  testWidgets('the streak tile says when a week was forgiven or lost', (
+    t,
+  ) async {
+    _size(t, 393);
+    Future<void> pump(int streak, {bool forgiven = false}) => t.pumpWidget(
+      _host(
+        WeekProgressTiles(
+          done: 0,
+          target: 3,
+          hasOpenRuns: true,
+          streakWeeks: streak,
+          lastWeekForgiven: forgiven,
+          hadStreak: true,
+        ),
+      ),
+    );
+    await pump(8, forgiven: true);
+    expect(find.text('Last week forgiven'), findsOneWidget);
+    await pump(9);
+    expect(find.text('good weeks in a row'), findsOneWidget);
+    await pump(0);
+    expect(find.text('Start a new one this week'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   for (final w in [320.0, 375.0]) {
     testWidgets('${w.toInt()}dp 2x: nothing overflows', (t) async {
       _size(t, w);

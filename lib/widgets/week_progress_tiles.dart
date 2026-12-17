@@ -25,6 +25,12 @@ class WeekProgressTiles extends StatelessWidget {
   /// Good weeks in a row (ConsistencyService).
   final int streakWeeks;
 
+  /// Last week was missed and forgiven.
+  final bool lastWeekForgiven;
+
+  /// There was a streak before, so zero means it ended.
+  final bool hadStreak;
+
   final VoidCallback? onRingTap;
 
   const WeekProgressTiles({
@@ -33,6 +39,8 @@ class WeekProgressTiles extends StatelessWidget {
     required this.target,
     required this.hasOpenRuns,
     required this.streakWeeks,
+    this.lastWeekForgiven = false,
+    this.hadStreak = false,
     this.onRingTap,
   });
 
@@ -138,14 +146,21 @@ class WeekProgressTiles extends StatelessWidget {
   Widget _streakTile(BuildContext context, double side) {
     final c = context.colors;
     final active = streakWeeks > 0;
-    final caption = !active
-        ? 'Finish this week'
-        : streakWeeks == 1
+    final inARow = streakWeeks == 1
         ? 'good week in a row'
         : 'good weeks in a row';
+    final caption = !active
+        ? (hadStreak ? 'Start a new one this week' : 'Finish this week')
+        : lastWeekForgiven
+        ? 'Last week forgiven'
+        : inARow;
     const flame = Icon(PhosphorIconsFill.flame, size: 44, color: Colors.white);
     return Semantics(
-      label: active ? '$streakWeeks $caption' : 'No streak yet. $caption',
+      label: !active
+          ? 'No streak yet. $caption'
+          : lastWeekForgiven
+          ? '$streakWeeks $inARow. $caption'
+          : '$streakWeeks $caption',
       excludeSemantics: true,
       child: _Tile(
         key: const Key('week-streak-tile'),

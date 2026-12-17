@@ -12,6 +12,7 @@ class ConsistencyData {
   final int runsThisWeek; // runs completed this week
   final int weeklyTarget; // user's target from onboarding
   final bool targetHitThisWeek; // whether target already hit this week
+  final bool lastWeekForgiven; // last week was missed but kept the streak
 
   const ConsistencyData({
     required this.currentStreak,
@@ -19,6 +20,7 @@ class ConsistencyData {
     required this.runsThisWeek,
     required this.weeklyTarget,
     required this.targetHitThisWeek,
+    this.lastWeekForgiven = false,
   });
 
   // Completion percentage 0.0 to 1.0
@@ -27,6 +29,9 @@ class ConsistencyData {
 }
 
 class ConsistencyService {
+  /// One missed week is forgiven in every run of this many.
+  static const forgiveEveryWeeks = 4;
+
   /// The user's runs-per-week target from onboarding / Settings (1–7).
   static Future<int> weeklyTarget() async {
     final prefs = await SharedPreferences.getInstance();
@@ -96,31 +101,29 @@ class ConsistencyService {
     };
     final targetHitThisWeek = goodWeeks.contains(thisWeek);
 
-    // Current week counts once it's good; before that the streak still
-    // stands on the weeks behind it.
-    var currentStreak = targetHitThisWeek ? 1 : 0;
-    for (var w = 1; w <= 52; w++) {
+    // Walk the finished weeks oldest first. A missed one is forgiven (adds
+    // nothing, keeps the streak) unless another was forgiven just before it.
+    var streak = 0;
+    var longestStreak = 0;
+    var sinceForgiven = forgiveEveryWeeks; // weeks since the last one
+    var monday = goodWeeks.fold(thisWeek, (a, b) => b.isBefore(a) ? b : a);
+    while (monday.isBefore(thisWeek)) {
+      sinceForgiven++;
+      if (goodWeeks.contains(monday)) {
+        streak++;
+      } else if (streak > 0 && sinceForgiven >= forgiveEveryWeeks) {
+        sinceForgiven = 0;
+      } else {
+        streak = 0;
+      }
+      if (streak > longestStreak) longestStreak = streak;
       // Calendar arithmetic, not Duration: a DST change must not shift it.
-      final monday = DateTime(
-        thisWeek.year,
-        thisWeek.month,
-        thisWeek.day - w * 7,
-      );
-      if (!goodWeeks.contains(monday)) break;
-      currentStreak++;
+      monday = DateTime(monday.year, monday.month, monday.day + 7);
     }
 
-    var longestStreak = 0;
-    var chain = 0;
-    DateTime? previous;
-    for (final monday in goodWeeks.toList()..sort()) {
-      final follows =
-          previous != null &&
-          monday == DateTime(previous.year, previous.month, previous.day + 7);
-      chain = follows ? chain + 1 : 1;
-      if (chain > longestStreak) longestStreak = chain;
-      previous = monday;
-    }
+    // The current week counts once it's good; until it ends it can't be
+    // missed.
+    final currentStreak = streak + (targetHitThisWeek ? 1 : 0);
     if (currentStreak > longestStreak) longestStreak = currentStreak;
 
     return ConsistencyData(
@@ -129,6 +132,7 @@ class ConsistencyService {
       runsThisWeek: runsThisWeek,
       weeklyTarget: weeklyTarget,
       targetHitThisWeek: targetHitThisWeek,
+      lastWeekForgiven: sinceForgiven == 0,
     );
   }
 

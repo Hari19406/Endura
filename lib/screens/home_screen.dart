@@ -2423,6 +2423,8 @@ class _HomeScreenState extends State<HomeScreen>
           target: weeklyTarget,
           hasOpenRuns: hasOpenRuns,
           streakWeeks: _consistencyData?.currentStreak ?? 0,
+          lastWeekForgiven: _consistencyData?.lastWeekForgiven ?? false,
+          hadStreak: (_consistencyData?.longestStreak ?? 0) > 0,
           onRingTap: _openPlanOverview,
         ),
       ],

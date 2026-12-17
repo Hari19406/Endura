@@ -122,16 +122,50 @@ void main() {
     expect(hit.currentStreak, 3);
   });
 
-  test('a missed week ends the current streak but keeps the best', () {
-    final s = _compute([
+  test('one missed week is forgiven: it keeps the streak, adds nothing', () {
+    final dates = [
       ..._week(4, _full),
       ..._week(3, _full),
       ..._week(2, _full),
       ..._week(1, [0, 3, 6]),
+    ];
+    final s = _compute(dates);
+    expect(s.currentStreak, 3);
+    expect(s.longestStreak, 3);
+    expect(s.lastWeekForgiven, isTrue);
+
+    final next = _compute([...dates, ..._week(0, _full)]);
+    expect(next.currentStreak, 4);
+    expect(next.lastWeekForgiven, isTrue);
+  });
+
+  test('a second missed week in four ends the streak, best is kept', () {
+    final s = _compute([
+      ..._week(5, _full),
+      ..._week(4, _full),
+      ..._week(3, _full),
+      // Week 2 missed (forgiven), week 1 missed again (not).
       ..._week(0, [0]),
     ]);
     expect(s.currentStreak, 0);
     expect(s.longestStreak, 3);
+    expect(s.lastWeekForgiven, isFalse);
+  });
+
+  test('forgiven again only once three weeks have passed', () {
+    // Oldest first: good, missed, good, good, good, missed.
+    final ok = _compute([
+      for (final w in [6, 4, 3, 2]) ..._week(w, _full),
+    ]);
+    expect(ok.currentStreak, 4);
+    expect(ok.lastWeekForgiven, isTrue);
+
+    // Good, missed, good, good, missed: one week too soon.
+    final soon = _compute([
+      for (final w in [5, 3, 2]) ..._week(w, _full),
+    ]);
+    expect(soon.currentStreak, 0);
+    expect(soon.longestStreak, 3);
   });
 
   test('two runs on one day count as one run day', () {
@@ -147,6 +181,7 @@ void main() {
     // Weeks of 14 Sep … 12 Oct: their keys ("2026-9-28", "2026-10-5") sort
     // out of order as strings.
     final s = _compute([for (var w = 7; w >= 3; w--) ..._week(w, _full)]);
+    // Two missed weeks since (only the first is forgiven).
     expect(_monday(7), DateTime(2026, 9, 14));
     expect(s.currentStreak, 0);
     expect(s.longestStreak, 5);
