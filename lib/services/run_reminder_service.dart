@@ -4,6 +4,9 @@
 // days in the next two weeks. No server: every refresh (Home load, a settings
 // change) throws the old set away and writes a new one. If the app isn't opened
 // for two weeks they simply run out, so we never nag forever.
+//
+// Also the Sunday evening "your week" notification: one at a time, written only
+// once a run has happened that week, so an empty week gets no nudge.
 
 import 'dart:async';
 
@@ -25,6 +28,7 @@ import '../utils/plan_calendar.dart';
 import '../utils/unit_utils.dart';
 import 'analytics_service.dart';
 import 'revenue_cat_service.dart';
+import 'week_report_service.dart';
 
 /// One reminder to be scheduled.
 @immutable
@@ -33,11 +37,42 @@ class RunReminder {
   final String title;
   final String body;
 
+  /// [kWeekReportPayload] on the Sunday one; null on run-day reminders.
+  final String? payload;
+
   const RunReminder({
     required this.at,
     required this.title,
     required this.body,
+    this.payload,
   });
+}
+
+const String kWeekReportPayload = 'week_report';
+
+/// Sunday evening.
+const int kWeekReportHour = 19;
+
+/// The Sunday notification for [report], worded from what is true so far.
+RunReminder weekReportReminder(WeekReport report, DateTime at) {
+  // Only the day count is still true on Sunday if nothing else changes.
+  final oneLeft = !report.earned && report.weeklyTarget - report.runDays == 1;
+  final (title, body) = report.earned
+      ? (
+          'You earned this week',
+          report.streakWeeks > 1
+              ? '${report.streakWeeks} weeks in a row. Come and see it.'
+              : 'Come and see it.',
+        )
+      : oneLeft
+      ? ('One run left this week', 'See where you are.')
+      : ('Your week is ready', 'See how it went.');
+  return RunReminder(
+    at: at,
+    title: title,
+    body: body,
+    payload: kWeekReportPayload,
+  );
 }
 
 /// How far ahead reminders are written.
@@ -127,8 +162,9 @@ String _runName(WorkoutIntent? intent) => switch (intent) {
 
 /// The phone's notification system, so tests can stand in for it.
 abstract class ReminderNotifier {
-  /// Returns true when the app was opened by tapping a reminder.
-  Future<bool> init(VoidCallback onTap);
+  /// [onTap] gets the tapped notification's payload, including the one that
+  /// opened the app.
+  Future<void> init(void Function(String? payload) onTap);
   Future<bool> requestPermission();
   Future<bool> isAllowed();
   Future<void> schedule(int id, RunReminder reminder);
@@ -148,7 +184,7 @@ class _PluginNotifier implements ReminderNotifier {
       >();
 
   @override
-  Future<bool> init(VoidCallback onTap) async {
+  Future<void> init(void Function(String? payload) onTap) async {
     tz_data.initializeTimeZones();
     await _plugin.initialize(
       settings: const InitializationSettings(
@@ -160,10 +196,12 @@ class _PluginNotifier implements ReminderNotifier {
           requestSoundPermission: false,
         ),
       ),
-      onDidReceiveNotificationResponse: (_) => onTap(),
+      onDidReceiveNotificationResponse: (r) => onTap(r.payload),
     );
     final launch = await _plugin.getNotificationAppLaunchDetails();
-    return launch?.didNotificationLaunchApp ?? false;
+    if (launch?.didNotificationLaunchApp ?? false) {
+      onTap(launch?.notificationResponse?.payload);
+    }
   }
 
   @override
@@ -192,15 +230,23 @@ class _PluginNotifier implements ReminderNotifier {
     body: reminder.body,
     // A one-off instant, so UTC is exact; no device time-zone name needed.
     scheduledDate: tz.TZDateTime.from(reminder.at, tz.UTC),
-    notificationDetails: const NotificationDetails(
-      android: AndroidNotificationDetails(
-        'run_reminders',
-        'Run reminders',
-        channelDescription: 'A nudge on your run days',
-        importance: Importance.defaultImportance,
-      ),
-      iOS: DarwinNotificationDetails(),
+    notificationDetails: NotificationDetails(
+      android: reminder.payload == kWeekReportPayload
+          ? const AndroidNotificationDetails(
+              'week_report',
+              'Sunday report',
+              channelDescription: 'Your week, on Sunday evening',
+              importance: Importance.defaultImportance,
+            )
+          : const AndroidNotificationDetails(
+              'run_reminders',
+              'Run reminders',
+              channelDescription: 'A nudge on your run days',
+              importance: Importance.defaultImportance,
+            ),
+      iOS: const DarwinNotificationDetails(),
     ),
+    payload: reminder.payload,
     // Inexact: may arrive a few minutes late, needs no exact-alarm access.
     androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
   );
@@ -210,8 +256,15 @@ class _PluginNotifier implements ReminderNotifier {
 }
 
 class RunReminderService {
-  RunReminderService({ReminderNotifier? notifier})
-    : _notifier = notifier ?? _PluginNotifier();
+  RunReminderService({
+    ReminderNotifier? notifier,
+    Future<WeekReport?> Function(DateTime now, DateTime monday)? loadReport,
+  }) : _notifier = notifier ?? _PluginNotifier(),
+       _loadReport =
+           loadReport ??
+           ((now, monday) => loadWeekReport(now: now, weekMonday: monday));
+
+  final Future<WeekReport?> Function(DateTime now, DateTime monday) _loadReport;
 
   /// Replaceable so screen tests can use a fake phone.
   static RunReminderService instance = RunReminderService();
@@ -219,6 +272,8 @@ class RunReminderService {
   static const enabledKey = 'run_reminder_on';
   static const minutesKey = 'run_reminder_minutes';
   static const askedKey = 'run_reminder_asked';
+  static const weekReportKey = 'week_report_on';
+  static const _weekReportId = 7100;
   static const TimeOfDay defaultTime = TimeOfDay(hour: 7, minute: 0);
 
   /// One notification id per day in the window.
@@ -230,6 +285,10 @@ class RunReminderService {
   final ValueNotifier<int> openRequests = ValueNotifier(0);
   bool _openPending = false;
 
+  /// The same for the Sunday notification.
+  final ValueNotifier<int> reportRequests = ValueNotifier(0);
+  bool _reportPending = false;
+
   Future<void>? _started;
   Future<void> _queue = Future.value();
   MaterializedPlan? _lastPlan;
@@ -239,7 +298,7 @@ class RunReminderService {
 
   Future<void> _start() async {
     try {
-      if (await _notifier.init(_onTap)) _onTap();
+      await _notifier.init(_onTap);
       // Pro can arrive after the first scheduling; the wording depends on it.
       RevenueCatService.isProNotifier.addListener(() {
         final plan = _lastPlan;
@@ -250,7 +309,12 @@ class RunReminderService {
     }
   }
 
-  void _onTap() {
+  void _onTap(String? payload) {
+    if (payload == kWeekReportPayload) {
+      _reportPending = true;
+      reportRequests.value++;
+      return;
+    }
     _openPending = true;
     openRequests.value++;
     unawaited(Analytics.runReminderOpened());
@@ -265,8 +329,62 @@ class RunReminderService {
     return pending;
   }
 
+  bool get hasReportRequest => _reportPending;
+
+  /// True once per tap.
+  bool takeReportRequest() {
+    final pending = _reportPending;
+    _reportPending = false;
+    return pending;
+  }
+
   Future<bool> isEnabled() async =>
       (await SharedPreferences.getInstance()).getBool(enabledKey) ?? false;
+
+  /// Follows the run reminders until the athlete chooses for themselves.
+  Future<bool> isWeekReportEnabled() async =>
+      (await SharedPreferences.getInstance()).getBool(weekReportKey) ??
+      await isEnabled();
+
+  /// False when turning it on and the phone refuses notifications.
+  Future<bool> setWeekReport(bool on) async {
+    if (on) {
+      try {
+        await start();
+        if (!await _notifier.requestPermission()) return false;
+      } catch (e) {
+        debugPrint('[RunReminder] permission request failed: $e');
+        return false;
+      }
+    }
+    await (await SharedPreferences.getInstance()).setBool(weekReportKey, on);
+    unawaited(Analytics.weekReportToggled(on: on));
+    await (on ? refreshWeekReport() : _cancelWeekReport());
+    return true;
+  }
+
+  /// Rewrites this Sunday's notification from the runs on the phone.
+  Future<void> refreshWeekReport({DateTime? now}) => _enqueue(() async {
+    if (!await isWeekReportEnabled()) return;
+    await start();
+    final at = now ?? DateTime.now();
+    final monday = PlanCalendar.mondayOf(at);
+    final sunday = DateTime(
+      monday.year,
+      monday.month,
+      monday.day + 6,
+      kWeekReportHour,
+    );
+    final report = sunday.isAfter(at) ? await _loadReport(at, monday) : null;
+    await _notifier.cancel(_weekReportId);
+    if (report == null) return;
+    await _notifier.schedule(_weekReportId, weekReportReminder(report, sunday));
+  });
+
+  Future<void> _cancelWeekReport() => _enqueue(() async {
+    await start();
+    await _notifier.cancel(_weekReportId);
+  });
 
   Future<TimeOfDay> reminderTime() async {
     final minutes = (await SharedPreferences.getInstance()).getInt(minutesKey);
@@ -316,6 +434,7 @@ class RunReminderService {
     await (await SharedPreferences.getInstance()).setBool(enabledKey, true);
     unawaited(Analytics.runReminderToggled(on: true));
     await refreshFromStore();
+    await refreshWeekReport();
     return true;
   }
 
@@ -323,6 +442,7 @@ class RunReminderService {
     await (await SharedPreferences.getInstance()).setBool(enabledKey, false);
     unawaited(Analytics.runReminderToggled(on: false));
     await cancelAll();
+    if (!await isWeekReportEnabled()) await _cancelWeekReport();
   }
 
   Future<void> setTime(TimeOfDay time) async {
@@ -335,8 +455,11 @@ class RunReminderService {
 
   /// Sign-out and account deletion: nothing may fire for the next person.
   Future<void> clear() async {
-    await (await SharedPreferences.getInstance()).remove(enabledKey);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(enabledKey);
+    await prefs.remove(weekReportKey);
     await cancelAll();
+    await _cancelWeekReport();
   }
 
   Future<void> cancelAll() {

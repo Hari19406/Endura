@@ -380,6 +380,18 @@ class Analytics {
 
   static Future<void> runReminderOpened() => capture('run_reminder_opened');
 
+  /// The weekly "earned week" screen; [source] is 'home' or 'notification'.
+  static Future<void> weekReportOpened({
+    required String source,
+    required bool earned,
+  }) => capture(
+    'week_report_opened',
+    properties: {'source': source, 'earned': earned},
+  );
+
+  static Future<void> weekReportToggled({required bool on}) =>
+      capture('week_report_toggled', properties: {'on': on});
+
   /// The one-time "want reminders?" sheet was answered.
   static Future<void> runReminderAsked({required bool accepted}) =>
       capture('run_reminder_asked', properties: {'accepted': accepted});

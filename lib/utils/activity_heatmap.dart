@@ -52,6 +52,9 @@ class ActivityHeatmapData {
   /// Mondays of weeks whose planned runs were all done.
   final Set<DateTime> completedPlanWeeks;
 
+  /// Weeks earned before a target change (ConsistencyService.earnedDays).
+  final Map<DateTime, int> earnedDays;
+
   const ActivityHeatmapData._({
     required this.firstMonday,
     required this.weekCount,
@@ -60,6 +63,7 @@ class ActivityHeatmapData {
     required this.fullKm,
     required this.streak,
     required this.completedPlanWeeks,
+    required this.earnedDays,
   });
 
   /// [weekCount] = 53 shows the current week plus the 52 before it.
@@ -69,6 +73,7 @@ class ActivityHeatmapData {
     required int weeklyTarget,
     int weekCount = 53,
     Set<DateTime> completedPlanWeeks = const {},
+    Map<DateTime, int> earnedDays = const {},
   }) {
     final today = dateOnly(now);
     final firstMonday = addDays(mondayOf(today), -7 * (weekCount - 1));
@@ -103,8 +108,10 @@ class ActivityHeatmapData {
         now: now,
         weeklyTarget: weeklyTarget,
         completedPlanWeeks: completedPlanWeeks,
+        earnedDays: earnedDays,
       ),
       completedPlanWeeks: completedPlanWeeks,
+      earnedDays: earnedDays,
     );
   }
 
@@ -139,7 +146,8 @@ class ActivityHeatmapData {
 
   bool weekHit(int week) =>
       daysRunInWeek(week) >= streak.weeklyTarget ||
-      completedPlanWeeks.contains(dayAt(week, 0));
+      completedPlanWeeks.contains(dayAt(week, 0)) ||
+      streak.goodWeeks.contains(dayAt(week, 0));
 
   /// Most recent day with a run, or null.
   DateTime? get lastActiveDay =>

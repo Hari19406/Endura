@@ -68,6 +68,7 @@ class _MainScreenState extends State<MainScreen> {
     // The You tab shows the user's profile photo.
     ProfileService.instance.refreshMyAvatar();
     RunReminderService.instance.openRequests.addListener(_onReminderTapped);
+    RunReminderService.instance.reportRequests.addListener(_onReminderTapped);
   }
 
   /// A tapped run reminder lands on the Coach tab, unless a run is going or
@@ -81,6 +82,9 @@ class _MainScreenState extends State<MainScreen> {
   @override
   void dispose() {
     RunReminderService.instance.openRequests.removeListener(_onReminderTapped);
+    RunReminderService.instance.reportRequests.removeListener(
+      _onReminderTapped,
+    );
     _freeRunSignal.dispose();
     _pageController.dispose();
     super.dispose();

@@ -13,6 +13,9 @@ class ConsistencyData {
   final int weeklyTarget; // user's target from onboarding
   final bool targetHitThisWeek; // whether target already hit this week
   final bool lastWeekForgiven; // last week was missed but kept the streak
+  final Set<DateTime> goodWeeks; // Mondays of every earned week
+  final Set<DateTime> forgivenWeeks; // missed Mondays that kept a streak
+  final Map<DateTime, int> runDaysByWeek; // Monday to days run
 
   const ConsistencyData({
     required this.currentStreak,
@@ -21,6 +24,9 @@ class ConsistencyData {
     required this.weeklyTarget,
     required this.targetHitThisWeek,
     this.lastWeekForgiven = false,
+    this.goodWeeks = const {},
+    this.forgivenWeeks = const {},
+    this.runDaysByWeek = const {},
   });
 
   // Completion percentage 0.0 to 1.0
@@ -31,6 +37,48 @@ class ConsistencyData {
 class ConsistencyService {
   /// One missed week is forgiven in every run of this many.
   static const forgiveEveryWeeks = 4;
+
+  static const earnedWeeksKey = 'earned_weeks';
+
+  /// Weeks already earned, as Monday to the run days it took. Kept so raising
+  /// the weekly target (or replacing the plan) can't take a week away.
+  static Future<Map<DateTime, int>> earnedDays() async {
+    final prefs = await SharedPreferences.getInstance();
+    final out = <DateTime, int>{};
+    for (final entry in prefs.getStringList(earnedWeeksKey) ?? const []) {
+      final parts = entry.split(':');
+      final monday = DateTime.tryParse(parts.first);
+      final days = parts.length == 2 ? int.tryParse(parts.last) : null;
+      if (monday != null && days != null && days > 0) out[monday] = days;
+    }
+    return out;
+  }
+
+  /// For sign-out: the next person earns their own.
+  static Future<void> forgetEarnedWeeks() async =>
+      (await SharedPreferences.getInstance()).remove(earnedWeeksKey);
+
+  static Future<void> _remember(
+    Map<DateTime, int> known,
+    ConsistencyData data,
+  ) async {
+    final added = <DateTime, int>{};
+    for (final monday in data.goodWeeks) {
+      final ran = data.runDaysByWeek[monday] ?? 0;
+      if (ran == 0 || known.containsKey(monday)) continue;
+      added[monday] = ran < data.weeklyTarget ? ran : data.weeklyTarget;
+    }
+    if (added.isEmpty) return;
+    String key(DateTime d) =>
+        '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}';
+    await (await SharedPreferences.getInstance()).setStringList(
+      earnedWeeksKey,
+      [
+        for (final e in {...known, ...added}.entries)
+          '${key(e.key)}:${e.value}',
+      ],
+    );
+  }
 
   /// The user's runs-per-week target from onboarding / Settings (1–7).
   static Future<int> weeklyTarget() async {
@@ -45,12 +93,16 @@ class ConsistencyService {
     final target = await weeklyTarget();
     final allRuns = await DatabaseService.instance.getAllRuns();
     final now = DateTime.now();
-    return fromRunDates(
+    final earned = await earnedDays();
+    final data = fromRunDates(
       allRuns.map((r) => r.date),
       now: now,
       weeklyTarget: target,
       completedPlanWeeks: completedPlanWeeks(plan, now: now),
+      earnedDays: earned,
     );
+    await _remember(earned, data);
+    return data;
   }
 
   /// Mondays of the [plan] weeks whose planned runs are all done.
@@ -83,6 +135,7 @@ class ConsistencyService {
     required DateTime now,
     required int weeklyTarget,
     Set<DateTime> completedPlanWeeks = const {},
+    Map<DateTime, int> earnedDays = const {},
   }) {
     // Unique days run per Monday week, so two runs on one day count once.
     final daysByWeek = <DateTime, Set<int>>{};
@@ -96,7 +149,9 @@ class ConsistencyService {
     final runsThisWeek = daysByWeek[thisWeek]?.length ?? 0;
     final goodWeeks = <DateTime>{
       for (final e in daysByWeek.entries)
-        if (e.value.length >= weeklyTarget) e.key,
+        if (e.value.length >= weeklyTarget ||
+            (earnedDays[e.key] != null && e.value.length >= earnedDays[e.key]!))
+          e.key,
       ...completedPlanWeeks.map(_getWeekStart),
     };
     final targetHitThisWeek = goodWeeks.contains(thisWeek);
@@ -106,6 +161,7 @@ class ConsistencyService {
     var streak = 0;
     var longestStreak = 0;
     var sinceForgiven = forgiveEveryWeeks; // weeks since the last one
+    final forgiven = <DateTime>{};
     var monday = goodWeeks.fold(thisWeek, (a, b) => b.isBefore(a) ? b : a);
     while (monday.isBefore(thisWeek)) {
       sinceForgiven++;
@@ -113,6 +169,7 @@ class ConsistencyService {
         streak++;
       } else if (streak > 0 && sinceForgiven >= forgiveEveryWeeks) {
         sinceForgiven = 0;
+        forgiven.add(monday);
       } else {
         streak = 0;
       }
@@ -133,6 +190,11 @@ class ConsistencyService {
       weeklyTarget: weeklyTarget,
       targetHitThisWeek: targetHitThisWeek,
       lastWeekForgiven: sinceForgiven == 0,
+      goodWeeks: goodWeeks,
+      forgivenWeeks: forgiven,
+      runDaysByWeek: {
+        for (final e in daysByWeek.entries) e.key: e.value.length,
+      },
     );
   }
 

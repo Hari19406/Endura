@@ -157,6 +157,7 @@ class _YouScreenState extends State<YouScreen>
       final bestEfforts = await DatabaseService.instance.getAllCategoryPRs();
       final weeklyTarget = await ConsistencyService.weeklyTarget();
       final plan = await PlanStore.instance.load();
+      final earnedDays = await ConsistencyService.earnedDays();
 
       // ── Athlete identity header ──────────────────────────────────────────
       // Isolated: a Supabase hiccup here must not abort the whole load and
@@ -242,7 +243,7 @@ class _YouScreenState extends State<YouScreen>
           _upNext = achieveEngine.upcoming();
           _newAchievements = newlyUnlocked;
           _runRecords = records;
-          _heatmap = _buildHeatmap(records, weeklyTarget, plan);
+          _heatmap = _buildHeatmap(records, weeklyTarget, plan, earnedDays);
           _trendRuns = trendRuns;
           _weatherRuns = weatherRuns;
           _runHistory = runs;
@@ -326,6 +327,7 @@ class _YouScreenState extends State<YouScreen>
     List<RunRecord> records,
     int target,
     MaterializedPlan? plan,
+    Map<DateTime, int> earnedDays,
   ) => ActivityHeatmapData.build(
     runs: [
       for (final r in records)
@@ -337,6 +339,7 @@ class _YouScreenState extends State<YouScreen>
       plan,
       now: DateTime.now(),
     ),
+    earnedDays: earnedDays,
   );
 
   void _navigateToSettings() {

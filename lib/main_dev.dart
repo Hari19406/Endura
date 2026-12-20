@@ -51,6 +51,8 @@ import 'dev/feed_previews.dart';
 import 'widgets/rpe_input_widget.dart';
 import 'widgets/run_photos_section.dart';
 import 'screens/run_celebration_screen.dart';
+import 'screens/week_report_screen.dart';
+import 'services/week_report_service.dart';
 import 'services/best_efforts_service.dart';
 import 'services/user_name_service.dart';
 import 'services/cloud_sync_service.dart';
@@ -258,6 +260,50 @@ ReferralService _sampleReferralService() {
         ],
       },
     },
+  );
+}
+
+/// A sample week for the earned-week screen (the real one needs a Sunday).
+WeekReport _sampleWeek(WeekOutcome outcome) {
+  final earned = outcome == WeekOutcome.earned;
+  final monday = weekReportMonday(DateTime.now());
+  return WeekReport(
+    weekMonday: monday,
+    weekOver: false,
+    outcome: outcome,
+    ringDone: earned ? 4 : (outcome == WeekOutcome.oneLeft ? 2 : 1),
+    ringGoal: earned ? 4 : 3,
+    planComplete: earned,
+    streakWeeks: earned ? 6 : 5,
+    runDays: earned ? 4 : (outcome == WeekOutcome.oneLeft ? 2 : 1),
+    weeklyTarget: earned ? 4 : 3,
+    runCount: earned ? 4 : (outcome == WeekOutcome.oneLeft ? 2 : 1),
+    distanceKm: earned ? 26 : (outcome == WeekOutcome.oneLeft ? 13 : 4),
+    movingSeconds: earned
+        ? 9660
+        : (outcome == WeekOutcome.oneLeft ? 5160 : 1680),
+    highlight: switch (outcome) {
+      WeekOutcome.earned => const WeekHighlight(
+        HighlightKind.newBest,
+        category: DistanceCategory.k5,
+        seconds: 1634,
+      ),
+      WeekOutcome.oneLeft => const WeekHighlight(
+        HighlightKind.longestRun,
+        km: 8,
+      ),
+      _ => const WeekHighlight(HighlightKind.total, runs: 23, km: 142),
+    },
+    shelf: [
+      for (var i = 5; i >= 0; i--)
+        ShelfWeek(
+          DateTime(monday.year, monday.month, monday.day - 7 * i),
+          i == 0
+              ? (earned ? ShelfState.won : ShelfState.open)
+              : (i == 3 ? ShelfState.forgiven : ShelfState.won),
+        ),
+    ],
+    next: const NextWeek(runs: 4, km: 29, longKm: 14),
   );
 }
 
@@ -471,6 +517,21 @@ final List<_DevSection> _menu = [
         pace: '--:--',
         type: 'free',
       ),
+    ),
+  ]),
+  _DevSection('Sunday report', [
+    _DevEntry(
+      'Week earned',
+      (_) => WeekReportScreen(report: _sampleWeek(WeekOutcome.earned)),
+      subtitle: 'Ribbon, medal, new best and your weeks',
+    ),
+    _DevEntry(
+      'One run short',
+      (_) => WeekReportScreen(report: _sampleWeek(WeekOutcome.oneLeft)),
+    ),
+    _DevEntry(
+      'Quiet week',
+      (_) => WeekReportScreen(report: _sampleWeek(WeekOutcome.other)),
     ),
   ]),
   _DevSection('Components', [

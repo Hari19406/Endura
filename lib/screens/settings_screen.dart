@@ -9,6 +9,7 @@ import '../utils/database_service.dart';
 import '../services/cloud_sync_service.dart';
 import '../services/run_photo_service.dart';
 import '../services/push_notification_service.dart';
+import '../services/consistency_service.dart';
 import '../services/run_reminder_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../services/training_days_service.dart';
@@ -137,6 +138,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _useFahrenheit = TemperatureUnit.useFahrenheitNotifier.value;
   bool _socialPush = true;
   bool _runReminders = false;
+  bool _weekReportOn = false;
   bool _remindersBlocked = false;
   TimeOfDay _reminderTime = RunReminderService.defaultTime;
 
@@ -372,9 +374,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final reminders = RunReminderService.instance;
     final on = await reminders.isEnabled();
     final time = await reminders.reminderTime();
-    final blocked = on && !await reminders.isAllowed();
+    final weekReport = await reminders.isWeekReportEnabled();
+    final blocked = (on || weekReport) && !await reminders.isAllowed();
     if (!mounted) return;
     setState(() {
+      _weekReportOn = weekReport;
       _runReminders = on;
       _reminderTime = time;
       _remindersBlocked = blocked;
@@ -387,10 +391,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _runReminders = on;
       _remindersBlocked = false;
     });
-    if (!on) return RunReminderService.instance.disable();
-    final granted = await RunReminderService.instance.enable();
-    if (granted || !mounted) return;
+    final granted = on
+        ? await RunReminderService.instance.enable()
+        : await RunReminderService.instance.disable().then((_) => true);
+    // The Sunday report follows this switch until it has been set itself.
+    final weekReport = await RunReminderService.instance.isWeekReportEnabled();
+    if (!mounted) return;
+    setState(() => _weekReportOn = weekReport);
+    if (granted) return;
     setState(() => _runReminders = false);
+    _showNotificationsBlocked();
+  }
+
+  Future<void> _setWeekReport(bool on) async {
+    HapticFeedback.lightImpact();
+    setState(() => _weekReportOn = on);
+    if (await RunReminderService.instance.setWeekReport(on) || !mounted) return;
+    setState(() => _weekReportOn = false);
+    _showNotificationsBlocked();
+  }
+
+  void _showNotificationsBlocked() {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -446,6 +467,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ],
+          Divider(height: 24, color: c.divider),
+          _buildSwitchRow(
+            key: const Key('settings-week-report'),
+            label: 'Sunday report',
+            subtitle:
+                'Your week, Sundays at '
+                '${const TimeOfDay(hour: kWeekReportHour, minute: 0).format(context)}',
+            value: _weekReportOn,
+            onChanged: _setWeekReport,
+          ),
           Divider(height: 24, color: c.divider),
           _buildSwitchRow(
             key: const Key('settings-social-push'),
@@ -529,6 +560,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await CloudSyncService.instance.syncPendingRuns();
       await PushNotificationService.instance.clearOnSignOut();
       await RunReminderService.instance.clear();
+      await ConsistencyService.forgetEarnedWeeks();
       await Supabase.instance.client.auth.signOut();
       await DatabaseService.instance.deleteAllRuns();
       await RunPhotoService.instance.deleteAllLocalFiles();

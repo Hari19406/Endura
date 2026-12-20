@@ -31,6 +31,10 @@ import '../screens/pre_run_briefing_screen.dart';
 import 'calendar_day_status.dart';
 import '../services/consistency_service.dart';
 import '../services/run_reminder_service.dart';
+import '../services/week_report_service.dart';
+import '../widgets/week_report_card.dart';
+import 'run_celebration_screen.dart' show slideUpRoute;
+import 'week_report_screen.dart';
 import '../utils/refreshable.dart';
 import '../services/coach_message_builder.dart' as message;
 import '../engines/planner/weekly_generator.dart';
@@ -679,6 +683,9 @@ class _HomeScreenState extends State<HomeScreen>
   );
   List<int> _trainingDayIndices = const [];
   ConsistencyData? _consistencyData;
+
+  /// Sunday and Monday only, and only after a week with a run in it.
+  WeekReport? _weekReport;
   EngineMemory? _engineMemory;
 
   /// The current week's materialized data — reused from the same
@@ -755,6 +762,9 @@ class _HomeScreenState extends State<HomeScreen>
     UserNameService.nameNotifier.addListener(_onNameChanged);
     NotificationsService.instance.seenTick.addListener(_loadPendingRequests);
     RunReminderService.instance.openRequests.addListener(_openFromReminder);
+    RunReminderService.instance.reportRequests.addListener(
+      _openReportFromNotification,
+    );
   }
 
   void _onNameChanged() {
@@ -787,6 +797,9 @@ class _HomeScreenState extends State<HomeScreen>
     UnitUtils.useMilesNotifier.removeListener(_onUnitPrefChanged);
     UserNameService.nameNotifier.removeListener(_onNameChanged);
     RunReminderService.instance.openRequests.removeListener(_openFromReminder);
+    RunReminderService.instance.reportRequests.removeListener(
+      _openReportFromNotification,
+    );
     _reminderAskTimer?.cancel();
     super.dispose();
   }
@@ -1109,6 +1122,14 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       _consistencyData = await ConsistencyService.compute(plan: _thisWeekPlan);
+      try {
+        _weekReport = isWeekReportDay(DateTime.now())
+            ? await loadWeekReport()
+            : null;
+      } catch (e) {
+        debugPrint('[HomeScreen] week report skipped: $e');
+        _weekReport = null;
+      }
       // Reached the end: clears a give-up the 15 s watchdog set while this
       // load was still running, so the late result replaces the error card.
       _loadFailed = false;
@@ -1130,6 +1151,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (mounted) _settleLoadingScreen();
       _syncReminders();
       _openFromReminder();
+      _openReportFromNotification();
       _scheduleReminderAsk();
     }
 
@@ -1220,6 +1242,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// load leaves the ones already scheduled alone.
   void _syncReminders() {
     if (_loadFailed || !mounted) return;
+    unawaited(RunReminderService.instance.refreshWeekReport());
     if (_engineMemory?.hasRacePlan != true) {
       unawaited(RunReminderService.instance.cancelAll());
     } else if (_thisWeekPlan != null) {
@@ -1241,6 +1264,44 @@ class _HomeScreenState extends State<HomeScreen>
       _openTodaysWorkout();
     });
   }
+
+  Future<void> _openWeekReport(
+    WeekReport report, {
+    required String source,
+  }) async {
+    unawaited(
+      Analytics.weekReportOpened(source: source, earned: report.earned),
+    );
+    await Navigator.push(
+      context,
+      slideUpRoute<void>((_) => WeekReportScreen(report: report)),
+    );
+  }
+
+  /// A tapped Sunday notification opens the week, once Home has loaded and
+  /// nothing else is on top.
+  void _openReportFromNotification() {
+    final reminders = RunReminderService.instance;
+    if (!mounted || !reminders.hasReportRequest || _isLoading) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || !reminders.takeReportRequest()) return;
+      if (Navigator.of(context).canPop()) return;
+      final report = await loadWeekReport();
+      if (report == null || !mounted || Navigator.of(context).canPop()) return;
+      await _openWeekReport(report, source: 'notification');
+    });
+  }
+
+  Widget _buildWeekReportCard(WeekReport report) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: WeekReportCard(
+      report: report,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        _openWeekReport(report, source: 'home');
+      },
+    ),
+  );
 
   /// Asks once whether to turn run reminders on, a moment after the plan is
   /// on screen.
@@ -1889,6 +1950,7 @@ class _HomeScreenState extends State<HomeScreen>
               else if (_loadFailed && _engineMemory?.hasRacePlan != true)
                 _buildLoadError()
               else if (_engineMemory?.hasRacePlan != true) ...[
+                if (_weekReport != null) _buildWeekReportCard(_weekReport!),
                 BuildPlanHeroCard(onStartPlan: _onStartNewPlan),
                 const SizedBox(height: 12),
                 const CoachPrinciplesCard(),
@@ -2418,6 +2480,7 @@ class _HomeScreenState extends State<HomeScreen>
       children: [
         weekCard,
         const SizedBox(height: 12),
+        if (_weekReport != null) _buildWeekReportCard(_weekReport!),
         WeekProgressTiles(
           done: runsThisWeek,
           target: weeklyTarget,
