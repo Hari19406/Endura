@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
+import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,7 +10,7 @@ import 'package:latlong2/latlong.dart';
 import 'dart:async';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'foreground_task_handler.dart';
-import 'dart:math' show sin, cos, atan2;
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 import '../utils/database_service.dart';
 import '../screens/run_screen_summary.dart';
@@ -50,6 +52,9 @@ import '../utils/plan_access.dart';
 import '../utils/unit_utils.dart';
 import '../widgets/ambient_scaffold.dart';
 import '../widgets/map_attribution.dart';
+import '../widgets/run_map_heading.dart';
+import '../widgets/run_stat_row.dart';
+import '../utils/map_heading.dart';
 
 enum RunMode { warmup, mainSet, cooldown }
 
@@ -183,15 +188,51 @@ class _RunScreenState extends State<RunScreen>
   final MapController _mapController = MapController();
   final List<LatLng> _routePoints = [];
   LatLng? _currentLocation;
-  double _currentBearing = 0.0;
-  double _smoothedBearing = 0.0;
-  LatLng? _lastCameraCenter;
-  final double _cameraMovementThreshold = 15.0;
   bool _userHasPannedMap = false;
 
-  late final AnimationController _cameraAnimController;
-  Animation<double>? _cameraLatAnim;
-  Animation<double>? _cameraLngAnim;
+  // ── Heading-up map ────────────────────────────────────────────────────────
+  // A per-frame ticker eases the heading, the dot position and the camera, so
+  // the map turns smoothly instead of stepping once per GPS fix.
+
+  /// Where the dot sits on the map, as a fraction of the map height from the
+  /// top (the camera centre is shifted ahead so you see more road in front).
+  static const double _dotScreenFraction = 0.62;
+
+  /// Seconds for the heading-up / north-up rotation blend.
+  static const double _orientBlendSeconds = 0.6;
+
+  final HeadingSmoother _headingSmoother = HeadingSmoother();
+  final ValueNotifier<MapHeadingFrame?> _mapFrame = ValueNotifier(null);
+  StreamSubscription<CompassEvent>? _compassSub;
+  DateTime? _lastCompassAt;
+  DateTime? _lastCourseAt;
+  Ticker? _mapTicker;
+  Duration _lastMapTick = Duration.zero;
+  bool _mapReady = false;
+  bool _northUp = false;
+
+  /// 1 = heading-up, 0 = north-up; moves linearly, eased when applied.
+  double _orientBlend = 1.0;
+  double _shownHeading = 0.0;
+  LatLng? _displayPos;
+  LatLng? _fixPos;
+  DateTime _fixAt = DateTime.now();
+  double _fixEastMps = 0.0;
+  double _fixNorthMps = 0.0;
+  LatLng? _lastFollowCenter;
+  LatLng? _lastAppliedCenter;
+  double _lastAppliedRotation = double.nan;
+  // Pointer bookkeeping so a pinch is never mistaken for a drag: the first
+  // finger of a pinch lands slightly before the second and would otherwise
+  // look like a one-finger pan and pause following.
+  int _pointersDown = 0;
+  bool _multiTouchGesture = false;
+  double _dragTravel = 0.0;
+  static const double _dragPauseThreshold = 10.0;
+
+  /// True right after follow resumes: the map turns back to the heading over
+  /// a fraction of a second instead of snapping.
+  bool _easeRotationBack = false;
   final _kalmanLat = _KalmanFilter();
   final _kalmanLng = _KalmanFilter();
 
@@ -550,11 +591,7 @@ class _RunScreenState extends State<RunScreen>
     _loadSettings();
     _checkPermissions();
     _startCompassTracking();
-    _cameraAnimController = AnimationController(
-      duration: const Duration(milliseconds: 600),
-      vsync: this,
-    );
-    _cameraAnimController.addListener(_onCameraAnimation);
+    _mapTicker = createTicker(_onMapTick)..start();
   }
 
   @override
@@ -642,7 +679,182 @@ class _RunScreenState extends State<RunScreen>
     _syncForegroundNotificationState();
   }
 
-  void _startCompassTracking() {}
+  void _startCompassTracking() {
+    final events = FlutterCompass.events;
+    if (events == null) return;
+    _compassSub = events.listen((event) {
+      // headingForCameraMode is the azimuth for a phone held upright, which is
+      // how it is carried while running; fall back to the flat heading.
+      final heading = event.headingForCameraMode ?? event.heading;
+      if (heading == null) return;
+      final now = DateTime.now();
+      final last = _lastCompassAt;
+      _lastCompassAt = now;
+      final dt = last == null
+          ? 0.05
+          : now.difference(last).inMicroseconds / 1e6;
+      _headingSmoother.addCompass(heading, dt);
+    }, onError: (_) {});
+  }
+
+  /// Feeds the GPS course to the heading smoother (it corrects compass bias
+  /// while running and is the only source on phones with no compass).
+  void _feedGpsCourse(Position position) {
+    final now = DateTime.now();
+    final last = _lastCourseAt;
+    _lastCourseAt = now;
+    final dt = last == null ? 1.0 : now.difference(last).inMicroseconds / 1e6;
+    final valid = position.heading >= 0 && position.speed >= 0.5;
+    _headingSmoother.addGpsCourse(
+      valid ? position.heading : null,
+      position.speed,
+      dt,
+    );
+  }
+
+  /// Records the latest GPS fix for the map ticker: the dot is eased toward it
+  /// and extrapolated along the current course until the next fix arrives.
+  void _registerFix(LatLng point, Position position) {
+    _fixPos = point;
+    _fixAt = DateTime.now();
+    if (position.heading >= 0 && position.speed >= 0.5) {
+      final rad = position.heading * math.pi / 180;
+      _fixEastMps = math.sin(rad) * position.speed;
+      _fixNorthMps = math.cos(rad) * position.speed;
+    } else {
+      _fixEastMps = 0;
+      _fixNorthMps = 0;
+    }
+    final anchor = _lastFollowCenter;
+    if (_userHasPannedMap &&
+        anchor != null &&
+        Geolocator.distanceBetween(
+              anchor.latitude,
+              anchor.longitude,
+              point.latitude,
+              point.longitude,
+            ) >
+            100 &&
+        mounted) {
+      _resumeFollow();
+    }
+  }
+
+  /// Runs every frame: eases heading, dot position and camera, then applies
+  /// one combined move + rotate to the map.
+  void _onMapTick(Duration elapsed) {
+    final dt = ((elapsed - _lastMapTick).inMicroseconds / 1e6)
+        .clamp(0.0, 0.1)
+        .toDouble();
+    _lastMapTick = elapsed;
+    if (dt <= 0 || !_mapReady || !mounted) return;
+    final fix = _fixPos ?? _currentLocation;
+    if (fix == null) return;
+
+    final heading = _headingSmoother.update(dt);
+    if (heading != null) _shownHeading = heading;
+    final signedHeading = wrapDegrees(_shownHeading);
+
+    final blendTarget = _northUp ? 0.0 : 1.0;
+    final step = dt / _orientBlendSeconds;
+    if (_orientBlend < blendTarget) {
+      _orientBlend = math.min(blendTarget, _orientBlend + step);
+    } else if (_orientBlend > blendTarget) {
+      _orientBlend = math.max(blendTarget, _orientBlend - step);
+    }
+    final k = smoothstep01(_orientBlend);
+    final targetRotation = -k * signedHeading;
+    // While the runner has dragged the map away, rotation is frozen so the map
+    // does not turn under their finger. When following resumes it eases back.
+    final rotationStep = resolveMapRotation(
+      target: targetRotation,
+      last: _lastAppliedRotation.isNaN ? null : _lastAppliedRotation,
+      panned: _userHasPannedMap,
+      easingBack: _easeRotationBack,
+      dtSeconds: dt,
+    );
+    final mapRotation = rotationStep.rotation;
+    _easeRotationBack = rotationStep.easingBack;
+
+    final age = (DateTime.now().difference(_fixAt).inMicroseconds / 1e6)
+        .clamp(0.0, 1.2)
+        .toDouble();
+    final predicted = deadReckon(
+      fix,
+      eastMps: _fixEastMps,
+      northMps: _fixNorthMps,
+      seconds: age,
+    );
+    final shown = _displayPos ?? predicted;
+    final a = 1 - math.exp(-dt / 0.25);
+    final pos = LatLng(
+      shown.latitude + (predicted.latitude - shown.latitude) * a,
+      shown.longitude + (predicted.longitude - shown.longitude) * a,
+    );
+    _displayPos = pos;
+
+    try {
+      final camera = _mapController.camera;
+      if (!_userHasPannedMap) {
+        final height = camera.nonRotatedSize.y;
+        var center = pos;
+        if (height > 0 && height < 5000) {
+          final offsetM =
+              (_dotScreenFraction - 0.5) *
+              height *
+              metersPerPixel(pos.latitude, camera.zoom);
+          center = offsetLatLng(pos, normalizeDegrees(-mapRotation), offsetM);
+        }
+        final last = _lastAppliedCenter;
+        final moved =
+            last == null ||
+            (last.latitude - center.latitude).abs() > 1e-9 ||
+            (last.longitude - center.longitude).abs() > 1e-9;
+        final turned = (_lastAppliedRotation - mapRotation).abs() > 0.01;
+        if (moved || turned || _lastAppliedRotation.isNaN) {
+          _mapController.moveAndRotate(center, camera.zoom, mapRotation);
+          _lastAppliedCenter = center;
+          _lastAppliedRotation = mapRotation;
+        }
+        _lastFollowCenter = pos;
+      }
+    } catch (_) {
+      return;
+    }
+
+    final prev = _mapFrame.value;
+    // Where a world bearing lands on screen = bearing + map rotation.
+    final beam = wrapDegrees(signedHeading + mapRotation);
+    if (prev == null ||
+        prev.northUp != _northUp ||
+        (prev.mapRotation - mapRotation).abs() > 0.01 ||
+        (prev.beamAngle - beam).abs() > 0.01 ||
+        prev.position != pos) {
+      _mapFrame.value = MapHeadingFrame(
+        position: pos,
+        mapRotation: mapRotation,
+        beamAngle: beam,
+        topBearing: normalizeDegrees(-mapRotation),
+        northUp: _northUp,
+      );
+    }
+  }
+
+  /// Resumes following the runner after a pause (re-center, or running 100 m
+  /// away). Rotation eases back to the heading rather than snapping.
+  void _resumeFollow() {
+    _easeRotationBack = true;
+    if (mounted) {
+      setState(() => _userHasPannedMap = false);
+    } else {
+      _userHasPannedMap = false;
+    }
+  }
+
+  void _toggleMapOrientation() {
+    HapticFeedback.selectionClick();
+    setState(() => _northUp = !_northUp);
+  }
 
   Future<void> _initForegroundTask() async {
     FlutterForegroundTask.init(
@@ -828,14 +1040,7 @@ class _RunScreenState extends State<RunScreen>
         _currentLocation = newLoc;
         _warmupAccuracyM = position.accuracy;
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _runState == RunState.ready && !_userHasPannedMap) {
-          try {
-            final zoom = _mapController.camera.zoom;
-            _mapController.move(newLoc, zoom > 0 ? zoom : 17.5);
-          } catch (_) {}
-        }
-      });
+      _registerFix(newLoc, position);
     }
   }
 
@@ -1031,9 +1236,7 @@ class _RunScreenState extends State<RunScreen>
         _routePoints.clear();
         _isGPSSignalLost = false;
         _lastGPSUpdate = DateTime.now();
-        _currentBearing = 0.0;
-        _smoothedBearing = 0.0;
-        _lastCameraCenter = null;
+        _lastFollowCenter = null;
         _userHasPannedMap = false;
         _currentPhase = _hasWarmup ? RunMode.warmup : RunMode.mainSet;
         _mainPhaseStartSeconds = 0;
@@ -1133,33 +1336,9 @@ class _RunScreenState extends State<RunScreen>
                   position.longitude,
                 );
 
-                // Update bearing every GPS tick — use GPS course when valid, fall back to position delta
-                if (position.heading >= 0) {
-                  double bearingDiff = position.heading - _smoothedBearing;
-                  if (bearingDiff > 180) bearingDiff -= 360;
-                  if (bearingDiff < -180) bearingDiff += 360;
-                  _currentBearing =
-                      (_smoothedBearing + bearingDiff * 0.4 + 360) % 360;
-                } else if (distanceInMeters >= 1) {
-                  final double newBearing = _calculateBearing(
-                    _lastPosition!.latitude,
-                    _lastPosition!.longitude,
-                    position.latitude,
-                    position.longitude,
-                  );
-                  double bearingChange = newBearing - _smoothedBearing;
-                  if (bearingChange > 180) bearingChange -= 360;
-                  if (bearingChange < -180) bearingChange += 360;
-                  final bool sharpTurn = _isSharpTurnDetected(
-                    distanceInMeters,
-                    bearingChange,
-                  );
-                  if (!sharpTurn || distanceInMeters >= 10)
-                    _currentBearing = _smoothBearing(
-                      newBearing,
-                      _smoothedBearing,
-                    );
-                }
+                // Heading is eased per frame by the map ticker; the GPS course
+                // only corrects the compass (see HeadingSmoother).
+                _feedGpsCourse(position);
 
                 if (mounted &&
                     _runState == RunState.running &&
@@ -1168,7 +1347,6 @@ class _RunScreenState extends State<RunScreen>
                   if (_pendingDistance >= 1) {
                     final validDistance = _pendingDistance;
                     _pendingDistance = 0;
-                    final shouldMoveCamera = _shouldUpdateCamera(newPoint);
                     setState(() {
                       _distance += validDistance;
                       _paceSnapshot = _paceEngine.addPoint(
@@ -1184,13 +1362,12 @@ class _RunScreenState extends State<RunScreen>
                       );
                       _routePoints.add(newPoint);
                       _currentLocation = newPoint;
-                      _smoothedBearing = _currentBearing;
                     });
+                    _registerFix(newPoint, position);
                     SharedPreferences.getInstance().then(
                       (prefs) =>
                           prefs.setDouble('run_distance_meters', _distance),
                     );
-                    if (shouldMoveCamera) _smoothMoveCamera(newPoint);
                     final kmCompleted = (_distance / 1000).floor();
                     if (kmCompleted > _lastAnnouncedKm && kmCompleted > 0) {
                       _lastAnnouncedKm = kmCompleted;
@@ -1236,12 +1413,10 @@ class _RunScreenState extends State<RunScreen>
                     }
                     _checkPhaseMilestone();
                   } else {
-                    final shouldMoveCamera = _shouldUpdateCamera(newPoint);
                     setState(() {
                       _currentLocation = newPoint;
-                      _smoothedBearing = _currentBearing;
                     });
-                    if (shouldMoveCamera) _smoothMoveCamera(newPoint);
+                    _registerFix(newPoint, position);
                   }
                 }
               } else {
@@ -1250,8 +1425,10 @@ class _RunScreenState extends State<RunScreen>
                     _routePoints.add(newPoint);
                     _currentLocation = newPoint;
                     _mapController.move(newPoint, 16.0);
-                    _lastCameraCenter = newPoint;
+                    _displayPos = newPoint;
+                    _lastFollowCenter = newPoint;
                   });
+                  _registerFix(newPoint, position);
                 }
               }
               _lastPosition = position;
@@ -1400,107 +1577,6 @@ class _RunScreenState extends State<RunScreen>
         _checkPhaseMilestone();
       }
     });
-  }
-
-  double _calculateBearing(
-    double startLat,
-    double startLng,
-    double endLat,
-    double endLng,
-  ) {
-    double startLatRad = startLat * (3.14159265359 / 180.0);
-    double endLatRad = endLat * (3.14159265359 / 180.0);
-    double endLngRad = endLng * (3.14159265359 / 180.0);
-    double startLngRad = startLng * (3.14159265359 / 180.0);
-    double dLng = endLngRad - startLngRad;
-    double y = sin(dLng) * cos(endLatRad);
-    double x =
-        cos(startLatRad) * sin(endLatRad) -
-        sin(startLatRad) * cos(endLatRad) * cos(dLng);
-    double bearing = atan2(y, x);
-    bearing = bearing * (180.0 / 3.14159265359);
-    bearing = (bearing + 360) % 360;
-    return bearing;
-  }
-
-  double _smoothBearing(double newBearing, double oldBearing) {
-    double diff = newBearing - oldBearing;
-    if (diff > 180)
-      diff -= 360;
-    else if (diff < -180)
-      diff += 360;
-    return ((oldBearing + (diff * 0.3)) + 360) % 360;
-  }
-
-  bool _isSharpTurnDetected(double distanceInMeters, double bearingChange) {
-    if (distanceInMeters < 10 && bearingChange.abs() > 45) return true;
-    if (distanceInMeters >= 10 &&
-        distanceInMeters < 30 &&
-        bearingChange.abs() > 60)
-      return true;
-    return false;
-  }
-
-  double _getDistanceFromCamera(LatLng point) {
-    if (_lastCameraCenter == null) return double.infinity;
-    return Geolocator.distanceBetween(
-      _lastCameraCenter!.latitude,
-      _lastCameraCenter!.longitude,
-      point.latitude,
-      point.longitude,
-    );
-  }
-
-  bool _shouldUpdateCamera(LatLng newLocation) {
-    if (_lastCameraCenter == null) return true;
-    if (_userHasPannedMap) {
-      if (_getDistanceFromCamera(newLocation) > 100) {
-        _userHasPannedMap = false;
-        return true;
-      }
-      return false;
-    }
-    return _getDistanceFromCamera(newLocation) > _cameraMovementThreshold;
-  }
-
-  void _onCameraAnimation() {
-    if (mounted && _cameraLatAnim != null && _cameraLngAnim != null) {
-      try {
-        _mapController.move(
-          LatLng(_cameraLatAnim!.value, _cameraLngAnim!.value),
-          _mapController.camera.zoom,
-        );
-      } catch (_) {}
-    }
-  }
-
-  void _smoothMoveCamera(LatLng target) {
-    try {
-      final currentCenter = _mapController.camera.center;
-      _cameraAnimController.stop();
-      _cameraLatAnim =
-          Tween<double>(
-            begin: currentCenter.latitude,
-            end: target.latitude,
-          ).animate(
-            CurvedAnimation(
-              parent: _cameraAnimController,
-              curve: Curves.easeOutCubic,
-            ),
-          );
-      _cameraLngAnim =
-          Tween<double>(
-            begin: currentCenter.longitude,
-            end: target.longitude,
-          ).animate(
-            CurvedAnimation(
-              parent: _cameraAnimController,
-              curve: Curves.easeOutCubic,
-            ),
-          );
-      _cameraAnimController.forward(from: 0);
-    } catch (_) {}
-    _lastCameraCenter = target;
   }
 
   Future<void> _finishRun() async {
@@ -1993,16 +2069,25 @@ class _RunScreenState extends State<RunScreen>
     return '$mins:${secs.toString().padLeft(2, '0')}';
   }
 
-  String _buildDistanceText() {
+  /// Distance split into the big number and its small unit suffix. With a
+  /// main-set target the suffix carries it ("/5.0 km").
+  ({String value, String unit}) _distanceParts() {
+    if (_runState == RunState.ready) {
+      return (value: '0.00', unit: _getDistanceLabel());
+    }
     final phaseKm = _convertDistance(_phaseDistanceM);
+    final label = _getDistanceLabel();
     if (_currentPhase == RunMode.mainSet) {
       final target = _mainTargetDistanceM;
       if (target != null) {
         final targetConverted = _convertDistance(target);
-        return '${phaseKm.toStringAsFixed(2)}/${targetConverted.toStringAsFixed(1)} ${_getDistanceLabel()}';
+        return (
+          value: phaseKm.toStringAsFixed(2),
+          unit: '/${targetConverted.toStringAsFixed(1)} $label',
+        );
       }
     }
-    return '${phaseKm.toStringAsFixed(2)} ${_getDistanceLabel()}';
+    return (value: phaseKm.toStringAsFixed(2), unit: label);
   }
 
   @override
@@ -2023,7 +2108,9 @@ class _RunScreenState extends State<RunScreen>
     _tileProvider.close();
     _gpsMonitorTimer?.cancel();
     _countdownTimer?.cancel();
-    _cameraAnimController.dispose();
+    _mapTicker?.dispose();
+    _compassSub?.cancel();
+    _mapFrame.dispose();
     _stopForegroundTask();
     ScreenAwake.release();
     AudioCueService.instance.dispose();
@@ -2046,18 +2133,16 @@ class _RunScreenState extends State<RunScreen>
   void _recenterMap() {
     if (_currentLocation == null || !mounted) return;
     HapticFeedback.selectionClick();
-    setState(() => _userHasPannedMap = false);
-    try {
-      _mapController.move(_currentLocation!, _mapController.camera.zoom);
-      _lastCameraCenter = _currentLocation;
-    } catch (_) {}
+    _resumeFollow();
+    // The map ticker puts the camera back on the dot on the next frame.
+    _lastFollowCenter = _currentLocation;
   }
 
   Widget _buildRecenterButton() {
     final c = context.colors;
     final panned = _userHasPannedMap;
     return Tooltip(
-      message: 'Re-center map',
+      message: panned ? 'Re-center map' : 'Map is following you',
       child: Semantics(
         button: true,
         label: panned ? 'Re-center map' : 'Map is following you',
@@ -2156,84 +2241,94 @@ class _RunScreenState extends State<RunScreen>
         children: [
           _currentLocation == null
               ? const Center(child: CircularProgressIndicator())
-              : FlutterMap(
-                  mapController: _mapController,
-                  options: MapOptions(
-                    initialCenter: _currentLocation!,
-                    initialZoom: 17.5,
-                    minZoom: 10.0,
-                    maxZoom: 18.0,
-                    interactionOptions: const InteractionOptions(
-                      flags: InteractiveFlag.all,
+              : Listener(
+                  // A one-finger drag (and only that) stops auto-follow until
+                  // the runner taps Re-center or moves 100 m+ away. Zooming
+                  // (pinch, double-tap) keeps following: the ticker re-centres
+                  // on the dot every frame at the new zoom.
+                  onPointerDown: (_) {
+                    _pointersDown++;
+                    if (_pointersDown == 1) {
+                      _multiTouchGesture = false;
+                      _dragTravel = 0;
+                    } else {
+                      _multiTouchGesture = true;
+                    }
+                  },
+                  onPointerMove: (event) {
+                    if (_pointersDown != 1 || _multiTouchGesture) return;
+                    _dragTravel += event.delta.distance;
+                    if (_dragTravel > _dragPauseThreshold &&
+                        !_userHasPannedMap &&
+                        mounted) {
+                      setState(() => _userHasPannedMap = true);
+                    }
+                  },
+                  onPointerUp: (_) =>
+                      _pointersDown = math.max(0, _pointersDown - 1),
+                  onPointerCancel: (_) =>
+                      _pointersDown = math.max(0, _pointersDown - 1),
+                  child: FlutterMap(
+                    mapController: _mapController,
+                    options: MapOptions(
+                      initialCenter: _currentLocation!,
+                      initialZoom: 17.5,
+                      minZoom: 10.0,
+                      maxZoom: 18.0,
+                      // Rotation is driven by the heading, so two-finger twist is off.
+                      // Twist is off (the heading drives rotation) and so is
+                      // two-finger pan: a pinch only zooms, around the dot.
+                      interactionOptions: InteractionOptions(
+                        flags:
+                            InteractiveFlag.all &
+                            ~InteractiveFlag.rotate &
+                            ~InteractiveFlag.pinchMove,
+                      ),
+                      onMapReady: () => _mapReady = true,
                     ),
-                    // A drag / pinch by the runner stops auto-follow until
-                    // they tap Re-center (or move 100 m+ away).
-                    onPositionChanged: (camera, hasGesture) {
-                      if (hasGesture && !_userHasPannedMap && mounted) {
-                        setState(() => _userHasPannedMap = true);
-                      }
-                    },
-                  ),
-                  children: [
-                    TileLayer(
-                      urlTemplate: mapTilerStreetsUrl(isDark: isDark),
-                      userAgentPackageName: mapUserAgentPackageName,
-                      maxZoom: 19,
-                      subdomains: const ['a', 'b', 'c'],
-                      tileProvider: _tileProvider,
-                      errorTileCallback: (tile, error, stack) =>
-                          _tileErrors.report(error, stack),
-                    ),
-                    PolylineLayer(
-                      polylines: [
-                        Polyline(
-                          points: _routePoints,
-                          strokeWidth: 4.0,
-                          color: c.accent,
-                          borderStrokeWidth: 2.0,
-                          borderColor: c.onAccent,
-                        ),
-                      ],
-                    ),
-                    if (_currentLocation != null)
-                      MarkerLayer(
-                        markers: [
-                          Marker(
-                            point: _currentLocation!,
-                            width: 40,
-                            height: 40,
-                            child: Transform.rotate(
-                              angle: _smoothedBearing * (3.14159265359 / 180.0),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: c.accent,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: c.onAccent,
-                                    width: 3,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.3,
-                                      ),
-                                      blurRadius: 8,
-                                      spreadRadius: 2,
-                                    ),
-                                  ],
-                                ),
-                                child: Icon(
-                                  PhosphorIconsFill.navigationArrow,
-                                  color: c.onAccent,
-                                  size: 20,
-                                ),
-                              ),
-                            ),
+                    children: [
+                      TileLayer(
+                        urlTemplate: mapTilerStreetsUrl(isDark: isDark),
+                        userAgentPackageName: mapUserAgentPackageName,
+                        maxZoom: 19,
+                        subdomains: const ['a', 'b', 'c'],
+                        tileProvider: _tileProvider,
+                        errorTileCallback: (tile, error, stack) =>
+                            _tileErrors.report(error, stack),
+                      ),
+                      PolylineLayer(
+                        polylines: [
+                          Polyline(
+                            points: _routePoints,
+                            strokeWidth: 4.0,
+                            color: c.accent,
+                            borderStrokeWidth: 2.0,
+                            borderColor: c.onAccent,
                           ),
                         ],
                       ),
-                    MapAttribution(bottomInset: navInset),
-                  ],
+                      if (_currentLocation != null)
+                        ValueListenableBuilder<MapHeadingFrame?>(
+                          valueListenable: _mapFrame,
+                          builder: (context, frame, _) => MarkerLayer(
+                            markers: [
+                              Marker(
+                                point: frame?.position ?? _currentLocation!,
+                                width: HeadingDotMarker.size,
+                                height: HeadingDotMarker.size,
+                                // Counter-rotate so the dot stays upright on a
+                                // turning map; the beam is angled explicitly.
+                                rotate: true,
+                                child: HeadingDotMarker(
+                                  beamAngle: frame?.beamAngle ?? 0,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      MapAttribution(bottomInset: navInset),
+                    ],
+                  ),
                 ),
           if (_isFirstRun && _runState == RunState.ready)
             _buildWelcomeCard()
@@ -2250,6 +2345,11 @@ class _RunScreenState extends State<RunScreen>
                     _buildVoiceButton(),
                     const SizedBox(height: 10),
                   ],
+                  MapCompassBadge(
+                    frame: _mapFrame,
+                    onTap: _toggleMapOrientation,
+                  ),
+                  const SizedBox(height: 10),
                   _buildRecenterButton(),
                 ],
               ),
@@ -2519,6 +2619,7 @@ class _RunScreenState extends State<RunScreen>
     final showPaceIndicator = _currentPhase == RunMode.mainSet && isActive;
 
     final c = context.colors;
+    final distanceParts = _distanceParts();
     return Container(
       decoration: BoxDecoration(
         color: c.surface,
@@ -2621,111 +2722,30 @@ class _RunScreenState extends State<RunScreen>
             ),
             const SizedBox(height: 14),
           ],
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isWarmupOrCooldown ? 'COUNTDOWN' : 'TIME',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: c.textTertiary,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        isWarmupOrCooldown && isActive
-                            ? _formatTime(_phaseCountdownSeconds)
-                            : _formatTime(_seconds),
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w600,
-                          color:
-                              isWarmupOrCooldown &&
-                                  isActive &&
-                                  _phaseCountdownSeconds == 0
-                              ? c.success
-                              : c.textPrimary,
-                          letterSpacing: -0.3,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+          RunStatRow(
+            stats: [
+              RunStat(
+                label: isWarmupOrCooldown ? 'COUNTDOWN' : 'TIME',
+                value: isWarmupOrCooldown && isActive
+                    ? _formatTime(_phaseCountdownSeconds)
+                    : _formatTime(_seconds),
+                valueColor:
+                    isWarmupOrCooldown &&
+                        isActive &&
+                        _phaseCountdownSeconds == 0
+                    ? c.success
+                    : null,
               ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'DISTANCE',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: c.textTertiary,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        isActive
-                            ? _buildDistanceText()
-                            : '0.00 ${_getDistanceLabel()}',
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
-                          letterSpacing: -0.3,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              RunStat(
+                label: 'DISTANCE',
+                value: distanceParts.value,
+                unit: distanceParts.unit,
               ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isWarmupOrCooldown ? 'FREE PACE' : 'PACE',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: c.textTertiary,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        '${_displayPace(_paceSnapshot.currentPaceSecondsPerKm)}${UnitUtils.perUnitLabel(_distanceUnit == 'miles')}',
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w600,
-                          color: _paceSnapshot.isStale
-                              ? c.textTertiary
-                              : c.textPrimary,
-                          letterSpacing: -0.3,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              RunStat(
+                label: isWarmupOrCooldown ? 'FREE PACE' : 'PACE',
+                value: _displayPace(_paceSnapshot.currentPaceSecondsPerKm),
+                unit: UnitUtils.perUnitLabel(_distanceUnit == 'miles'),
+                valueColor: _paceSnapshot.isStale ? c.textTertiary : null,
               ),
             ],
           ),
