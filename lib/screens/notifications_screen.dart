@@ -9,7 +9,7 @@ import '../services/notifications_service.dart';
 import '../services/social_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/ambient_scaffold.dart';
-import 'athlete_list_screen.dart' show AthleteAvatar;
+import 'athlete_list_screen.dart' show AthleteAvatar, confirmUnfollowPrivate;
 import 'athlete_profile_screen.dart';
 import 'open_own_run.dart';
 import 'settings_screen.dart';
@@ -35,7 +35,19 @@ class NotificationsScreen extends StatefulWidget {
     this.requestsLoader,
     this.activityLoader,
     this.lastSeenLoader,
+    this.relationshipsLoader,
+    this.followToggler,
   });
+
+  /// Test seam: replaces [SocialService.relationshipsAmong].
+  @visibleForTesting
+  final Future<AthleteRelationships> Function(List<String> ids)?
+  relationshipsLoader;
+
+  /// Test seam: replaces [SocialService.toggleFollow].
+  @visibleForTesting
+  final Future<FollowState?> Function(String id, FollowState from)?
+  followToggler;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -48,6 +60,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   bool _activityFailed = false;
   bool _loading = true;
   final Set<String> _busy = {};
+
+  /// Your follow state toward each follower in the activity list. A follower
+  /// missing here (lookup failed) gets no button rather than a wrong one.
+  final Map<String, FollowState> _followState = {};
+  final Set<String> _followBusy = {};
 
   /// Name taps in activity rows (one recognizer per row, disposed with the
   /// screen).
@@ -115,11 +132,56 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final items = widget.activityLoader != null
           ? await widget.activityLoader!()
           : await NotificationsService.instance.recentActivity();
+      await _loadFollowStates(items);
       if (mounted) setState(() => _activity = items);
     } catch (e) {
       debugPrint('[Notifications] activity load failed: $e');
       if (mounted) setState(() => _activityFailed = true);
     }
+  }
+
+  Future<void> _loadFollowStates(List<ActivityItem> items) async {
+    final ids = {
+      for (final i in items)
+        if (i.kind == ActivityKind.follow) i.actorId,
+    }.toList();
+    if (ids.isEmpty) return;
+    try {
+      final rel = widget.relationshipsLoader != null
+          ? await widget.relationshipsLoader!(ids)
+          : await SocialService.instance.relationshipsAmong(ids);
+      if (!mounted) return;
+      setState(() {
+        for (final id in ids) {
+          _followState[id] = rel.stateOf(id);
+        }
+      });
+    } catch (e) {
+      debugPrint('[Notifications] follow state load failed: $e');
+    }
+  }
+
+  Future<void> _toggleFollow(AthleteProfile a) async {
+    final from = _followState[a.id];
+    if (from == null || _followBusy.contains(a.id)) return;
+    HapticFeedback.lightImpact();
+    if (from == FollowState.following && !a.isPublic) {
+      if (!await confirmUnfollowPrivate(context, a.name) || !mounted) return;
+    }
+    setState(() => _followBusy.add(a.id));
+    final next = widget.followToggler != null
+        ? await widget.followToggler!(a.id, from)
+        : await SocialService.instance.toggleFollow(
+            a.id,
+            from: from,
+            source: 'notifications',
+          );
+    if (!mounted) return;
+    setState(() {
+      _followBusy.remove(a.id);
+      if (next != null) _followState[a.id] = next;
+    });
+    if (next == null) _snack("Couldn't update. Try again.");
   }
 
   bool _isNew(ActivityItem i) {
@@ -142,6 +204,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ? '${a.name} can now follow you.'
           : "Couldn't update the request. Try again.",
     );
+    // They're a follower now: show their row, with "Follow back".
+    if (ok) await _loadActivity();
   }
 
   /// Decline with Undo: the row goes at once, the request is only removed
@@ -189,11 +253,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  void _openProfile(String id) {
-    Navigator.push(
+  Future<void> _openProfile(String id) async {
+    await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => AthleteProfileScreen(athleteId: id)),
     );
+    // They may have been followed or unfollowed over there.
+    if (mounted && _followState.containsKey(id)) {
+      await _loadFollowStates(_activity ?? const []);
+    }
   }
 
   void _openItem(ActivityItem i) {
@@ -448,9 +516,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ActivityKind.comment => PhosphorIconsFill.chatCircle,
       ActivityKind.follow => PhosphorIconsFill.userPlus,
     };
+    final actor = i.actor;
+    final follow = i.kind == ActivityKind.follow && actor != null
+        ? _followButton(context, actor)
+        : null;
+    // At large text sizes the button drops under the text.
+    final stacked = MediaQuery.textScalerOf(context).scale(10) >= 14;
+
     // Photo and name → their profile; the rest of the row → the run (or the
     // profile, for a new follower).
-    return Semantics(
+    final row = Semantics(
       button: true,
       label: '${isNew ? 'New. ' : ''}${i.actorName} ${i.text}, $when',
       customSemanticsActions: {
@@ -462,7 +537,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         key: ValueKey('activity-${i.kind.name}-${i.actorId}-${i.runId}'),
         onTap: () => _openItem(i),
         child: Container(
-          color: isNew ? c.chartAccent.withValues(alpha: 0.06) : null,
           padding: const EdgeInsets.fromLTRB(20, 10, 16, 10),
           constraints: const BoxConstraints(minHeight: 64),
           child: Row(
@@ -547,6 +621,53 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
         ),
       ),
+    );
+    return Material(
+      color: isNew ? c.chartAccent.withValues(alpha: 0.06) : Colors.transparent,
+      child: follow == null
+          ? row
+          : stacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                row,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(74, 0, 16, 10),
+                  child: follow,
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: row),
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: follow,
+                ),
+              ],
+            ),
+    );
+  }
+
+  /// "Follow back" / "Requested" / "Following" beside a new follower.
+  Widget? _followButton(BuildContext context, AthleteProfile a) {
+    final state = _followState[a.id];
+    if (state == null) return null;
+    return _pill(
+      context,
+      key: ValueKey('follow-back-${a.id}'),
+      label: switch (state) {
+        FollowState.none => 'Follow back',
+        FollowState.requested => 'Requested',
+        FollowState.following => 'Following',
+      },
+      spoken: switch (state) {
+        FollowState.none => 'Follow back ${a.name}',
+        FollowState.requested => 'Cancel follow request to ${a.name}',
+        FollowState.following => 'Unfollow ${a.name}',
+      },
+      filled: state == FollowState.none,
+      onTap: () => _toggleFollow(a),
     );
   }
 

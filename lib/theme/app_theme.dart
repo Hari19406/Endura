@@ -6,6 +6,7 @@
 // the palette.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import 'app_colors.dart';
@@ -35,6 +36,14 @@ class AppTheme {
         foregroundColor: c.textPrimary,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
+        // Set explicitly: a transparent header otherwise counts as dark, which
+        // put white status bar icons on the light theme.
+        systemOverlayStyle:
+            (ThemeData.estimateBrightnessForColor(c.background) ==
+                        Brightness.dark
+                    ? SystemUiOverlayStyle.light
+                    : SystemUiOverlayStyle.dark)
+                .copyWith(statusBarColor: Colors.transparent),
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: c.surface,

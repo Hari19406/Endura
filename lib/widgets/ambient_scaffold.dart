@@ -65,7 +65,9 @@ class AmbientScaffold extends StatelessWidget {
         children: [
           // Base fill — the solid color every glow node fades out to.
           Positioned.fill(child: ColoredBox(color: c.background)),
-          // Ambient lighting nodes, staggered zig-zag around the edges.
+          // Ambient lighting nodes, staggered zig-zag around the edges. Each
+          // fades to its own colour at zero alpha: fading to transparent
+          // black (Colors.transparent) left grey haze on the light theme.
           Positioned.fill(
             child: IgnorePointer(
               child: DecoratedBox(
@@ -75,7 +77,7 @@ class AmbientScaffold extends StatelessWidget {
                     radius: 1.3,
                     colors: [
                       c.heroGradientEnd.withValues(alpha: glowNode1Alpha),
-                      Colors.transparent,
+                      c.heroGradientEnd.withValues(alpha: 0),
                     ],
                     stops: [0.0, glowStop],
                   ),
@@ -92,7 +94,7 @@ class AmbientScaffold extends StatelessWidget {
                     radius: 1.2,
                     colors: [
                       c.heroGradientStart.withValues(alpha: glowNode2Alpha),
-                      Colors.transparent,
+                      c.heroGradientStart.withValues(alpha: 0),
                     ],
                     stops: [0.0, glowStop],
                   ),
@@ -109,7 +111,7 @@ class AmbientScaffold extends StatelessWidget {
                     radius: 1.2,
                     colors: [
                       c.heroGradientEnd.withValues(alpha: glowNode3Alpha),
-                      Colors.transparent,
+                      c.heroGradientEnd.withValues(alpha: 0),
                     ],
                     stops: [0.0, glowStop],
                   ),
@@ -126,7 +128,7 @@ class AmbientScaffold extends StatelessWidget {
                     radius: 1.3,
                     colors: [
                       c.heroGradientStart.withValues(alpha: glowNode4Alpha),
-                      Colors.transparent,
+                      c.heroGradientStart.withValues(alpha: 0),
                     ],
                     stops: [0.0, glowStop],
                   ),

@@ -8,6 +8,7 @@ import 'package:run_app/models/athlete_profile.dart';
 import 'package:run_app/screens/athlete_profile_screen.dart';
 import 'package:run_app/screens/notifications_screen.dart';
 import 'package:run_app/services/notifications_service.dart';
+import 'package:run_app/services/social_service.dart';
 import 'package:run_app/theme/app_colors.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -80,6 +81,62 @@ void main() {
     );
     expect(find.byKey(const Key('activity-unread-dot')), findsOneWidget);
     expect(find.byKey(const Key('notifications-settings')), findsOneWidget);
+  });
+
+  testWidgets('a new follower can be followed back from the row', (t) async {
+    final toggled = <(String, FollowState)>[];
+    await t.pumpWidget(
+      _host(
+        NotificationsScreen(
+          requestsLoader: () async => const [],
+          lastSeenLoader: () async => null,
+          activityLoader: () async => [
+            ActivityItem(
+              kind: ActivityKind.follow,
+              actorId: 'a',
+              actor: _arun,
+              createdAt: DateTime.now(),
+            ),
+          ],
+          relationshipsLoader: (ids) async =>
+              const AthleteRelationships(followsYou: {'a'}),
+          followToggler: (id, from) async {
+            toggled.add((id, from));
+            return FollowState.following;
+          },
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.bySemanticsLabel('Follow back Arun'), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('follow-back-a')));
+    await t.pumpAndSettle();
+    expect(toggled, [('a', FollowState.none)]);
+    expect(find.text('Following'), findsOneWidget);
+    expect(find.text('Follow back'), findsNothing);
+  });
+
+  testWidgets('no follow button when the follow state is unknown', (t) async {
+    await t.pumpWidget(
+      _host(
+        NotificationsScreen(
+          requestsLoader: () async => const [],
+          lastSeenLoader: () async => null,
+          activityLoader: () async => [
+            ActivityItem(
+              kind: ActivityKind.follow,
+              actorId: 'a',
+              actor: _arun,
+              createdAt: DateTime.now(),
+            ),
+          ],
+          relationshipsLoader: (ids) async => throw Exception('offline'),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('follow-back-a')), findsNothing);
   });
 
   testWidgets('Decline removes the row with Undo; Undo puts it back', (
